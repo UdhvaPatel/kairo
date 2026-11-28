@@ -2,7 +2,7 @@
 //! vector store. The embedding model is loaded on first use (~1 s), so commands that never
 //! need it stay instant.
 
-use kairo_embed::{EmbedConfig, Embedder};
+use kairo_embed::{EmbedConfig, Embedder, Reranker};
 use kairo_index::KeywordIndex;
 use kairo_secrets::Scanner;
 use kairo_store::Store;
@@ -18,7 +18,10 @@ pub struct App {
     pub scanner: Scanner,
     /// Weight of the keyword ranking in hybrid fusion (vector ranking = 1.0).
     pub keyword_weight: f32,
+    /// Rerank this many top results with the cross-encoder (0 = off; SP-9).
+    pub rerank_top: usize,
     embedder: OnceLock<Result<Embedder, String>>,
+    reranker: OnceLock<Result<Reranker, String>>,
 }
 
 /// `%LOCALAPPDATA%\Kairo\data` (or `./kairo-data` if LOCALAPPDATA is not set).
@@ -47,7 +50,9 @@ impl App {
             vectors,
             scanner,
             keyword_weight: crate::search::DEFAULT_KEYWORD_WEIGHT,
+            rerank_top: 0,
             embedder: OnceLock::new(),
+            reranker: OnceLock::new(),
         })
     }
 
@@ -60,6 +65,17 @@ impl App {
                     ..EmbedConfig::default()
                 };
                 Embedder::open_default(cfg).map_err(|e| format!("embeddings: {e}"))
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    /// The optional reranker, loaded (and hash-verified) on first call.
+    pub fn reranker(&self) -> Result<&Reranker, String> {
+        self.reranker
+            .get_or_init(|| {
+                Reranker::open_default(kairo_ingest::walk::usable_cpus().clamp(1, 4))
+                    .map_err(|e| format!("reranker: {e}"))
             })
             .as_ref()
             .map_err(Clone::clone)

@@ -1,6 +1,7 @@
 """Download Kairo's pinned models into ./models and verify SHA-256 (config/models.json).
 
     python scripts/fetch_models.py                  # download from Hugging Face (pinned revision)
+    python scripts/fetch_models.py --model gte-multilingual-reranker-base   # optional reranker (341 MB)
     python scripts/fetch_models.py --gpu            # also the fp32 files for GPU indexing (~470 MB)
     python scripts/fetch_models.py --from-dir DIR   # copy from a local folder instead (e.g. the SP-2 spike)
 
@@ -31,11 +32,15 @@ def main() -> int:
     ap.add_argument("--out", type=pathlib.Path, default=ROOT / "models")
     ap.add_argument("--model", default=None, help="only this model key")
     ap.add_argument("--gpu", action="store_true", help="also fetch fp32 files for GPU indexing")
+    ap.add_argument("--all", action="store_true", help="include optional models (reranker)")
     args = ap.parse_args()
     manifest = json.loads((ROOT / "config" / "models.json").read_text(encoding="utf-8"))
     bad = 0
     for key, m in manifest.items():
         if key.startswith("_") or (args.model and key != args.model):
+            continue
+        if m.get("optional") and args.model != key and not args.all:
+            print(f"skip    {key} (optional; --model {key} or --all)")
             continue
         files = dict(m["files"])
         if args.gpu:

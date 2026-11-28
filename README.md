@@ -3,7 +3,7 @@
 > **The right answer, right when you need it.**
 > Kairo is your private memory for AI. Ask anything about your files, emails and notes and get answers with sources. Your data never leaves your computer.
 
-**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 5 done → week 6 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
+**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 6 done → week 7 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
 
 ---
 
@@ -905,6 +905,17 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
     - 🐞 Fixed along the way: concurrent AppContainer profile creation failed with `E_UNEXPECTED` (now serialized); test binaries live deeper in newer Cargo (worker lookup walks up)
     - ⏳ `.eml` read as plain text until the email parser (Phase 3)
 - **Week 6:** ONNX multilingual embeddings (model from SP-2) + encrypted int8 vector store (SP-6); hybrid retrieval + RRF; reranker
+  - **Status (2026-11-28):** see [ADR-0012](docs/adr/0012-hybrid-retrieval-reranking.md)
+    - ✅ `kairo-embed`: multilingual-e5-small int8 via ONNX Runtime in Rust; model files pinned by revision + SHA-256 (`config/models.json`, `scripts/fetch_models.py`) and verified on every open (tampered model refused)
+    - ✅ `kairo-vectors`: encrypted append-only int8 segments (XChaCha20-Poly1305, segment number as AAD, no plaintext ids on disk), exact search, compaction after deletions (3 tests)
+    - ✅ Deep lane `kairo-core embed` (also runs after `index`): crash-safe ordering; secret chunks embedded with secrets masked. Eval docs 44 chunks/s; real 500-token chunks 8.5/s on CPU
+    - ✅ Hybrid search (RRF k=60) is the default once vectors exist; `--mode keyword|vector|hybrid`
+    - ✅ SP-9 reranker spike → `--rerank` with gte-multilingual-reranker-base (Apache-2.0), top 10 chunks
+    - ✅ Results say **why** they matched (words + meaning / words / similar meaning) instead of raw scores; **near-duplicates fold** ("also as: X.pdf")
+    - 📊 `synthetic_v1`: hybrid R@10 **89.5%**, MRR 0.792 → with rerank MRR **0.936**, R@5 89.5%. `multilingual_v1`: keyword 36.7% → hybrid R@10 **100%** → with rerank MRR **0.992**
+    - 🐞 Fixed: concurrent searches failed on Windows ("Access is denied"): the encrypted directory didn't delegate Tantivy's lock (regression test fails without the fix). Index writer is now created lazily, so searches never take the writer lock
+    - ✅ SQLCipher builds with Strawberry Perl; `cargo build -p kairo-core --features sqlcipher` gives a fully encrypted CLI
+    - ⏳ Vector search never returns "nothing": abstention belongs in the answer lane (week 7). Newest-first still 38% (date awareness, Phases 3–4)
 - **Week 7:** llama.cpp runner (backend from SP-1; no network, warm-up on hotkey, prompt caching); egress gateway + NVIDIA BYO key; grounded generation with citations
 - **Week 8:** Layered citation check; abstention; secret masking; safe markdown renderer + CSP
 - **Week 9:** Tauri UI: command bar, instant results, chat, **built-in viewer with passage highlight**, folder picker, indexing progress with skip reasons
@@ -1124,6 +1135,12 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | X19 | Prebuilt PDFium binary is a supply-chain dependency | Pin sha256; track upstream security fixes; evaluate building PDFium in CI | P1 |
 | X22 | calamine 0.30.1 panics/overflows on crafted XLSX (found by Kairo's fuzzer: cell-reference integer overflow, unchecked shared-string index) | `xlsx_guard` validates references, row/column limits, shared-string indexes and dense sheet area before calamine; report upstream; keep fuzzing | P0 (mitigated) |
 | X23 | PDF parsing untested in CI (no pdfium.dll on runners) | CI step to download the pinned PDFium build and verify its sha256 | P1 |
+| X24 | ML model files are an attack surface (ONNX Runtime parses them) | Pinned revision + SHA-256 in `config/models.json`, verified before every load (week 6) | P0 (done) |
+| X25 | `ort-sys` downloads ONNX Runtime binaries at build time | Pinned version, hashes checked by ort-sys; evaluate building ONNX Runtime ourselves or vendoring the binary with our own hash before release | P1 |
+| X26 | A process can't open the keyword index while another process commits (Windows can't replace memory-mapped files) | Daemon is the only writer and owns all indexes (ADR-0008); CLI tools talk to it once it exists | P1 |
+| P14 | Vector search always returns nearest neighbours, so irrelevant results appear for questions with no answer | Abstention in the answer lane (week 7); consider a reranker-score floor for "no good match" | P1 |
+| P15 | One-shot CLI start-up ~1 s (model load + hash), ~3.5 s with `--rerank` | Daemon keeps models loaded (ADR-0008); hash check once per file change | P1 |
+| P16 | Hybrid RRF lowers MRR on cross-language questions (0.904 vector → 0.547) | Reranker fixes it (0.992); make rerank default in the answer lane; revisit fusion with real multilingual questions | P1 |
 | X16 | Data folder inherits `%LOCALAPPDATA%` permissions, which third-party software can widen (found in SP-5) | Protected DACL on data dir (user + SYSTEM) before writing anything | P0 |
 
 ### 30.3 Product & reach

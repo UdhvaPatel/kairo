@@ -130,15 +130,17 @@ def main():
             lat.sort()
             rows.append((ds, f"hybrid → {m['key']}", *score(ds, docs, qs, out),
                          lat[len(lat) // 2], rr.mb))
-    lines = []
-    print = lines.append  # collect, then write UTF-8 (the Windows console is cp1252)
-    print(f"\n| Dataset | Pipeline | R@5 | R@10 | MRR | Newest-first | Rerank p50 ms ({args.top} pairs) | Model MB |")
-    print("|---|---|---|---|---|---|---|---|")
+    # Collect, then write UTF-8 (the Windows console is cp1252 and cannot print "→").
+    lines = [f"| Dataset | Pipeline | R@5 | R@10 | MRR | Newest-first | Rerank p50 ms ({args.top} pairs) | Model MB |",
+             "|---|---|---|---|---|---|---|---|"]
     for ds, name, r5, r10, mrr, newest, p50, mb in rows:
         nf = "n/a" if newest is None else f"{newest:.0%}"
-        print(f"| {ds} | {name} | {r5:.1%} | {r10:.1%} | {mrr:.3f} | {nf} | "
-              f"{'' if p50 is None else f'{p50:.0f}'} | {'' if mb is None else f'{mb:.0f}'} |")
-    print("\nLicences: " + "; ".join(f"{m['key']}: {m['lic']}" for m in MODELS))
+        lines.append(f"| {ds} | {name} | {r5:.1%} | {r10:.1%} | {mrr:.3f} | {nf} | "
+                     f"{'' if p50 is None else f'{p50:.0f}'} | {'' if mb is None else f'{mb:.0f}'} |")
+    lines.append("\nLicences: " + "; ".join(f"{m['key']}: {m['lic']}" for m in MODELS))
+    text = "\n".join(lines) + "\n"
+    (HERE / "results.md").write_text("# SP-9 results (raw)\n\n" + text, encoding="utf-8")
+    sys.stdout.buffer.write(text.encode("utf-8"))
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 //!   kairo-core scan <folder>                          discovery report (counts only)
 //!   kairo-core index <folder> [--data DIR] [--workers N] [--no-embed]
 //!   kairo-core embed [--data DIR]                     embed chunks that have no vector yet
-//!   kairo-core search "<query>" [--data DIR] [--k N] [--mode keyword|vector|hybrid]
+//!   kairo-core search "<query>" [--data DIR] [--k N] [--mode keyword|vector|hybrid] [--rerank]
 //!   kairo-core search --json [--data DIR]             eval-harness mode: stdin {"query","k"} → stdout JSON
 //!   kairo-core stats [--data DIR]
 
@@ -37,6 +37,7 @@ struct Args {
     embed: bool,
     mode: Option<search::Mode>,
     kw_weight: Option<f32>,
+    rerank: bool,
 }
 
 fn parse_args(raw: &[String]) -> Result<Args, String> {
@@ -49,6 +50,7 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
         embed: true,
         mode: None,
         kw_weight: None,
+        rerank: false,
     };
     let mut it = raw.iter();
     while let Some(x) = it.next() {
@@ -63,6 +65,7 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
             }
             "--json" => a.json = true,
             "--no-embed" => a.embed = false,
+            "--rerank" => a.rerank = true,
             // Tuning knob for evaluation (hybrid keyword weight; vector weight is 1.0).
             "--kw-weight" => {
                 a.kw_weight = Some(
@@ -175,6 +178,9 @@ fn embed(a: &Args) -> Result<(), String> {
 
 fn search(a: &Args) -> Result<(), String> {
     let mut app = App::open(&a.data)?;
+    if a.rerank {
+        app.rerank_top = search::RERANK_TOP;
+    }
     if let Some(w) = a.kw_weight {
         app.keyword_weight = w;
     }
@@ -187,11 +193,24 @@ fn search(a: &Args) -> Result<(), String> {
         let v: serde_json::Value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
         let q = v["query"].as_str().ok_or("missing query")?;
         let k = v["k"].as_u64().unwrap_or(a.k as u64) as usize;
-        let out: Vec<serde_json::Value> = app
-            .search_mode(q, k, mode)?
-            .into_iter()
-            .map(|r| serde_json::json!({ "doc_id": app.relative_path(&r.path), "kairo_id": r.doc_id, "score": r.score }))
-            .collect();
+        // Folded duplicates follow their primary, so the eval still sees every document.
+        let mut out: Vec<serde_json::Value> = Vec::new();
+        for r in app.search_mode(q, k, mode)? {
+            out.push(serde_json::json!({
+                "doc_id": app.relative_path(&r.path),
+                "kairo_id": r.doc_id,
+                "score": r.score,
+                "matched": r.matched.label(),
+            }));
+            for d in &r.duplicates {
+                out.push(serde_json::json!({
+                    "doc_id": app.relative_path(&d.path),
+                    "kairo_id": d.doc_id,
+                    "score": r.score,
+                    "duplicate_of": r.doc_id,
+                }));
+            }
+        }
         println!("{}", serde_json::Value::Array(out));
         return Ok(());
     }
@@ -204,9 +223,13 @@ fn search(a: &Args) -> Result<(), String> {
     let ms = t.elapsed().as_secs_f64() * 1000.0;
     println!("{} result(s) in {ms:.1} ms ({mode:?})\n", results.len());
     for (i, r) in results.iter().enumerate() {
-        println!("{:>2}. {}  (score {:.2})", i + 1, r.path, r.score);
+        println!("{:>2}. {}  ({})", i + 1, r.path, r.matched.label());
         println!("    {}", r.header);
-        println!("    {}\n", r.snippet);
+        println!("    {}", r.snippet);
+        for d in &r.duplicates {
+            println!("    also as: {}", d.path);
+        }
+        println!();
     }
     Ok(())
 }

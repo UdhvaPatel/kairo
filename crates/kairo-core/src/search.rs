@@ -3,7 +3,7 @@
 
 use crate::app::App;
 use kairo_secrets::{Sensitivity, mask};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// How much a file-name match adds to a document's content score.
 const NAME_WEIGHT: f32 = 0.3;
@@ -12,9 +12,88 @@ const NAME_WEIGHT: f32 = 0.3;
 pub struct Result {
     pub doc_id: String,
     pub path: String,
+    /// Internal ranking score. Not meaningful to people (RRF scores are ~0.03); show
+    /// [`Result::matched`] instead.
     pub score: f32,
+    /// Why this document matched.
+    pub matched: Matched,
     pub header: String,
     pub snippet: String,
+    /// Near-identical copies folded into this result (e.g. the PDF export of a DOCX).
+    pub duplicates: Vec<Duplicate>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Duplicate {
+    pub doc_id: String,
+    pub path: String,
+}
+
+/// Which retrievers found the document. Honest and explainable, unlike a raw score.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Matched {
+    /// Found by both: shares your words and your meaning.
+    WordsAndMeaning,
+    /// Found only by keyword search.
+    Words,
+    /// Found only by meaning (different words or another language).
+    Meaning,
+}
+
+impl Matched {
+    pub fn label(self) -> &'static str {
+        match self {
+            Matched::WordsAndMeaning => "matches words + meaning",
+            Matched::Words => "matches words",
+            Matched::Meaning => "similar meaning",
+        }
+    }
+}
+
+/// Word 3-shingles (lower-cased) for near-duplicate detection.
+fn shingles(text: &str) -> HashSet<u64> {
+    use std::hash::{Hash, Hasher};
+    let words: Vec<String> = text
+        .split(|c: char| !is_term_char(c))
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    words
+        .windows(3)
+        .map(|w| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            w.hash(&mut h);
+            h.finish()
+        })
+        .collect()
+}
+
+fn jaccard(a: &HashSet<u64>, b: &HashSet<u64>) -> f32 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let inter = a.intersection(b).count() as f32;
+    inter / ((a.len() + b.len()) as f32 - inter)
+}
+
+/// File name without extension, plus its folder, lower-cased: `c:\x\letter` for
+/// `C:\x\Letter.docx` and `C:\x\letter.pdf`.
+fn stem_key(path: &str) -> String {
+    let p = std::path::Path::new(path);
+    let stem = p
+        .file_stem()
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default();
+    let dir = p.parent().map(|d| d.to_string_lossy()).unwrap_or_default();
+    format!("{dir}\\{stem}").to_lowercase()
+}
+
+/// Same document saved in two formats (same folder + name, mostly the same text), or two
+/// files whose text is almost identical. Different versions of a contract usually differ
+/// in more than 5% of their phrases, so they are kept apart (temporal questions need both).
+fn near_duplicate(a_path: &str, a: &HashSet<u64>, b_path: &str, b: &HashSet<u64>) -> bool {
+    let sim = jaccard(a, b);
+    (stem_key(a_path) == stem_key(b_path) && sim >= 0.5) || sim >= 0.95
 }
 
 fn floor(s: &str, mut i: usize) -> usize {
@@ -106,6 +185,9 @@ const RRF_K: f32 = 60.0;
 /// Keyword weight in hybrid RRF; tuned in week 6, see eval/README.md.
 pub const DEFAULT_KEYWORD_WEIGHT: f32 = 1.0;
 
+/// Results reranked by `--rerank` (SP-9: 10 chunks ≈ 0.3–0.9 s on a 4-thread CPU).
+pub const RERANK_TOP: usize = 10;
+
 /// A per-document ranking: (doc_id, chunk to show, score), best first.
 type DocRanking = Vec<(String, String, f32)>;
 
@@ -196,6 +278,46 @@ impl App {
             .collect())
     }
 
+    /// Reorder the top `rerank_top` documents by cross-encoder score of their shown chunk.
+    fn rerank(&self, query: &str, best: &mut DocRanking) -> std::result::Result<(), String> {
+        let n = self.rerank_top.min(best.len());
+        if n < 2 {
+            return Ok(());
+        }
+        let ids: Vec<String> = best[..n].iter().map(|b| b.1.clone()).collect();
+        let details: HashMap<String, kairo_store::ChunkDetail> = self
+            .store
+            .chunk_details(&ids)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|d| (d.chunk_id.clone(), d))
+            .collect();
+        let texts: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                details.get(id).map_or_else(String::new, |d| {
+                    let body = if d.sensitivity == "secret" {
+                        mask(&d.text, &self.scanner.scan(&d.text), Sensitivity::Secret)
+                    } else {
+                        d.text.clone()
+                    };
+                    format!("{}\n{body}", d.context_header)
+                })
+            })
+            .collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let scores = self
+            .reranker()?
+            .score(query, &refs)
+            .map_err(|e| e.to_string())?;
+        let mut head: Vec<((String, String, f32), f32)> = best.drain(..n).zip(scores).collect();
+        head.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (i, (item, _)) in head.into_iter().enumerate() {
+            best.insert(i, item);
+        }
+        Ok(())
+    }
+
     /// The mode to use when the caller does not choose: hybrid once vectors exist.
     pub fn default_mode(&self) -> Mode {
         if self.vectors.is_empty() {
@@ -217,16 +339,28 @@ impl App {
         mode: Mode,
     ) -> std::result::Result<Vec<Result>, String> {
         let depth = k.max(1) * 8;
-        let mut best = match mode {
-            Mode::Keyword => self.keyword_ranking(query, depth)?,
-            Mode::Vector => self.vector_ranking(query, depth)?,
-            Mode::Hybrid => {
-                let kw = self.keyword_ranking(query, depth)?;
-                let vec = self.vector_ranking(query, depth)?;
-                rrf(&[(&kw, self.keyword_weight), (&vec, 1.0)])
-            }
+        let kw = match mode {
+            Mode::Keyword | Mode::Hybrid => self.keyword_ranking(query, depth)?,
+            Mode::Vector => Vec::new(),
         };
-        best.truncate(k);
+        let vec = match mode {
+            Mode::Vector | Mode::Hybrid => self.vector_ranking(query, depth)?,
+            Mode::Keyword => Vec::new(),
+        };
+        // "Found by meaning" = in the vector list's top 2k (deep vector lists contain
+        // every document, so membership alone would mean nothing).
+        let kw_docs: HashSet<String> = kw.iter().map(|x| x.0.clone()).collect();
+        let vec_docs: HashSet<String> = vec.iter().take(k * 2).map(|x| x.0.clone()).collect();
+        let mut best = match mode {
+            Mode::Keyword => kw,
+            Mode::Vector => vec,
+            Mode::Hybrid => rrf(&[(&kw, self.keyword_weight), (&vec, 1.0)]),
+        };
+        if self.rerank_top > 0 {
+            self.rerank(query, &mut best)?;
+        }
+        // Over-fetch a little so folding duplicates still leaves k results.
+        best.truncate(k * 2);
         let ids: Vec<String> = best.iter().map(|b| b.1.clone()).collect();
         let details: HashMap<String, kairo_store::ChunkDetail> = self
             .store
@@ -235,23 +369,48 @@ impl App {
             .into_iter()
             .map(|d| (d.chunk_id.clone(), d))
             .collect();
-        Ok(best
-            .into_iter()
-            .filter_map(|(doc_id, chunk_id, score)| {
-                let d = details.get(&chunk_id)?;
-                let mut snip = snippet(&d.text, query);
-                if d.sensitivity == "secret" {
-                    snip = mask(&snip, &self.scanner.scan(&snip), Sensitivity::Secret);
-                }
-                Some(Result {
+        let mut out: Vec<(Result, HashSet<u64>)> = Vec::new();
+        for (doc_id, chunk_id, score) in best {
+            let Some(d) = details.get(&chunk_id) else {
+                continue;
+            };
+            let sh = shingles(&d.text);
+            if let Some((primary, _)) = out
+                .iter_mut()
+                .find(|(r, psh)| near_duplicate(&r.path, psh, &d.path, &sh))
+            {
+                primary.duplicates.push(Duplicate {
+                    doc_id,
+                    path: d.path.clone(),
+                });
+                continue;
+            }
+            if out.len() == k {
+                continue; // still scanning, only to fold duplicates of shown results
+            }
+            let mut snip = snippet(&d.text, query);
+            if d.sensitivity == "secret" {
+                snip = mask(&snip, &self.scanner.scan(&snip), Sensitivity::Secret);
+            }
+            let matched = match (kw_docs.contains(&doc_id), vec_docs.contains(&doc_id)) {
+                (true, true) => Matched::WordsAndMeaning,
+                (false, true) => Matched::Meaning,
+                _ => Matched::Words,
+            };
+            out.push((
+                Result {
                     doc_id,
                     path: d.path.clone(),
                     score,
+                    matched,
                     header: d.context_header.clone(),
                     snippet: snip,
-                })
-            })
-            .collect())
+                    duplicates: Vec::new(),
+                },
+                sh,
+            ));
+        }
+        Ok(out.into_iter().map(|(r, _)| r).collect())
     }
 
     /// Absolute path → path relative to its indexed source folder (for the eval harness).
@@ -293,6 +452,34 @@ mod tests {
         assert!(s.starts_with('…') && s.ends_with('…'));
         let h = "बैठक ".repeat(100);
         assert!(!snippet(&h, "बैठक").is_empty());
+    }
+
+    #[test]
+    fn near_duplicates_fold_but_versions_stay_apart() {
+        let letter = "Dear Hiring Committee, I am excited to apply for the Museum Visitor \
+            Services position at the Crow Museum. As a graduate student who has spent the \
+            past year welcoming new students and supporting cross-cultural programming.";
+        let pdf_text = letter.replace("supporting", "supported");
+        let (a, b) = (shingles(letter), shingles(&pdf_text));
+        assert!(near_duplicate(
+            r"C:\d\CM_Letter.docx",
+            &a,
+            r"C:\d\cm_letter.pdf",
+            &b
+        ));
+        // Same text, different name: only folded when almost identical.
+        assert!(!near_duplicate(r"C:\d\one.docx", &a, r"C:\d\two.docx", &b));
+        assert!(near_duplicate(r"C:\d\one.docx", &a, r"C:\d\copy.docx", &a));
+        // Another letter from the same template is not a duplicate.
+        let other = "Dear Hiring Team, I am applying for the Office Assistant position \
+            with the Basic Needs Resource Center. As a graduate student who has worked \
+            directly with the campus community in housing.";
+        assert!(!near_duplicate(
+            r"C:\d\CM_Letter.docx",
+            &a,
+            r"C:\d\CM_Letter.pdf",
+            &shingles(other)
+        ));
     }
 
     #[test]

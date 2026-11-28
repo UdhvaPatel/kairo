@@ -50,6 +50,21 @@ Every Phase 1 retrieval change must beat these numbers.
 | synthetic_v1 | **v1** | **78.1%** | **88.6%** | **0.754** | best content chunk + 0.3 × file-name score; lookup 100% |
 | multilingual_v1 | v1 | 35.0% | 36.7% | 0.277 | keyword-only; embeddings arrive in week 6 |
 
+## Kairo engine results (week 6: embeddings, hybrid, reranker, 2026-11-28)
+| Dataset | Pipeline | Recall@5 | Recall@10 | MRR | Newest-first |
+|---|---|---|---|---|---|
+| synthetic_v1 | keyword | 78.1% | 88.6% | 0.755 | 0% |
+| synthetic_v1 | vector | 75.2% | 85.7% | 0.718 | 38% |
+| synthetic_v1 | **hybrid (default)** | 79.0% | **89.5%** | 0.792 | 38% |
+| synthetic_v1 | **hybrid + `--rerank`** | **89.5%** | 89.5% | **0.936** | 38% |
+| multilingual_v1 | keyword | 35.0% | 36.7% | 0.277 | n/a |
+| multilingual_v1 | vector | 98.3% | 100% | 0.904 | n/a |
+| multilingual_v1 | hybrid (default) | 71.7% | 100% | 0.547 | n/a |
+| multilingual_v1 | **hybrid + `--rerank`** | **100%** | **100%** | **0.992** | n/a |
+
+Hybrid without the reranker loses MRR on cross-language questions (RRF favours documents found by both lists); the reranker fixes it. Details and model comparison: [ADR-0012](../docs/adr/0012-hybrid-retrieval-reranking.md), `spikes/sp9-reranker/results.md`.
+Reproduce: `python scripts/fetch_models.py --all`, index each dataset, then add `--mode keyword|vector|hybrid` or `--rerank` to the `--cmd` below.
+
 Reports: `eval/reports/kairo-v0-synthetic.md`, `kairo-v1-synthetic.md`, `kairo-v1-multilingual.md` (git-ignored; regenerate as below).
 
 ## Plugging in the real engine

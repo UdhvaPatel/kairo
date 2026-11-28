@@ -96,10 +96,10 @@ fn sha256_file(p: &Path) -> Result<String> {
 }
 
 /// Check one file against the pinned manifest.
-fn verify(dir: &Path, rel: &str) -> Result<PathBuf> {
+fn verify(model: &str, dir: &Path, rel: &str) -> Result<PathBuf> {
     let manifest: serde_json::Value =
         serde_json::from_str(MANIFEST).map_err(|e| Error::Output(e.to_string()))?;
-    let want = manifest[MODEL_DIR_NAME]["files"][rel]
+    let want = manifest[model]["files"][rel]
         .as_str()
         .ok_or_else(|| Error::Output(format!("{rel} missing from config/models.json")))?
         .to_string();
@@ -148,8 +148,8 @@ pub struct Embedder {
 impl Embedder {
     /// Open the int8 model from `dir` (see [`find_model_dir`]) after verifying its hashes.
     pub fn open(dir: &Path, cfg: EmbedConfig) -> Result<Self> {
-        let model = verify(dir, "onnx/model_quantized.onnx")?;
-        let tok_path = verify(dir, "tokenizer.json")?;
+        let model = verify(MODEL_DIR_NAME, dir, "onnx/model_quantized.onnx")?;
+        let tok_path = verify(MODEL_DIR_NAME, dir, "tokenizer.json")?;
         let mut tokenizer =
             Tokenizer::from_file(&tok_path).map_err(|e| Error::Tokenizer(e.to_string()))?;
         tokenizer
@@ -271,6 +271,100 @@ impl Embedder {
     }
 }
 
+pub const RERANKER_DIR_NAME: &str = "gte-multilingual-reranker-base";
+
+/// Cross-encoder reranker (SP-9: gte-multilingual-reranker-base int8). Scores each
+/// (query, passage) pair jointly, which settles disagreements between keyword and vector
+/// rankings far better than fusion alone. Slower (~15–90 ms per pair on CPU), so it is
+/// applied to a handful of top chunks only.
+pub struct Reranker {
+    session: Mutex<Session>,
+    tokenizer: Tokenizer,
+    needs_token_type_ids: bool,
+}
+
+impl Reranker {
+    pub fn open(dir: &Path, threads: usize) -> Result<Self> {
+        let model = verify(RERANKER_DIR_NAME, dir, "onnx/model_int8.onnx")?;
+        let tok_path = verify(RERANKER_DIR_NAME, dir, "tokenizer.json")?;
+        let mut tokenizer =
+            Tokenizer::from_file(&tok_path).map_err(|e| Error::Tokenizer(e.to_string()))?;
+        tokenizer
+            .with_truncation(Some(TruncationParams {
+                max_length: 512,
+                ..Default::default()
+            }))
+            .map_err(|e| Error::Tokenizer(e.to_string()))?;
+        tokenizer.with_padding(Some(PaddingParams {
+            strategy: PaddingStrategy::BatchLongest,
+            ..Default::default()
+        }));
+        let session = Session::builder()?
+            .with_optimization_level(GraphOptimizationLevel::Level3)?
+            .with_intra_threads(threads.max(1))?
+            .commit_from_file(&model)?;
+        let needs_token_type_ids = session.inputs.iter().any(|i| i.name == "token_type_ids");
+        Ok(Self {
+            session: Mutex::new(session),
+            tokenizer,
+            needs_token_type_ids,
+        })
+    }
+
+    pub fn open_default(threads: usize) -> Result<Self> {
+        Self::open(&find_model_dir(RERANKER_DIR_NAME)?, threads)
+    }
+
+    /// Relevance logits, one per passage (higher = more relevant).
+    pub fn score(&self, query: &str, passages: &[&str]) -> Result<Vec<f32>> {
+        if passages.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pairs: Vec<tokenizers::EncodeInput> = passages
+            .iter()
+            .map(|p| (query.to_string(), p.to_string()).into())
+            .collect();
+        let enc = self
+            .tokenizer
+            .encode_batch(pairs, true)
+            .map_err(|e| Error::Tokenizer(e.to_string()))?;
+        let n = enc.len();
+        let len = enc.first().map_or(0, |e| e.get_ids().len());
+        let mut ids = Vec::with_capacity(n * len);
+        let mut mask = Vec::with_capacity(n * len);
+        let mut types = Vec::with_capacity(n * len);
+        for e in &enc {
+            ids.extend(e.get_ids().iter().map(|&x| i64::from(x)));
+            mask.extend(e.get_attention_mask().iter().map(|&x| i64::from(x)));
+            types.extend(e.get_type_ids().iter().map(|&x| i64::from(x)));
+        }
+        let shape = [n as i64, len as i64];
+        let mut session = self
+            .session
+            .lock()
+            .map_err(|_| Error::Ort("session lock poisoned".into()))?;
+        let mut feed = ort::inputs![
+            "input_ids" => Tensor::from_array((shape, ids))?,
+            "attention_mask" => Tensor::from_array((shape, mask))?,
+        ];
+        if self.needs_token_type_ids {
+            feed.push((
+                "token_type_ids".into(),
+                Tensor::from_array((shape, types))?.into(),
+            ));
+        }
+        let outputs = session.run(feed)?;
+        let (oshape, data) = outputs[0].try_extract_tensor::<f32>()?;
+        let per = data.len().checked_div(n).unwrap_or(0);
+        if per == 0 || oshape.first().copied() != Some(n as i64) {
+            return Err(Error::Output(format!(
+                "unexpected reranker output {oshape:?}"
+            )));
+        }
+        Ok((0..n).map(|i| data[i * per]).collect())
+    }
+}
+
 pub fn dot(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
@@ -313,6 +407,26 @@ mod tests {
         let same = dot(&again[1], &v[0]);
         eprintln!("self-similarity across batches: {same}");
         assert!(same > 0.98, "{same}");
+    }
+
+    #[test]
+    fn reranker_prefers_the_answer() {
+        let Ok(dir) = find_model_dir(RERANKER_DIR_NAME) else {
+            eprintln!("SKIP: reranker not downloaded");
+            return;
+        };
+        let r = Reranker::open(&dir, 4).unwrap();
+        let s = r
+            .score(
+                "दिवाली पर दफ्तर बंद रहेगा क्या?",
+                &[
+                    "The cafeteria menu changes every Monday.",
+                    "The office will remain closed for Diwali, and all staff get two extra days off.",
+                ],
+            )
+            .unwrap();
+        assert!(s[1] > s[0], "{s:?}");
+        assert!(r.score("q", &[]).unwrap().is_empty());
     }
 
     #[test]

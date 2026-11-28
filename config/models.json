@@ -14,5 +14,16 @@
       "_comment": "fp32 for DirectML GPU indexing (SP-2: 95 chunks/s); vectors interchangeable with int8",
       "onnx/model.onnx": "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff"
     }
+  },
+  "gte-multilingual-reranker-base": {
+    "_comment": "Optional cross-encoder for --rerank (SP-9). Fetch: python scripts/fetch_models.py --model gte-multilingual-reranker-base",
+    "optional": true,
+    "repo": "onnx-community/gte-multilingual-reranker-base",
+    "revision": "ee64367e35a2db0da46bb6497e13a18f8bd585cb",
+    "license": "Apache-2.0",
+    "files": {
+      "onnx/model_int8.onnx": "ccf51dba7f8aa9205753761cfaa68c55f741792501463a3bf25d7e5bcdac7c35",
+      "tokenizer.json": "3ffb37461c391f096759f4a9bbbc329da0f36952f88bab061fcf84940c022e98"
+    }
   }
 }
