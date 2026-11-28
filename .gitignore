@@ -51,3 +51,7 @@ Thumbs.db
 # SP-3 spike: downloaded binaries and generated test corpus
 spikes/sp3-sandbox/vendor/
 spikes/sp3-sandbox/corpus/
+
+# SP-2 spike: downloaded models
+spikes/sp2-embeddings/models/
+spikes/sp2-embeddings/.venv/

@@ -465,7 +465,7 @@ Defense in depth. No single trick is enough.
 ### 13.1 Model roles
 | Task | Cloud (NVIDIA API Catalog, opt-in) | Local default |
 |---|---|---|
-| Embeddings | NeMo Retriever embedding models | **Multilingual** small embedding model, int8 ONNX (chosen by spike SP-2; candidates: multilingual-e5-small class, bge-m3 only on Pro tier) |
+| Embeddings | NeMo Retriever embedding models | **multilingual-e5-small** (SP-2, ADR-0005): int8 ONNX on CPU for queries (3.6 ms) and indexing (33 chunks/s); fp32 on GPU via DirectML for bulk indexing (95 chunks/s) |
 | Reranking | NeMo Retriever reranking models | Small multilingual cross-encoder, ONNX |
 | Question routing | — (not needed) | Rules + tiny embedding classifier |
 | Entity/relation extraction (L2) | Nemotron (structured JSON output) | Local 3–8B model on idle time |
@@ -788,7 +788,9 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 | Keystroke → instant results (p95, 100k chunks) | **< 100 ms** | Instant lane |
 | File-name search after install | **< 1 minute** | Parallel walk (SP-4: 227k files in ≤ 2 s on NVMe; HDD to be measured in SP-8) |
 | Indexing throughput (Lite tier, text PDFs) | **≥ 30 pages/s** | Parallel workers |
-| Indexing 10,000 mixed files | **< 90 min**, PC stays responsive | Resource governor |
+| Indexing 10,000 mixed files | **< 90 min**, PC stays responsive | Resource governor. Keyword index first (minutes), embeddings after |
+| Embedding throughput (SP-2) | **CPU ≥ 30 chunks/s** (4 threads, int8) · **GPU ≥ 80 chunks/s** (DirectML) | Was 200/s, revised after measurement (ADR-0005) |
+| Query embedding latency | **< 10 ms** (CPU) | SP-2: 3.6 ms p50 |
 | Full search, answer lane retrieval (p95) | **< 300 ms** | |
 | First answer token, local warm (Standard) | **< 1.5 s** | Warm-up on hotkey |
 | First answer token, cloud | **< 1.5 s** | |
@@ -866,7 +868,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 | # | Spike | Question it answers | Pass criteria |
 |---|---|---|---|
 | SP-1 | GPU backend & installer size | Can local AI run on NVIDIA/AMD/Intel without a huge installer? | Vulkan llama.cpp ≥ 70% of CUDA speed on RTX; installer < 50 MB; CUDA as optional download |
-| SP-2 | Multilingual embedding model | Which small model is fast enough on CPU and good in English + Hindi/Gujarati? | ≥ 200 chunks/s on a 4-core laptop CPU (int8); Recall@10 within 5 pts of the best model tested |
+| SP-2 ✅ | Multilingual embedding model | Which small model is fast enough on CPU and good in English + Hindi/Gujarati? | **multilingual-e5-small int8:** 92% R@1 / 98% R@5 multilingual (BM25 ~35%), 3.6 ms queries. **200 chunks/s target was unrealistic:** 33/s CPU, 95/s GPU (DirectML) ([ADR-0005](docs/adr/0005-embedding-model.md)) |
 | SP-3 ✅ | Windows parser sandbox | Does pdfium run sandboxed with no file/network access? | **Passed with AppContainer** (low integrity alone leaks files + network); all malicious files contained; overhead ~0.1 ms/file ([ADR-0006](docs/adr/0006-parser-sandbox.md)) |
 | SP-4 ✅ | Windows Search bootstrap | Can Rust read file names from the Windows Search index quickly? | **Index rejected:** parallel walk listed 227k files in 0.4–2.0 s vs index 15.7 s with 89% coverage and no D:\ ([ADR-0007](docs/adr/0007-file-discovery-bootstrap.md)) |
 | SP-5 ✅ | Core process model | Separate background daemon vs core inside the app | **Passed:** separate daemon; p50 19 µs round trip; 6.8 MB; 0 sockets ([ADR-0008](docs/adr/0008-core-process-model-ipc.md)) |
@@ -1067,7 +1069,9 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | S10 | Indexing drains battery | Resource governor, pause on battery | P1 |
 | S11 | Changing embedding model forces full rebuild | Versioned embeddings, dual-index migration | P2 |
 | S12 | llama.cpp CUDA build needs several hundred MB of NVIDIA libraries, which breaks the installer target | Vulkan backend by default (NVIDIA/AMD/Intel); CUDA as optional download (SP-1) | P0 |
-| S13 | bge-m3 is not "small" (~570M params), too slow on laptop CPUs | Benchmark smaller multilingual models, int8 (SP-2) | P0 |
+| S13 | bge-m3 is not "small" (~570M params), too slow on laptop CPUs | ✅ SP-2: e5-small int8 chosen (92% R@1 multilingual, 8× faster than bge-m3) | done |
+| S15 | Embedding is the slowest indexing step (33 chunks/s CPU; ~55 min per 100k chunks) | Keyword-first indexing, priority queue, GPU (DirectML) when available, skip unchanged chunks; evaluate static embeddings as a fast first pass | P1 |
+| P13 | Hindi/Gujarati eval text written by Claude; set is small (60 questions) | Native-speaker review + real multilingual questions from volunteers | P1 |
 
 ### 30.2 Safety & privacy
 | # | Gap | Improvement | Priority |

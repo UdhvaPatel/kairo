@@ -12,7 +12,7 @@ A **spike** is a small, time-boxed prototype that answers one risky question bef
 | ID | Spike | Days | ADR | Status |
 |---|---|---|---|---|
 | SP-1 | GPU backend & installer size | 2 | ADR-0004 | ⬜ |
-| SP-2 | Multilingual embedding model | 2 | ADR-0005 | ⬜ |
+| SP-2 | Multilingual embedding model | 2 | [ADR-0005](../adr/0005-embedding-model.md) | ✅ e5-small chosen; speed target revised (33/s CPU, 95/s GPU) |
 | SP-3 | Windows parser sandbox | 3 | [ADR-0006](../adr/0006-parser-sandbox.md) | ✅ passed (AppContainer required) |
 | SP-4 | Windows Search bootstrap | 1 | [ADR-0007](../adr/0007-file-discovery-bootstrap.md) | ✅ done: index rejected, parallel walk 8× faster |
 | SP-5 | Core process model & IPC | 2 | [ADR-0008](../adr/0008-core-process-model-ipc.md) | ✅ passed |

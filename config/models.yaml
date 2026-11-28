@@ -6,7 +6,7 @@ version: 1
 
 local:
   embeddings:
-    status: pending-spike-SP-2
+    status: decided-SP-2 (docs/adr/0005-embedding-model.md)
     candidates:
       - id: multilingual-e5-small
         params: 118M
@@ -26,11 +26,16 @@ local:
         format: onnx
         quant: int8
         notes: Best quality, too slow for Lite tier. Pro/GPU tier only
-    selected: null
-    sha256: null
+    selected: multilingual-e5-small
+    source: Xenova/multilingual-e5-small
+    prefixes: { query: "query: ", document: "passage: " }
+    dims: 384
+    variants:
+      cpu: { file: onnx/model_quantized.onnx, quant: int8, sha256: f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193 }
+      gpu: { file: onnx/model.onnx, quant: fp32, provider: directml, batch: 64, sha256: 4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff }
 
   reranker:
-    status: pending-spike-SP-2
+    status: pending (NOT tested in SP-2; evaluate in Phase 1 week 6 with the eval harness)
     candidates:
       - id: multilingual-cross-encoder-small
         format: onnx
