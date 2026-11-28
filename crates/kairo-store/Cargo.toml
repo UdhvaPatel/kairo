@@ -18,3 +18,4 @@ sqlcipher = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
 [dependencies]
 rusqlite.workspace = true
 thiserror.workspace = true
+getrandom.workspace = true

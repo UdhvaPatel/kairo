@@ -16,6 +16,8 @@ pub struct App {
     pub index: KeywordIndex,
     pub vectors: VectorStore,
     pub scanner: Scanner,
+    /// For short-lived extra connections (e.g. the privacy ledger writer). Never logged.
+    pub(crate) master_key: [u8; 32],
     /// Weight of the keyword ranking in hybrid fusion (vector ranking = 1.0).
     pub keyword_weight: f32,
     /// Rerank this many top results with the cross-encoder (0 = off; SP-9).
@@ -49,6 +51,7 @@ impl App {
             index,
             vectors,
             scanner,
+            master_key: key,
             keyword_weight: crate::search::DEFAULT_KEYWORD_WEIGHT,
             rerank_top: 0,
             embedder: OnceLock::new(),

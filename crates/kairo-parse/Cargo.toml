@@ -25,6 +25,7 @@ kairo-ingest = { path = "../kairo-ingest" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
+kairo-sandbox = { path = "../kairo-sandbox" }
 
 [dev-dependencies]
 tempfile.workspace = true

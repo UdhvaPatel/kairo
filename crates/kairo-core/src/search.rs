@@ -11,6 +11,8 @@ const NAME_WEIGHT: f32 = 0.3;
 #[derive(Debug, Clone)]
 pub struct Result {
     pub doc_id: String,
+    /// The chunk shown (best match in this document); the answer lane reads its full text.
+    pub chunk_id: String,
     pub path: String,
     /// Internal ranking score. Not meaningful to people (RRF scores are ~0.03); show
     /// [`Result::matched`] instead.
@@ -427,6 +429,7 @@ impl App {
                         doc_id: std::mem::replace(&mut primary.doc_id, doc_id),
                         path: std::mem::replace(&mut primary.path, d.path.clone()),
                     };
+                    primary.chunk_id = chunk_id.clone();
                     primary.header = d.context_header.clone();
                     primary.snippet = self.safe_snippet(d, query);
                     primary.duplicates.insert(0, old);
@@ -445,6 +448,7 @@ impl App {
             out.push((
                 Result {
                     doc_id,
+                    chunk_id: chunk_id.clone(),
                     path: d.path.clone(),
                     score,
                     matched: Matched::Weak, // set below, once duplicates are folded

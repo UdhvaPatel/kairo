@@ -11,6 +11,9 @@ members = [
   "crates/kairo-chunk",
   "crates/kairo-embed",
   "crates/kairo-vectors",
+  "crates/kairo-llm",
+  "crates/kairo-sandbox",
+  "crates/kairo-egress",
 ]
 # Spikes are throwaway prototypes with their own workspaces (docs/spikes/README.md)
 exclude = ["spikes", "fuzz"]
@@ -41,6 +44,11 @@ calamine = "0.30"
 pdfium-render = "0.8"
 # ONNX Runtime: prebuilt CPU binaries are downloaded and statically linked at build time.
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "download-binaries"] }
+# llama.cpp bindings (built from source by CMake). Only the sandboxed LLM worker links it.
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["openmp"] }
+llama-cpp-sys-2 = "=0.1.161"
+# HTTPS client for the egress gateway only: rustls + bundled Mozilla roots, no redirects.
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 # Pure-Rust regex backend (no C build for oniguruma).
 tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
 windows-sys = { version = "0.59", features = [
@@ -53,6 +61,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Pipes",
   "Win32_Security_Isolation",
   "Win32_System_Diagnostics_Debug",
+  "Win32_System_Console",
 ] }
 
 [workspace.lints.rust]

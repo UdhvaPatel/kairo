@@ -45,6 +45,21 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  llm-engine:
+    name: Local AI worker (llama.cpp, CPU build)
+    runs-on: windows-latest
+    env:
+      LIBCLANG_PATH: C:/Program Files/LLVM/bin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: llm-engine
+      # The model (2 GB) is not downloaded in CI; the sandboxed end-to-end test skips itself.
+      - run: cargo build -p kairo-llm --features engine --release
+      - run: cargo test -p kairo-llm --features engine --release
+
   rust-encrypted:
     name: Rust with SQLCipher (release-grade build)
     runs-on: windows-latest   # has Strawberry Perl, needed to build vendored OpenSSL

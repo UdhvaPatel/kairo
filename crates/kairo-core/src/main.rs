@@ -6,10 +6,14 @@
 //!   kairo-core embed [--data DIR]                     embed chunks that have no vector yet
 //!   kairo-core search "<query>" [--data DIR] [--k N] [--mode keyword|vector|hybrid] [--rerank]
 //!   kairo-core search --json [--data DIR]             eval-harness mode: stdin {"query","k"} → stdout JSON
+//!   kairo-core ask "<question>" [--cloud] [--data DIR]   grounded answer with citations
+//!   kairo-core key set|remove nvidia                  store / delete the NVIDIA API key (DPAPI)
+//!   kairo-core ledger [--data DIR]                    what left this machine, when and why
 //!   kairo-core stats [--data DIR]
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod answer;
 mod app;
 mod pipeline;
 mod search;
@@ -38,6 +42,7 @@ struct Args {
     mode: Option<search::Mode>,
     kw_weight: Option<f32>,
     rerank: bool,
+    cloud: bool,
 }
 
 fn parse_args(raw: &[String]) -> Result<Args, String> {
@@ -51,6 +56,7 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
         mode: None,
         kw_weight: None,
         rerank: false,
+        cloud: false,
     };
     let mut it = raw.iter();
     while let Some(x) = it.next() {
@@ -66,6 +72,7 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
             "--json" => a.json = true,
             "--no-embed" => a.embed = false,
             "--rerank" => a.rerank = true,
+            "--cloud" => a.cloud = true,
             // Tuning knob for evaluation (hybrid keyword weight; vector weight is 1.0).
             "--kw-weight" => {
                 a.kw_weight = Some(
@@ -234,6 +241,179 @@ fn search(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
+fn ask(a: &Args) -> Result<(), String> {
+    let backend = if a.cloud {
+        answer::Backend::Cloud
+    } else {
+        answer::Backend::Local
+    };
+    if a.json {
+        // Eval-harness mode: stdin {"question"} → stdout answer JSON.
+        let mut input = String::new();
+        std::io::stdin()
+            .read_to_string(&mut input)
+            .map_err(|e| e.to_string())?;
+        let v: serde_json::Value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+        let q = v["question"].as_str().ok_or("missing question")?;
+        let app = App::open(&a.data)?;
+        let ans = app.ask(q, backend, &mut |_| {})?;
+        let rel = |n: &usize| {
+            ans.sources
+                .iter()
+                .find(|s| s.n == *n)
+                .map(|s| app.relative_path(&s.path))
+        };
+        let out = serde_json::json!({
+            "answer": ans.text,
+            "abstained": ans.abstained,
+            "cited": ans.cited.iter().filter_map(rel).collect::<Vec<_>>(),
+            "sources": ans.sources.iter().map(|s| app.relative_path(&s.path)).collect::<Vec<_>>(),
+            "invalid_citations": ans.invalid_citations,
+            "sanitized": ans.sanitized,
+            "top_rerank": ans.top_rerank,
+            "engine": ans.engine,
+            "retrieve_ms": ans.retrieve_ms,
+            "generate_ms": ans.generate_ms,
+        });
+        println!("{out}");
+        return Ok(());
+    }
+    let q = a.positional[1..].join(" ");
+    if q.trim().is_empty() {
+        return Err("usage: kairo-core ask \"<question>\" [--cloud]".into());
+    }
+    let app = App::open(&a.data)?;
+    if a.cloud {
+        eprintln!(
+            "(cloud: up to 5 short passages go to NVIDIA with secrets and personal data redacted; see `kairo-core ledger`)"
+        );
+    }
+    let t = Instant::now();
+    let mut streamed = false;
+    let ans = app.ask(&q, backend, &mut |piece| {
+        // Live preview on stderr; the checked answer (citations validated, links and images
+        // removed) is printed on stdout once generation ends.
+        streamed = true;
+        eprint!("{piece}");
+    })?;
+    if streamed {
+        eprintln!("\n");
+    }
+    println!("{}\n", ans.text);
+    let shown: Vec<&answer::Source> = if ans.abstained {
+        ans.sources.iter().take(3).collect()
+    } else {
+        ans.cited
+            .iter()
+            .filter_map(|n| ans.sources.iter().find(|s| s.n == *n))
+            .collect()
+    };
+    if !shown.is_empty() {
+        println!(
+            "{}",
+            if ans.abstained {
+                "Closest documents:"
+            } else {
+                "Sources:"
+            }
+        );
+        for s in shown {
+            println!("  [{}] {}  {}", s.n, s.path, s.header);
+        }
+    }
+    if !ans.abstained && ans.cited.is_empty() {
+        println!("  ! The answer cites no source; treat it as unverified.");
+    }
+    if !ans.invalid_citations.is_empty() {
+        println!(
+            "  ! Removed citations to sources that don't exist: {:?}",
+            ans.invalid_citations
+        );
+    }
+    if ans.sanitized > 0 {
+        println!(
+            "  ! Removed {} link(s)/image(s) from the reply.",
+            ans.sanitized
+        );
+    }
+    println!(
+        "\n{} · {:.1} s total (retrieval {} ms){}",
+        ans.engine,
+        t.elapsed().as_secs_f64(),
+        ans.retrieve_ms,
+        ans.top_rerank
+            .map(|s| format!(" · best match {s:.1}"))
+            .unwrap_or_default()
+    );
+    if !ans.detail.is_empty() {
+        println!("{}", ans.detail);
+    }
+    Ok(())
+}
+
+fn key(a: &Args) -> Result<(), String> {
+    let action = a.positional.get(1).map(String::as_str);
+    let provider = a.positional.get(2).map(String::as_str);
+    if provider != Some("nvidia") {
+        return Err("usage: kairo-core key set|remove nvidia".into());
+    }
+    let dir = &a.data;
+    kairo_keys::secure_dir(dir).map_err(|e| e.to_string())?;
+    match action {
+        Some("set") => {
+            eprintln!(
+                "Paste your NVIDIA API key (from build.nvidia.com) and press Enter. It won't be shown:"
+            );
+            let k = kairo_keys::read_hidden_line().map_err(|e| e.to_string())?;
+            if !k.starts_with("nvapi-") || k.len() < 20 {
+                return Err("that doesn't look like an NVIDIA key (they start with nvapi-)".into());
+            }
+            kairo_keys::store_secret(dir, kairo_egress::nvidia::KEY_NAME, k.as_bytes())
+                .map_err(|e| e.to_string())?;
+            println!(
+                "Saved, encrypted for your Windows account only (DPAPI). Try: kairo-core ask \"...\" --cloud"
+            );
+            Ok(())
+        }
+        Some("remove") => {
+            let existed = kairo_keys::delete_secret(dir, kairo_egress::nvidia::KEY_NAME)
+                .map_err(|e| e.to_string())?;
+            println!(
+                "{}",
+                if existed {
+                    "Key removed."
+                } else {
+                    "No key was saved."
+                }
+            );
+            Ok(())
+        }
+        _ => Err("usage: kairo-core key set|remove nvidia".into()),
+    }
+}
+
+fn ledger(a: &Args) -> Result<(), String> {
+    let app = App::open(&a.data)?;
+    let rows = app.store.egress_log(50).map_err(|e| e.to_string())?;
+    if rows.is_empty() {
+        println!("Nothing has left this machine.");
+        return Ok(());
+    }
+    println!("Requests that left this machine (newest first; content is never stored here):");
+    for (ts, r) in rows {
+        println!(
+            "  {}  {:<26} {:>7} bytes  {} redacted  {} passage(s)  purpose: {}",
+            ts / 1000,
+            r.destination,
+            r.bytes,
+            r.redactions,
+            r.chunk_ids.len(),
+            r.purpose
+        );
+    }
+    Ok(())
+}
+
 fn stats(a: &Args) -> Result<(), String> {
     let app = App::open(&a.data)?;
     let (docs, chunks) = app.store.counts().map_err(|e| e.to_string())?;
@@ -282,6 +462,9 @@ fn main() -> ExitCode {
         Some("index") => index(&args),
         Some("search") => search(&args),
         Some("embed") => embed(&args),
+        Some("ask") => ask(&args),
+        Some("key") => key(&args),
+        Some("ledger") => ledger(&args),
         Some("stats") => stats(&args),
         Some(other) => Err(format!("unknown command: {other}")),
     };

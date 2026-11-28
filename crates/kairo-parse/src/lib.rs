@@ -11,8 +11,6 @@ pub mod protocol;
 
 #[cfg(windows)]
 pub mod broker;
-#[cfg(windows)]
-mod sandbox;
 
 use serde::{Deserialize, Serialize};
 

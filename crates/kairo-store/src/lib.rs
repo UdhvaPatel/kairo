@@ -358,6 +358,66 @@ impl Store {
             .query_row("SELECT count(*) FROM chunks", [], |r| r.get(0))?;
         Ok((d as u64, c as u64))
     }
+
+    /// Privacy ledger (README §14.4): one row per request that leaves the machine. Records
+    /// where, how much and why, never the content. Written **before** the request is sent.
+    pub fn record_egress(&self, e: &EgressRecord) -> Result<()> {
+        let mut id = [0u8; 8];
+        getrandom::fill(&mut id).map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let id: String = id.iter().map(|b| format!("{b:02x}")).collect();
+        self.conn.execute(
+            "INSERT INTO privacy_ledger (id, ts, channel, destination, workspace_id, bytes, chunk_ids, redactions, purpose)
+             VALUES (?1, ?2, ?3, ?4, 'default', ?5, ?6, ?7, ?8)",
+            (
+                &id,
+                now_ms(),
+                &e.channel,
+                &e.destination,
+                e.bytes as i64,
+                e.chunk_ids.join(","),
+                e.redactions as i64,
+                &e.purpose,
+            ),
+        )?;
+        Ok(())
+    }
+
+    /// Most recent ledger rows first.
+    pub fn egress_log(&self, limit: usize) -> Result<Vec<(i64, EgressRecord)>> {
+        let mut st = self.conn.prepare(
+            "SELECT ts, channel, destination, bytes, chunk_ids, redactions, purpose
+             FROM privacy_ledger ORDER BY ts DESC LIMIT ?1",
+        )?;
+        let rows = st.query_map([limit as i64], |r| {
+            let ids: String = r.get(4)?;
+            Ok((
+                r.get(0)?,
+                EgressRecord {
+                    channel: r.get(1)?,
+                    destination: r.get(2)?,
+                    bytes: r.get::<_, i64>(3)? as usize,
+                    chunk_ids: ids
+                        .split(',')
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .collect(),
+                    redactions: r.get::<_, i64>(5)? as usize,
+                    purpose: r.get(6)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EgressRecord {
+    pub channel: String,
+    pub destination: String,
+    pub bytes: usize,
+    pub redactions: usize,
+    pub purpose: String,
+    pub chunk_ids: Vec<String>,
 }
 
 fn now_ms() -> i64 {

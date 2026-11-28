@@ -23,6 +23,8 @@ kairo-keys = { path = "../kairo-keys" }
 kairo-secrets = { path = "../kairo-secrets" }
 kairo-embed = { path = "../kairo-embed" }
 kairo-vectors = { path = "../kairo-vectors" }
+kairo-llm = { path = "../kairo-llm" }
+kairo-egress = { path = "../kairo-egress" }
 blake3.workspace = true
 serde_json.workspace = true
 

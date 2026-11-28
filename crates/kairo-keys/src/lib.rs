@@ -67,6 +67,70 @@ pub fn forget(dir: &Path) -> Result<(), Error> {
     }
 }
 
+/// Small per-user secrets (e.g. a cloud API key), each DPAPI-wrapped in
+/// `<dir>/secrets/<name>.dpapi`. Never stored in plain text, logs or command lines.
+fn secret_path(dir: &Path, name: &str) -> Result<std::path::PathBuf, Error> {
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !ok {
+        return Err(Error::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "secret names use a-z, 0-9 and '-'",
+        )));
+    }
+    Ok(dir.join("secrets").join(format!("{name}.dpapi")))
+}
+
+pub fn store_secret(dir: &Path, name: &str, value: &[u8]) -> Result<(), Error> {
+    let file = secret_path(dir, name)?;
+    if let Some(parent) = file.parent() {
+        secure_dir(parent)?;
+    }
+    let blob = wrap_key(value)?;
+    let tmp = file.with_extension("tmp");
+    std::fs::write(&tmp, &blob)?;
+    std::fs::rename(&tmp, &file)?;
+    Ok(())
+}
+
+pub fn load_secret(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, Error> {
+    let file = secret_path(dir, name)?;
+    match std::fs::read(&file) {
+        Ok(blob) => Ok(Some(unwrap_key(&blob)?)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Returns whether a secret existed.
+pub fn delete_secret(dir: &Path, name: &str) -> Result<bool, Error> {
+    match std::fs::remove_file(secret_path(dir, name)?) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Read one line from the console without echoing it (for pasting API keys), so the key
+/// never appears on screen, in shell history or in a command line. Falls back to a plain
+/// line read when stdin is not a console (piped).
+pub fn read_hidden_line() -> io::Result<String> {
+    #[cfg(windows)]
+    let restore = win::disable_echo();
+    let mut line = String::new();
+    let r = io::stdin().read_line(&mut line);
+    #[cfg(windows)]
+    if let Some(mode) = restore {
+        win::set_input_mode(mode);
+        eprintln!();
+    }
+    r?;
+    Ok(line.trim().to_string())
+}
+
 fn wrap_key(key: &[u8]) -> Result<Vec<u8>, Error> {
     #[cfg(windows)]
     {
@@ -115,7 +179,32 @@ mod win {
         PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER,
         TokenUser,
     };
+    use windows_sys::Win32::System::Console::{
+        CONSOLE_MODE, ENABLE_ECHO_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE,
+        SetConsoleMode,
+    };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    /// Turn off console echo; returns the previous mode, or None if stdin is not a console.
+    pub fn disable_echo() -> Option<CONSOLE_MODE> {
+        // SAFETY: standard console API on our own stdin handle.
+        unsafe {
+            let h = GetStdHandle(STD_INPUT_HANDLE);
+            let mut mode: CONSOLE_MODE = 0;
+            if GetConsoleMode(h, &mut mode) == 0 {
+                return None;
+            }
+            SetConsoleMode(h, mode & !ENABLE_ECHO_INPUT);
+            Some(mode)
+        }
+    }
+
+    pub fn set_input_mode(mode: CONSOLE_MODE) {
+        // SAFETY: restoring the mode we read.
+        unsafe {
+            SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), mode);
+        }
+    }
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
@@ -290,6 +379,26 @@ mod tests {
             load_or_create_master_key(d.path()),
             Err(Error::Unwrap)
         ));
+    }
+
+    #[test]
+    fn secrets_round_trip_wrapped_and_validated() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(load_secret(d.path(), "nvidia-api-key").unwrap(), None);
+        store_secret(d.path(), "nvidia-api-key", b"nvapi-FAKE-test-value").unwrap();
+        assert_eq!(
+            load_secret(d.path(), "nvidia-api-key").unwrap().unwrap(),
+            b"nvapi-FAKE-test-value"
+        );
+        let raw = std::fs::read(d.path().join("secrets/nvidia-api-key.dpapi")).unwrap();
+        assert!(
+            !raw.windows(5).any(|w| w == b"nvapi"),
+            "stored wrapped, never plain"
+        );
+        assert!(store_secret(d.path(), "../escape", b"x").is_err());
+        assert!(store_secret(d.path(), "Upper", b"x").is_err());
+        assert!(delete_secret(d.path(), "nvidia-api-key").unwrap());
+        assert!(!delete_secret(d.path(), "nvidia-api-key").unwrap());
     }
 
     #[test]

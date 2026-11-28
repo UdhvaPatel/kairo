@@ -95,7 +95,12 @@ fn sha256_file(p: &Path) -> Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Check one file against the pinned manifest.
+/// Check one file of `model` against the pinned manifest (`config/models.json`) and return
+/// its path. Any model Kairo loads (ONNX or GGUF) must pass this first.
+pub fn verify_model_file(model: &str, dir: &Path, rel: &str) -> Result<PathBuf> {
+    verify(model, dir, rel)
+}
+
 fn verify(model: &str, dir: &Path, rel: &str) -> Result<PathBuf> {
     let manifest: serde_json::Value =
         serde_json::from_str(MANIFEST).map_err(|e| Error::Output(e.to_string()))?;

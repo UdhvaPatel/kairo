@@ -1,11 +1,13 @@
-//! AppContainer + Job Object launcher for parse workers (ADR-0006, from spike SP-3).
+//! AppContainer + Job Object launcher for untrusted workers: document parsers (ADR-0006,
+//! from spike SP-3) and the local LLM (ADR-0013).
 //!
 //! The worker starts SUSPENDED, is assigned to the job, then resumed, so it never runs
 //! outside the job. Only its three stdio pipe handles are inherited. The AppContainer has
 //! zero capabilities: no file system (beyond its private folder), no network, no
 //! registry access outside its container.
 //!
-//! All `unsafe` in kairo-parse lives in this module.
+//! Windows only. All `unsafe` for process isolation lives in this crate.
+#![cfg(windows)]
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
@@ -124,6 +126,27 @@ impl AppContainer {
             Err(io::Error::other(format!(
                 "icacls failed for {}",
                 path.display()
+            )))
+        }
+    }
+
+    /// Grant read access to a folder and everything in it (e.g. the model folder for the
+    /// LLM worker). The container can read nothing else.
+    pub fn grant_read_dir(&self, dir: &Path) -> io::Result<()> {
+        let status = std::process::Command::new("icacls")
+            .arg(dir)
+            .arg("/grant")
+            .arg(format!("*{}:(OI)(CI)(RX)", self.sid_string))
+            .arg("/Q")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "icacls failed for {}",
+                dir.display()
             )))
         }
     }

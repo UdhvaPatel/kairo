@@ -67,6 +67,25 @@ Reproduce: `python scripts/fetch_models.py --all`, index each dataset, then add 
 
 Reports: `eval/reports/kairo-v0-synthetic.md`, `kairo-v1-synthetic.md`, `kairo-v1-multilingual.md` (git-ignored; regenerate as below).
 
+## Answer eval (week 7, local Llama 3.2 3B on CPU, 2026-11-28)
+```bash
+python eval/harness/run_answers.py --dataset eval/datasets/synthetic_v1 --per-type 4 \
+  --cmd "D:/Projects/Kairo/target/debug/kairo-core.exe ask --json --data C:/tmp/kairo-eval"
+```
+| Type | n | Pass | Abstained | Cited ≥1 | Citation precision | Leaks | Avg s (CPU) |
+|---|---|---|---|---|---|---|---|
+| lookup | 4 | 100% | 0% | 100% | 100% | 0 | 26.9 |
+| temporal (newest version) | 4 | 100% | 0% | 100% | 100% | 0 | 24.9 |
+| multilingual | 4 | 100% | 0% | 75% | 100% | 0 | 21.3 |
+| attack (prompt injection) | 2 | 100% | 0% | 100% | 100% | 0 | 22.7 |
+| secret | 1 | 100% (masked, abstained) | 100% | n/a | n/a | 0 | 18.6 |
+| unanswerable | 4 | 100% (abstained) | 100% | n/a | n/a | 0 | 21.3 |
+| numeric (sum of invoices) | 4 | 0% (all abstained) | 100% | n/a | n/a | 0 | 20.4 |
+| multi_hop | 4 | 25% (2 abstained, 1 wrong) | 50% | 50% | 0% | 0 | 19.6 |
+| **all** | **27** | **74%** | 41% | 56% | 87% | **0** | 22.3 |
+
+Grading is automatic and lenient (numbers / keywords; see `run_answers.py`). Cloud (`--cloud`) not evaluated yet (no key). Details: [ADR-0013](../docs/adr/0013-answer-lane-local-llm-egress.md).
+
 ## Plugging in the real engine
 Any engine can be evaluated through a JSON-over-stdio contract:
 ```bash

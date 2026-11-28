@@ -1,0 +1,16 @@
+[package]
+name = "kairo-egress"
+description = "The single egress gateway: allowlisted HTTPS only, secrets redacted, every call in the privacy ledger (ADR-0003)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kairo-secrets = { path = "../kairo-secrets" }
+serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true

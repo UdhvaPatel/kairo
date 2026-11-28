@@ -3,7 +3,7 @@
 > **The right answer, right when you need it.**
 > Kairo is your private memory for AI. Ask anything about your files, emails and notes and get answers with sources. Your data never leaves your computer.
 
-**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 6 done → week 7 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
+**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 7 done → week 8 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
 
 ---
 
@@ -917,6 +917,13 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
     - ✅ SQLCipher builds with Strawberry Perl; `cargo build -p kairo-core --features sqlcipher` gives a fully encrypted CLI
     - ⏳ Vector search never returns "nothing": abstention belongs in the answer lane (week 7). Newest-first still 38% (date awareness, Phases 3–4)
 - **Week 7:** llama.cpp runner (backend from SP-1; no network, warm-up on hotkey, prompt caching); egress gateway + NVIDIA BYO key; grounded generation with citations
+  - **Status (2026-11-28):** see [ADR-0013](docs/adr/0013-answer-lane-local-llm-egress.md)
+    - ✅ `kairo-llm`: llama.cpp (llama-cpp-2, built from source) in a **sandboxed worker**: AppContainer with no network, model folder read-only, Job Object memory cap; JSON-lines protocol; **VRAM-aware auto-config** (ADR-0004); **prompt caching** (KV prefix reuse); GGUF SHA-256 verified before load
+    - ✅ `kairo-sandbox`: the AppContainer + Job Object launcher, extracted from `kairo-parse` and shared by parsers and the LLM
+    - ✅ `kairo-egress`: the **only network code**: allowlisted HTTPS (NVIDIA), no redirects, secrets + personal data redacted, **fails closed** if a secret remains, **privacy ledger written before sending**; NVIDIA chat provider
+    - ✅ `kairo-core ask "…"` (local) / `--cloud`: retrieve → rerank → abstain if nothing relevant → fenced, numbered, secret-masked sources → generate → **citations validated**, images/links stripped. `key set|remove nvidia` (hidden input, DPAPI) and `ledger`
+    - 📊 Answer eval (27 questions, local 3B on CPU): **74% pass, 0 leaks**. Lookup, newest-version, multilingual, prompt-injection, secret and unanswerable all 100%; sums abstain (to be computed in code); multi-hop 25% (graph, Phases 3–4)
+    - ⚠️ CPU answers take ~25 s; the Vulkan build (manual step 21) is needed for ~1–2 s on the RTX 3050. Cloud answers are untested until an NVIDIA key is added (step 22)
 - **Week 8:** Layered citation check; abstention; secret masking; safe markdown renderer + CSP
 - **Week 9:** Tauri UI: command bar, instant results, chat, **built-in viewer with passage highlight**, folder picker, indexing progress with skip reasons
 - **Week 10:** Privacy dashboard + ledger + **Offline mode**; disk-encryption check; hardware tier detection; model downloader with hash check; signed installer & updater
@@ -1141,6 +1148,12 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | P14 | Vector search always returns nearest neighbours, so irrelevant results appear for questions with no answer | Abstention in the answer lane (week 7); consider a reranker-score floor for "no good match" | P1 |
 | P15 | One-shot CLI start-up ~1 s (model load + hash), ~3.5 s with `--rerank` | Daemon keeps models loaded (ADR-0008); hash check once per file change | P1 |
 | P16 | Hybrid RRF lowers MRR on cross-language questions (0.904 vector → 0.547) | Reranker fixes it (0.992); make rerank default in the answer lane; revisit fusion with real multilingual questions | P1 |
+| P17 | Local answers on CPU take ~25 s (prompt ~70 tokens/s) | Vulkan build (step 21) on GPUs; Vulkan in CI before release; warm worker in the daemon | P0 |
+| P18 | Sums over many documents ("total invoiced in FY 2024-25") are abstained by the model | Numeric questions: extract amounts with code (invoice fields) and add them in code, cite each invoice (README §11) | P1 |
+| P19 | Multi-hop answers can follow the wrong document (q025) | Graph edges (onboarded-by → vendor → invoices) and a "check the chain" step (Phases 3–4) | P1 |
+| P20 | Answer grading is automatic and lenient | Human spot checks + LLM-judge (cloud, opt-in) before publishing accuracy numbers | P1 |
+| X27 | Egress gateway has no proxy support (corporate networks) | Honour system proxy via an allowlisted CONNECT; never bypass the allowlist | P2 |
+| X28 | `llama-cpp-2` compiles a large C++ codebase into a worker that parses model files | Sandbox (no network, read-only model dir), pinned GGUF hashes, pinned crate version, fuzz the protocol; track llama.cpp security fixes | P1 |
 | X16 | Data folder inherits `%LOCALAPPDATA%` permissions, which third-party software can widen (found in SP-5) | Protected DACL on data dir (user + SYSTEM) before writing anything | P0 |
 
 ### 30.3 Product & reach

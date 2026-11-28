@@ -5,9 +5,9 @@
 //! - Per-file timeout (base + per-MB), worker recycling after N files, restart after any crash
 
 use crate::protocol::{Reply, read_frame, write_frame};
-use crate::sandbox::{AppContainer, Child, spawn};
 use crate::{Kind, ParsedDoc};
 use kairo_ingest::placeholder::{OpenError, open_for_read};
+use kairo_sandbox::{AppContainer, Child, spawn};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};

@@ -57,15 +57,15 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 
 | ID | Threat (STRIDE) | Actor | Boundary | Control (README ref) | Test | Status |
 |---|---|---|---|---|---|---|
-| T1 | Prompt injection makes Kairo act or leak (Elevation/Info disclosure) | TA1 | TB2 | LLM has no tools/network; action layer with confirmation (§14.6) | Attack set in eval | ⬜ |
-| T2 | Exfiltration via rendered markdown images/links (Info disclosure) | TA1 | TB2 | Sanitized renderer, no remote images, CSP (§14.4) | Attack set + UI test | ⬜ |
+| T1 | Prompt injection makes Kairo act or leak (Elevation/Info disclosure) | TA1 | TB2 | LLM has no tools/network; action layer with confirmation (§14.6) | Attack set in eval | 🟨 LLM worker sandboxed (AppContainer, no network); sources fenced + declared untrusted; attack set 2/2 pass, 0 leaks (ADR-0013) |
+| T2 | Exfiltration via rendered markdown images/links (Info disclosure) | TA1 | TB2 | Sanitized renderer, no remote images, CSP (§14.4) | Attack set + UI test | 🟨 answers sanitised (images removed, link targets stripped); UI renderer pending |
 | T3 | Malicious file exploits parser (Elevation) | TA1 | TB1 | Sandboxed workers, limits, safe XML (§14.5) | Fuzzing + malformed corpus | 🟨 `kairo-parse`: AppContainer broker in product code; mutation fuzzing 0 panics / 40k inputs; cargo-fuzz in CI; 2 calamine bugs found and guarded (X22) |
 | T4 | Website attacks local service (Spoofing/Elevation) | TA2 | TB4 | No TCP ports; pipes with user ACL (ADR-0002) | Port scan test in CI | 🟨 SP-5: 0 sockets verified; CI test pending |
 | T5 | MCP client dumps knowledge base (Info disclosure) | TA3 | TB3 | Consent, scopes, rate limits, dump detection (§14.7) | MCP attack tests | ⬜ (Phase 4) |
 | T6 | Stolen laptop reveals index (Info disclosure) | TA5 | n/a | SQLCipher; encrypted indexes; disk-encryption check (§14.8) | Disk inspection test | 🟨 SP-6: encrypted Directory + vector segments + DPAPI key verified (entropy 8.0, tamper/wrong-key rejected); SQLCipher build pending |
-| T7 | Accidental cloud leak (Info disclosure) | n/a | TB5 | Single egress gateway, allowlist, ledger, Offline mode (ADR-0003) | Network-deny test | ⬜ |
-| T8 | Secrets indexed and repeated (Info disclosure) | n/a | TB1 | `never_index` + secret scanner + masking | `must_detect` fixtures + eval secret item | ⬜ |
-| T9 | Tampered update or model (Tampering) | TA7 | TB6 | Signed updates, pinned sha256, no pickle | Tampered-file test | ⬜ |
+| T7 | Accidental cloud leak (Info disclosure) | n/a | TB5 | Single egress gateway, allowlist, ledger, Offline mode (ADR-0003) | Network-deny test | 🟨 `kairo-egress`: allowlist (bypass tests), redaction, fail-closed secret check, ledger-before-send; network-deny test pending |
+| T8 | Secrets indexed and repeated (Info disclosure) | n/a | TB1 | `never_index` + secret scanner + masking | `must_detect` fixtures + eval secret item | 🟨 secrets masked in snippets, vectors, prompts (local + cloud) and egress; eval secret item passes |
+| T9 | Tampered update or model (Tampering) | TA7 | TB6 | Signed updates, pinned sha256, no pickle | Tampered-file test | 🟨 all model files (ONNX, GGUF) SHA-256-verified before load; tampered-model test; signed updates pending |
 | T10 | Compromised dependency (Tampering) | TA7 | n/a | Lockfiles, cargo-deny, audit, SBOM | CI | 🟨 (CI configured) |
 | T11 | Other local user/process reads Kairo data or pipes (Info disclosure) | TA4 | TB4 | Pipe DACL user-only + anti-squatting; **protected data-dir DACL** (user + SYSTEM); session token (ADR-0008) | ACL test; 2nd-user test pending | 🟨 verified in SP-5 |
 | T12 | Poisoned corrections (Tampering) | TA1/Teams | n/a | Author-scoped facts, review (Teams) | Phase 6 | ⬜ |
