@@ -15,10 +15,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tantivy::HasLen;
-use tantivy::directory::error::{DeleteError, OpenReadError, OpenWriteError};
+use tantivy::directory::error::{DeleteError, LockError, OpenReadError, OpenWriteError};
 use tantivy::directory::{
-    AntiCallToken, Directory, FileHandle, FileSlice, MmapDirectory, OwnedBytes, TerminatingWrite,
-    WatchCallback, WatchHandle, WritePtr,
+    AntiCallToken, Directory, DirectoryLock, FileHandle, FileSlice, Lock, MmapDirectory,
+    OwnedBytes, TerminatingWrite, WatchCallback, WatchHandle, WritePtr,
 };
 
 const MAGIC: &[u8; 4] = b"KENC";
@@ -412,6 +412,13 @@ impl Directory for EncDir {
         let raw = self.inner.atomic_read(path)?;
         decrypt_all(&self.cipher, &raw)
             .map_err(|e| OpenReadError::wrap_io_error(e, path.to_path_buf()))
+    }
+
+    /// Delegate to the mmap directory's OS file locks. The default implementation creates and
+    /// deletes lock files, which on Windows fails with "access denied" (not "busy", so no
+    /// retry) when another process is deleting the same lock file: concurrent searches failed.
+    fn acquire_lock(&self, lock: &Lock) -> Result<DirectoryLock, LockError> {
+        self.inner.acquire_lock(lock)
     }
 
     fn atomic_write(&self, path: &Path, data: &[u8]) -> io::Result<()> {

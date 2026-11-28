@@ -1,6 +1,7 @@
 //! Indexing pipeline: discover → change check → sandboxed parse (worker pool) → chunk →
-//! secret scan → store + keyword index. Deleted files are removed everywhere (lineage cascade
-//! in the store, delete + purge in the index).
+//! secret scan → store + keyword index (the instant lane). [`App::embed_pending`] is the deep
+//! lane: it embeds chunks that have no vector yet. Deleted files are removed everywhere
+//! (lineage cascade in the store, delete + purge in the index, delete + compaction of vectors).
 
 use crate::app::{App, clean_path, short_id};
 use kairo_chunk::{ChunkerConfig, chunk};
@@ -10,7 +11,7 @@ use kairo_ingest::placeholder::{OpenError, open_for_read};
 use kairo_ingest::walk::{FileEntry, walk};
 use kairo_parse::broker::{Broker, BrokerConfig, ParseError};
 use kairo_parse::{Kind, ParsedDoc};
-use kairo_secrets::Sensitivity;
+use kairo_secrets::{Sensitivity, mask};
 use kairo_store::{NewChunk, NewDocument};
 use std::collections::HashMap;
 use std::io::Read;
@@ -20,6 +21,15 @@ use std::time::Instant;
 
 const WORKSPACE: &str = "default";
 const COMMIT_EVERY: usize = 200;
+/// Chunks per embedding round and per vector commit.
+const EMBED_ROUND: usize = 64;
+const EMBED_COMMIT_EVERY: usize = 512;
+
+#[derive(Debug, Default)]
+pub struct EmbedReport {
+    pub embedded: usize,
+    pub secs: f64,
+}
 
 #[derive(Debug, Default)]
 pub struct IndexReport {
@@ -137,6 +147,8 @@ impl App {
         self.index
             .delete_document(&doc.id)
             .map_err(|e| e.to_string())?;
+        // Old vectors go now; new chunks are embedded by the deep lane.
+        self.vectors.delete_document(&doc.id);
         for c in chunks {
             let text = format!("{}\n{}", c.context_header, c.text);
             self.index
@@ -376,13 +388,118 @@ impl App {
             self.index
                 .delete_document(&doc_id)
                 .map_err(|e| e.to_string())?;
+            self.vectors.delete_document(&doc_id);
             rep.deleted += 1;
         }
         self.index.commit().map_err(|e| e.to_string())?;
+        self.vectors.commit().map_err(|e| e.to_string())?;
         let tombstones = self.index.deleted_docs().map_err(|e| e.to_string())? as u64;
         if rep.deleted > 0 || tombstones > (self.index.num_chunks() / 10).max(1000) {
             self.index.purge().map_err(|e| e.to_string())?;
         }
+        // Same rule for vectors: deleted files leave no vector on disk.
+        if rep.deleted > 0 || self.vectors.dead() > (self.vectors.len() / 10).max(1000) {
+            self.vectors.compact().map_err(|e| e.to_string())?;
+        }
+        rep.secs = t0.elapsed().as_secs_f64();
+        Ok(rep)
+    }
+}
+
+impl App {
+    /// Chunk ids that still need a vector from the current model (file-name chunks excluded).
+    fn chunks_needing_vectors(&self) -> Result<Vec<String>, String> {
+        let mut st = self
+            .store
+            .conn()
+            .prepare("SELECT id, embedding_model_id FROM chunks WHERE id NOT LIKE '%:name' ORDER BY rowid")
+            .map_err(|e| e.to_string())?;
+        let rows = st
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, model) = row.map_err(|e| e.to_string())?;
+            // Also re-embed if the vector is missing (e.g. a crash between the two commits).
+            if model.as_deref() != Some(kairo_embed::MODEL_ID) || !self.vectors.contains(&id) {
+                out.push(id);
+            }
+        }
+        Ok(out)
+    }
+
+    fn mark_embedded(&self, ids: &[String]) -> Result<(), String> {
+        let tx = self
+            .store
+            .conn()
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        {
+            let mut st = tx
+                .prepare("UPDATE chunks SET embedding_model_id = ?1 WHERE id = ?2")
+                .map_err(|e| e.to_string())?;
+            for id in ids {
+                st.execute((kairo_embed::MODEL_ID, id))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// Deep lane: embed every chunk without a current vector. Vectors are committed before the
+    /// store marks chunks as embedded, so a crash can only cause re-embedding, never a gap.
+    /// Secret chunks are embedded with secrets masked, so no vector encodes a secret.
+    pub fn embed_pending(&mut self, progress: bool) -> Result<EmbedReport, String> {
+        let t0 = Instant::now();
+        let todo = self.chunks_needing_vectors()?;
+        let mut rep = EmbedReport::default();
+        if todo.is_empty() {
+            return Ok(rep);
+        }
+        let mut uncommitted: Vec<String> = Vec::new();
+        for round in todo.chunks(EMBED_ROUND) {
+            let details = self.store.chunk_details(round).map_err(|e| e.to_string())?;
+            let texts: Vec<String> = details
+                .iter()
+                .map(|d| {
+                    let body = if d.sensitivity == "secret" {
+                        mask(&d.text, &self.scanner.scan(&d.text), Sensitivity::Secret)
+                    } else {
+                        d.text.clone()
+                    };
+                    format!("{}\n{body}", d.context_header)
+                })
+                .collect();
+            let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let vecs = self
+                .embedder()?
+                .embed_passages(&refs)
+                .map_err(|e| e.to_string())?;
+            for (d, v) in details.iter().zip(vecs) {
+                self.vectors
+                    .add(&d.chunk_id, &d.doc_id, &v)
+                    .map_err(|e| e.to_string())?;
+                uncommitted.push(d.chunk_id.clone());
+            }
+            rep.embedded += details.len();
+            if uncommitted.len() >= EMBED_COMMIT_EVERY {
+                self.vectors.commit().map_err(|e| e.to_string())?;
+                self.mark_embedded(&uncommitted)?;
+                uncommitted.clear();
+                if progress {
+                    eprintln!(
+                        "  … {}/{} chunks embedded ({:.1}/s)",
+                        rep.embedded,
+                        todo.len(),
+                        rep.embedded as f64 / t0.elapsed().as_secs_f64()
+                    );
+                }
+            }
+        }
+        self.vectors.commit().map_err(|e| e.to_string())?;
+        self.mark_embedded(&uncommitted)?;
         rep.secs = t0.elapsed().as_secs_f64();
         Ok(rep)
     }
@@ -425,6 +542,25 @@ mod tests {
         let r = app.index_folder(d, 2).unwrap();
         assert_eq!(r.parsed, 3, "{r:?}");
         assert_eq!(r.secret_chunks, 1);
+        // Deep lane (skipped when the model is not downloaded, e.g. on CI without models).
+        let have_model = kairo_embed::find_model_dir(kairo_embed::MODEL_DIR_NAME).is_ok();
+        if have_model {
+            let e = app.embed_pending(false).unwrap();
+            assert_eq!(e.embedded, 3);
+            assert_eq!(app.embed_pending(false).unwrap().embedded, 0, "idempotent");
+            // Meaning-based: no keyword overlap with "notice period".
+            let v = app
+                .search_mode(
+                    "how many days warning before ending the deal",
+                    1,
+                    crate::search::Mode::Vector,
+                )
+                .unwrap();
+            assert!(v[0].path.ends_with("acme.txt"), "{v:?}");
+            assert_eq!(app.default_mode(), crate::search::Mode::Hybrid);
+        } else {
+            eprintln!("NOTE: embedding model not found; vector checks skipped");
+        }
 
         let hits = app.search("acme notice period", 3).unwrap();
         assert!(hits[0].path.ends_with("acme.txt"));
@@ -456,6 +592,10 @@ mod tests {
         .unwrap();
         let r = app.index_folder(d, 2).unwrap();
         assert_eq!(r.parsed, 1);
+        if have_model {
+            assert_eq!(app.vectors.len(), 2, "edited doc's old vector removed");
+            assert_eq!(app.embed_pending(false).unwrap().embedded, 1);
+        }
         assert!(
             app.search("acme notice", 1).unwrap()[0]
                 .snippet
@@ -467,12 +607,22 @@ mod tests {
         std::fs::remove_file(d.join("memo.docx")).unwrap();
         let r = app.index_folder(d, 2).unwrap();
         assert_eq!(r.deleted, 1);
-        assert!(app.search("UNIQUEWORD Zanzibar", 5).unwrap().is_empty());
+        // Vector search always returns nearest neighbours, so check the file itself is gone.
+        assert!(
+            app.search("UNIQUEWORD Zanzibar", 5)
+                .unwrap()
+                .iter()
+                .all(|h| !h.path.ends_with("memo.docx"))
+        );
         assert_eq!(app.store.rows_containing("UNIQUEWORD").unwrap(), 0);
         assert_eq!(
             app.index.deleted_docs().unwrap(),
             0,
             "purged after deletion"
         );
+        if have_model {
+            assert_eq!(app.vectors.len(), 2);
+            assert_eq!(app.vectors.dead(), 0, "vectors compacted after deletion");
+        }
     }
 }

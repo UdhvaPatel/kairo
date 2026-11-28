@@ -17,6 +17,9 @@ allow = [
   "Zlib",
   "Unicode-3.0",
   "MPL-2.0",
+  # webpki-root-certs (Mozilla CA list), pulled in at build time by ort-sys to download
+  # the pinned, hash-checked ONNX Runtime binaries. Permissive data licence.
+  "CDLA-Permissive-2.0",
 ]
 
 [licenses.private]

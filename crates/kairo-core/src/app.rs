@@ -1,15 +1,24 @@
-//! Opening Kairo's data folder: protected directory, master key, store and keyword index.
+//! Opening Kairo's data folder: protected directory, master key, store, keyword index and
+//! vector store. The embedding model is loaded on first use (~1 s), so commands that never
+//! need it stay instant.
 
+use kairo_embed::{EmbedConfig, Embedder};
 use kairo_index::KeywordIndex;
 use kairo_secrets::Scanner;
 use kairo_store::Store;
+use kairo_vectors::VectorStore;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 pub struct App {
     pub data_dir: PathBuf,
     pub store: Store,
     pub index: KeywordIndex,
+    pub vectors: VectorStore,
     pub scanner: Scanner,
+    /// Weight of the keyword ranking in hybrid fusion (vector ranking = 1.0).
+    pub keyword_weight: f32,
+    embedder: OnceLock<Result<Embedder, String>>,
 }
 
 /// `%LOCALAPPDATA%\Kairo\data` (or `./kairo-data` if LOCALAPPDATA is not set).
@@ -28,13 +37,32 @@ impl App {
             Store::open(&data_dir.join("kairo.db"), &key).map_err(|e| format!("database: {e}"))?;
         let index = KeywordIndex::open(&data_dir.join("keyword-index"), &key)
             .map_err(|e| format!("keyword index: {e}"))?;
+        let vectors = VectorStore::open(&data_dir.join("vectors"), &key, kairo_embed::DIM)
+            .map_err(|e| format!("vector store: {e}"))?;
         let scanner = Scanner::builtin().map_err(|e| format!("secret rules: {e}"))?;
         Ok(Self {
             data_dir: data_dir.to_path_buf(),
             store,
             index,
+            vectors,
             scanner,
+            keyword_weight: crate::search::DEFAULT_KEYWORD_WEIGHT,
+            embedder: OnceLock::new(),
         })
+    }
+
+    /// The embedding model, loaded (and hash-verified) on first call.
+    pub fn embedder(&self) -> Result<&Embedder, String> {
+        self.embedder
+            .get_or_init(|| {
+                let cfg = EmbedConfig {
+                    threads: kairo_ingest::walk::usable_cpus().clamp(1, 4),
+                    ..EmbedConfig::default()
+                };
+                Embedder::open_default(cfg).map_err(|e| format!("embeddings: {e}"))
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 }
 

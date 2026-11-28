@@ -2,8 +2,9 @@
 //!
 //!   kairo-core --version
 //!   kairo-core scan <folder>                          discovery report (counts only)
-//!   kairo-core index <folder> [--data DIR] [--workers N]
-//!   kairo-core search "<query>" [--data DIR] [--k N]
+//!   kairo-core index <folder> [--data DIR] [--workers N] [--no-embed]
+//!   kairo-core embed [--data DIR]                     embed chunks that have no vector yet
+//!   kairo-core search "<query>" [--data DIR] [--k N] [--mode keyword|vector|hybrid]
 //!   kairo-core search --json [--data DIR]             eval-harness mode: stdin {"query","k"} → stdout JSON
 //!   kairo-core stats [--data DIR]
 
@@ -33,6 +34,9 @@ struct Args {
     k: usize,
     workers: usize,
     json: bool,
+    embed: bool,
+    mode: Option<search::Mode>,
+    kw_weight: Option<f32>,
 }
 
 fn parse_args(raw: &[String]) -> Result<Args, String> {
@@ -42,6 +46,9 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
         k: 10,
         workers: usable_cpus().min(4),
         json: false,
+        embed: true,
+        mode: None,
+        kw_weight: None,
     };
     let mut it = raw.iter();
     while let Some(x) = it.next() {
@@ -55,6 +62,21 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
                     .map_err(|_| "--workers must be a number")?
             }
             "--json" => a.json = true,
+            "--no-embed" => a.embed = false,
+            // Tuning knob for evaluation (hybrid keyword weight; vector weight is 1.0).
+            "--kw-weight" => {
+                a.kw_weight = Some(
+                    val("--kw-weight")?
+                        .parse()
+                        .map_err(|_| "--kw-weight must be a number")?,
+                )
+            }
+            "--mode" => {
+                let m = val("--mode")?;
+                a.mode = Some(
+                    search::Mode::parse(&m).ok_or("--mode must be keyword, vector or hybrid")?,
+                );
+            }
             _ => a.positional.push(x.clone()),
         }
     }
@@ -120,11 +142,43 @@ fn index(a: &Args) -> Result<(), String> {
         rep.chunks_written, rep.secret_chunks
     );
     println!("  store totals:      {docs} documents, {chunks} chunks");
+    if a.embed {
+        embed_report(&mut app);
+    }
+    Ok(())
+}
+
+/// Deep lane. A missing model is a warning, not an error: keyword search still works.
+fn embed_report(app: &mut App) {
+    match app.embed_pending(true) {
+        Ok(r) if r.embedded == 0 => {
+            println!("  vectors:           up to date ({})", app.vectors.len())
+        }
+        Ok(r) => println!(
+            "  vectors:           {} chunks embedded in {:.1} s ({:.1}/s), {} total",
+            r.embedded,
+            r.secs,
+            r.embedded as f64 / r.secs.max(1e-9),
+            app.vectors.len()
+        ),
+        Err(e) => eprintln!(
+            "  warning: meaning-based search unavailable ({e}); keyword search still works"
+        ),
+    }
+}
+
+fn embed(a: &Args) -> Result<(), String> {
+    let mut app = App::open(&a.data)?;
+    embed_report(&mut app);
     Ok(())
 }
 
 fn search(a: &Args) -> Result<(), String> {
-    let app = App::open(&a.data)?;
+    let mut app = App::open(&a.data)?;
+    if let Some(w) = a.kw_weight {
+        app.keyword_weight = w;
+    }
+    let mode = a.mode.unwrap_or_else(|| app.default_mode());
     if a.json {
         let mut input = String::new();
         std::io::stdin()
@@ -134,7 +188,7 @@ fn search(a: &Args) -> Result<(), String> {
         let q = v["query"].as_str().ok_or("missing query")?;
         let k = v["k"].as_u64().unwrap_or(a.k as u64) as usize;
         let out: Vec<serde_json::Value> = app
-            .search(q, k)?
+            .search_mode(q, k, mode)?
             .into_iter()
             .map(|r| serde_json::json!({ "doc_id": app.relative_path(&r.path), "kairo_id": r.doc_id, "score": r.score }))
             .collect();
@@ -146,9 +200,9 @@ fn search(a: &Args) -> Result<(), String> {
         return Err("usage: kairo-core search \"<query>\"".into());
     }
     let t = Instant::now();
-    let results = app.search(&q, a.k)?;
+    let results = app.search_mode(&q, a.k, mode)?;
     let ms = t.elapsed().as_secs_f64() * 1000.0;
-    println!("{} result(s) in {ms:.1} ms\n", results.len());
+    println!("{} result(s) in {ms:.1} ms ({mode:?})\n", results.len());
     for (i, r) in results.iter().enumerate() {
         println!("{:>2}. {}  (score {:.2})", i + 1, r.path, r.score);
         println!("    {}", r.header);
@@ -169,7 +223,12 @@ fn stats(a: &Args) -> Result<(), String> {
         app.index.deleted_docs().unwrap_or(0)
     );
     println!(
-        "encryption:    keyword index yes · database {}",
+        "vectors:       {} (+{} deleted, pending compaction)",
+        app.vectors.len(),
+        app.vectors.dead()
+    );
+    println!(
+        "encryption:    keyword index yes · vectors yes · database {}",
         if kairo_store::encryption_available() {
             "yes (SQLCipher)"
         } else {
@@ -199,6 +258,7 @@ fn main() -> ExitCode {
         },
         Some("index") => index(&args),
         Some("search") => search(&args),
+        Some("embed") => embed(&args),
         Some("stats") => stats(&args),
         Some(other) => Err(format!("unknown command: {other}")),
     };

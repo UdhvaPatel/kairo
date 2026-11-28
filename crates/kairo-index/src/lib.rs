@@ -54,7 +54,9 @@ struct Fields {
 pub struct KeywordIndex {
     index: Index,
     reader: IndexReader,
-    writer: Mutex<IndexWriter>,
+    /// Created on first write, so read-only users (searches) never take the writer lock and
+    /// can run while another process indexes.
+    writer: Mutex<Option<IndexWriter>>,
     f: Fields,
 }
 
@@ -112,57 +114,71 @@ impl KeywordIndex {
             .reader_builder()
             .reload_policy(ReloadPolicy::Manual)
             .try_into()?;
-        let writer = index.writer_with_num_threads(1, WRITER_HEAP)?;
         Ok(Self {
             index,
             reader,
-            writer: Mutex::new(writer),
+            writer: Mutex::new(None),
             f,
         })
     }
 
-    fn writer(&self) -> Result<std::sync::MutexGuard<'_, IndexWriter>> {
-        self.writer.lock().map_err(|_| Error::Poisoned)
+    fn with_writer<R>(&self, f: impl FnOnce(&mut IndexWriter) -> Result<R>) -> Result<R> {
+        let mut guard = self.writer.lock().map_err(|_| Error::Poisoned)?;
+        if guard.is_none() {
+            *guard = Some(self.index.writer_with_num_threads(1, WRITER_HEAP)?);
+        }
+        match guard.as_mut() {
+            Some(w) => f(w),
+            None => Err(Error::Poisoned),
+        }
     }
 
     pub fn add_chunk(&self, chunk_id: &str, doc_id: &str, text: &str) -> Result<()> {
-        self.writer()?.add_document(doc!(
-            self.f.chunk_id => chunk_id,
-            self.f.doc_id => doc_id,
-            self.f.text => text,
-        ))?;
-        Ok(())
+        self.with_writer(|w| {
+            w.add_document(doc!(
+                self.f.chunk_id => chunk_id,
+                self.f.doc_id => doc_id,
+                self.f.text => text,
+            ))?;
+            Ok(())
+        })
     }
 
     /// Remove every chunk of a document (visible after `commit`; physically gone after `purge`).
     pub fn delete_document(&self, doc_id: &str) -> Result<()> {
-        self.writer()?
-            .delete_term(Term::from_field_text(self.f.doc_id, doc_id));
-        Ok(())
+        self.with_writer(|w| {
+            w.delete_term(Term::from_field_text(self.f.doc_id, doc_id));
+            Ok(())
+        })
     }
 
     pub fn delete_chunk(&self, chunk_id: &str) -> Result<()> {
-        self.writer()?
-            .delete_term(Term::from_field_text(self.f.chunk_id, chunk_id));
-        Ok(())
+        self.with_writer(|w| {
+            w.delete_term(Term::from_field_text(self.f.chunk_id, chunk_id));
+            Ok(())
+        })
     }
 
     pub fn commit(&self) -> Result<()> {
-        self.writer()?.commit()?;
+        self.with_writer(|w| {
+            w.commit()?;
+            Ok(())
+        })?;
         self.reader.reload()?;
         Ok(())
     }
 
     /// Merge all segments and delete obsolete files, so deleted chunks are physically removed.
     pub fn purge(&self) -> Result<()> {
-        let mut w = self.writer()?;
-        w.commit()?;
-        let ids = self.index.searchable_segment_ids()?;
-        if ids.len() > 1 || self.deleted_docs()? > 0 {
-            w.merge(&ids).wait()?;
-        }
-        w.garbage_collect_files().wait()?;
-        drop(w);
+        self.with_writer(|w| {
+            w.commit()?;
+            let ids = self.index.searchable_segment_ids()?;
+            if ids.len() > 1 || self.deleted_docs()? > 0 {
+                w.merge(&ids).wait()?;
+            }
+            w.garbage_collect_files().wait()?;
+            Ok(())
+        })?;
         self.reader.reload()?;
         Ok(())
     }
@@ -238,6 +254,29 @@ mod tests {
         assert_eq!(idx.search("વાર્ષિક", 5).unwrap()[0].chunk_id, "c4");
         // Lenient parsing: broken syntax still searches.
         assert!(!idx.search("liability AND (", 5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn concurrent_readers() {
+        // Regression: EncDir used Tantivy's default file-creation lock, and on Windows
+        // concurrent opens failed with "Access is denied" instead of waiting. (Readers opening
+        // while another *process* commits is out of scope: the daemon owns the index, ADR-0008.)
+        let d = tempfile::tempdir().unwrap();
+        sample(&KeywordIndex::open(d.path(), &MASTER).unwrap());
+        let readers: Vec<_> = (0..16)
+            .map(|_| {
+                let p = d.path().to_path_buf();
+                std::thread::spawn(move || {
+                    for _ in 0..10 {
+                        let idx = KeywordIndex::open(&p, &MASTER).unwrap();
+                        assert!(!idx.search("notice", 5).unwrap().is_empty());
+                    }
+                })
+            })
+            .collect();
+        for r in readers {
+            r.join().unwrap();
+        }
     }
 
     #[test]

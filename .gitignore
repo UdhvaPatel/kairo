@@ -64,3 +64,5 @@ spikes/sp1-llm/models/
 fuzz/target/
 fuzz/corpus/
 fuzz/artifacts/
+spikes/sp9-reranker/models/
+spikes/sp9-reranker/cand-*.json

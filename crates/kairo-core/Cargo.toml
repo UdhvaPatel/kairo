@@ -9,6 +9,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Encrypted database (SQLCipher). Needs Strawberry Perl on PATH to build (manual_steps 2b).
+sqlcipher = ["kairo-store/sqlcipher"]
+
 [dependencies]
 kairo-ingest = { path = "../kairo-ingest" }
 kairo-parse = { path = "../kairo-parse" }
@@ -17,6 +21,8 @@ kairo-store = { path = "../kairo-store" }
 kairo-index = { path = "../kairo-index" }
 kairo-keys = { path = "../kairo-keys" }
 kairo-secrets = { path = "../kairo-secrets" }
+kairo-embed = { path = "../kairo-embed" }
+kairo-vectors = { path = "../kairo-vectors" }
 blake3.workspace = true
 serde_json.workspace = true
 

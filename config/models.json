@@ -1,0 +1,18 @@
+{
+  "_comment": "Pinned model files (README §10, ADR-0005). Fetch with: python scripts/fetch_models.py",
+  "multilingual-e5-small": {
+    "repo": "Xenova/multilingual-e5-small",
+    "revision": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+    "license": "MIT",
+    "dim": 384,
+    "files": {
+      "onnx/model_quantized.onnx": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+      "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+      "config.json": "cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1"
+    },
+    "gpu_files": {
+      "_comment": "fp32 for DirectML GPU indexing (SP-2: 95 chunks/s); vectors interchangeable with int8",
+      "onnx/model.onnx": "4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff"
+    }
+  }
+}
