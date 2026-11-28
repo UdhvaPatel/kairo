@@ -1,0 +1,15 @@
+[package]
+name = "kairo-secrets"
+description = "Secret and personal-data detection and masking (config/secret_rules.yaml)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+regex.workspace = true
+thiserror.workspace = true
+yaml-rust2.workspace = true

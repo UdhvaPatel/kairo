@@ -1,6 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/kairo-core"]
+members = [
+  "crates/kairo-core",
+  "crates/kairo-secrets",
+  "crates/kairo-ingest",
+  "crates/kairo-store",
+  "crates/kairo-keys",
+]
 # Spikes are throwaway prototypes with their own workspaces (docs/spikes/README.md)
 exclude = ["spikes"]
 
@@ -9,6 +15,22 @@ version = "0.0.1"
 edition = "2024"
 rust-version = "1.85"
 publish = false
+
+[workspace.dependencies]
+blake3 = "1"
+regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+thiserror = "2"
+yaml-rust2 = "0.10"
+tempfile = "3"
+getrandom = "0.3"
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
+  "Win32_System_Threading",
+] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

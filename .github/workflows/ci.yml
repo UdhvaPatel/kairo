@@ -39,6 +39,16 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  rust-encrypted:
+    name: Rust with SQLCipher (release-grade build)
+    runs-on: windows-latest   # has Strawberry Perl, needed to build vendored OpenSSL
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p kairo-store --features sqlcipher
+      - run: cargo build --release --workspace --features kairo-store/sqlcipher
+
   supply-chain:
     name: Dependency audit (cargo-deny)
     runs-on: ubuntu-latest

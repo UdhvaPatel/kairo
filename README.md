@@ -3,7 +3,7 @@
 > **The right answer, right when you need it.**
 > Kairo is your private memory for AI. Ask anything about your files, emails and notes and get answers with sources. Your data never leaves your computer.
 
-**Document status:** Product & architecture plan, v2.1 · **Current phase: Phase 0 (Foundation & Prototypes)**. See [§22](#22-roadmap-week-by-week).
+**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 3** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
 
 ---
 
@@ -881,6 +881,13 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 
 ### Phase 1: MVP (Weeks 3–10)
 - **Week 3:** SQLite + SQLCipher schema (native Perl on build machines, per SP-6), migrations, lineage; encrypted Tantivy Directory + DPAPI-wrapped master key (SP-6); ingest filters (exclusions, secrets, cloud placeholders); BLAKE3 change detection
+  - **Status (2026-11-28):**
+    - ✅ `kairo-secrets`: rules from `config/secret_rules.yaml`, Luhn/Verhoeff validation, masking (7 tests)
+    - ✅ `kairo-ingest`: exclusion filters, parallel walk, cloud-placeholder guard `open_for_read`, BLAKE3 change detection (10 tests); `kairo-core scan` lists 228k files in 1.6 s
+    - ✅ `kairo-store`: schema v1, migrations, lineage, **complete-deletion test passing** (4 tests); refuses to run unencrypted in release builds
+    - ✅ `kairo-keys`: protected data folder (user + SYSTEM only), DPAPI-wrapped master key, crypto-shred (3 tests)
+    - ⏳ SQLCipher build: CI job added; local build waits for Strawberry Perl (manual step 2b)
+    - ⏳ Encrypted Tantivy Directory (port from SP-6): moved to start of week 4
 - **Week 4:** Sandboxed parse worker (design from SP-3); PDF (pdfium), DOCX, TXT/MD, XLSX/CSV, PPTX; fuzzing targets
 - **Week 5:** Tantivy keyword index + **instant lane**; parallel-walk discovery (SP-4); structure-aware chunker + context headers
 - **Week 6:** ONNX multilingual embeddings (model from SP-2) + encrypted int8 vector store (SP-6); hybrid retrieval + RRF; reranker

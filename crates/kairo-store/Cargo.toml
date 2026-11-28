@@ -1,0 +1,20 @@
+[package]
+name = "kairo-store"
+description = "Kairo metadata store: schema, migrations, lineage and complete deletion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Encrypt the database with SQLCipher (ADR-0009). Required for release builds.
+# On Windows this builds OpenSSL from source and needs a native Perl (Strawberry Perl).
+sqlcipher = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+
+[dependencies]
+rusqlite.workspace = true
+thiserror.workspace = true
