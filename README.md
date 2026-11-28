@@ -129,7 +129,7 @@ Kairo is a **downloadable desktop app** that:
 - [ ] **Windows only** (largest user base among target professionals)
 - [ ] **Hotkey command bar** (`Alt+Space`), always resident in tray, opens in < 150 ms
 - [ ] **Instant results as you type**: file names + matching passages in < 100 ms
-- [ ] **Instant file-name search on first launch** using the OS index (Windows Search), while content indexing runs in the background
+- [ ] **Instant file-name search on first launch** via a parallel folder scan (seconds for 200k+ files, per SP-4), while content indexing runs in the background
 - [ ] **Local folder indexing**: PDF, DOCX, TXT, MD, XLSX, CSV, PPTX
 - [ ] **Smart default exclusions**: `node_modules`, `.git`, build folders, binaries, videos, files > 50 MB, **secret files**
 - [ ] **Secret scanner**: detected secrets never leave the device and are hidden in answers
@@ -298,7 +298,7 @@ Kairo runs as **several small processes, each with only the permissions it needs
 ## 9. The Knowledge Engine (Core IP)
 
 ### 9.1 Ingestion pipeline
-1. **Bootstrap discovery from the OS index** (Windows Search; macOS Spotlight later): file names, paths, sizes and dates available in seconds → instant file-name search from minute one.
+1. **Bootstrap discovery with a parallel walk** (`min(cores, 8)` threads, exclusions applied while walking, symlinks/junctions never followed, metadata from the directory listing): 227k files in 0.4–2.0 s on NVMe (SP-4, ADR-0007) → instant file-name search from minute one. The Windows Search index was tested and rejected (8× slower, 89% coverage, misses non-indexed drives).
 2. **Watch** user-selected folders (`notify` crate: ReadDirectoryChangesW / FSEvents).
 3. **Filter before reading**:
    - Default exclusions: `node_modules`, `.git`, `dist`, `build`, `target`, `__pycache__`, `.venv`, installers, archives, videos, audio, images (unless OCR on), files > 50 MB
@@ -694,7 +694,7 @@ kairo/
 ├── crates/
 │   ├── kairo-core/                 # daemon: wiring, lifecycle, scheduler
 │   ├── kairo-ipc/                  # pipe/IPC protocol, auth tokens
-│   ├── kairo-ingest/               # discovery, OS index bootstrap, watcher, filters, chunker
+│   ├── kairo-ingest/               # discovery (parallel walk), watcher, filters, chunker
 │   ├── kairo-parse/                # sandboxed worker binary + parsers
 │   ├── kairo-sandbox/              # per-OS sandbox setup
 │   ├── kairo-index/                # tantivy, lancedb, sqlite, lineage, encryption
@@ -786,7 +786,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 | Core idle memory | **< 150 MB** (excluding loaded LLM) | |
 | Hotkey → command bar visible | **< 150 ms** | App resident in tray |
 | Keystroke → instant results (p95, 100k chunks) | **< 100 ms** | Instant lane |
-| File-name search after install | **< 1 minute** | OS index bootstrap |
+| File-name search after install | **< 1 minute** | Parallel walk (SP-4: 227k files in ≤ 2 s on NVMe; HDD to be measured in SP-8) |
 | Indexing throughput (Lite tier, text PDFs) | **≥ 30 pages/s** | Parallel workers |
 | Indexing 10,000 mixed files | **< 90 min**, PC stays responsive | Resource governor |
 | Full search, answer lane retrieval (p95) | **< 300 ms** | |
@@ -868,7 +868,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 | SP-1 | GPU backend & installer size | Can local AI run on NVIDIA/AMD/Intel without a huge installer? | Vulkan llama.cpp ≥ 70% of CUDA speed on RTX; installer < 50 MB; CUDA as optional download |
 | SP-2 | Multilingual embedding model | Which small model is fast enough on CPU and good in English + Hindi/Gujarati? | ≥ 200 chunks/s on a 4-core laptop CPU (int8); Recall@10 within 5 pts of the best model tested |
 | SP-3 ✅ | Windows parser sandbox | Does pdfium run sandboxed with no file/network access? | **Passed with AppContainer** (low integrity alone leaks files + network); all malicious files contained; overhead ~0.1 ms/file ([ADR-0006](docs/adr/0006-parser-sandbox.md)) |
-| SP-4 | Windows Search bootstrap | Can Rust read file names from the Windows Search index quickly? | 100k file names in < 10 s; fallback fast scan if service disabled |
+| SP-4 ✅ | Windows Search bootstrap | Can Rust read file names from the Windows Search index quickly? | **Index rejected:** parallel walk listed 227k files in 0.4–2.0 s vs index 15.7 s with 89% coverage and no D:\ ([ADR-0007](docs/adr/0007-file-discovery-bootstrap.md)) |
 | SP-5 ✅ | Core process model | Separate background daemon vs core inside the app | **Passed:** separate daemon; p50 19 µs round trip; 6.8 MB; 0 sockets ([ADR-0008](docs/adr/0008-core-process-model-ipc.md)) |
 | SP-6 | Index encryption | Encrypted Tantivy `Directory` vs encrypted container | Overhead < 20% on search latency; key only in OS keychain |
 | SP-7 | Cloud placeholder detection | Can we detect OneDrive/Dropbox "files on demand" without triggering downloads? | 0 downloads triggered while scanning a 1,000-file OneDrive folder |
@@ -879,7 +879,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 ### Phase 1: MVP (Weeks 3–10)
 - **Week 3:** SQLite + SQLCipher schema, migrations, lineage; ingest filters (exclusions, secrets, cloud placeholders); BLAKE3 change detection
 - **Week 4:** Sandboxed parse worker (design from SP-3); PDF (pdfium), DOCX, TXT/MD, XLSX/CSV, PPTX; fuzzing targets
-- **Week 5:** Tantivy keyword index + **instant lane**; Windows Search bootstrap (SP-4); structure-aware chunker + context headers
+- **Week 5:** Tantivy keyword index + **instant lane**; parallel-walk discovery (SP-4); structure-aware chunker + context headers
 - **Week 6:** ONNX multilingual embeddings (model from SP-2) + LanceDB (int8); hybrid retrieval + RRF; reranker
 - **Week 7:** llama.cpp runner (backend from SP-1; no network, warm-up on hotkey, prompt caching); egress gateway + NVIDIA BYO key; grounded generation with citations
 - **Week 8:** Layered citation check; abstention; secret masking; safe markdown renderer + CSP
@@ -909,7 +909,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 - **Exit:** multi-hop +20 points vs no-graph; MCP passes attack-set tests
 
 ### Phase 5: Paid Launch v1.0 (Weeks 26–31)
-- macOS build (sandbox, notarization, Spotlight bootstrap)
+- macOS build (sandbox, notarization, parallel-walk discovery)
 - Kairo Cloud Proxy, accounts, Stripe/Razorpay, abuse detection
 - Pen test; docs site; onboarding tour
 - Launch: Product Hunt, Show HN, LinkedIn, YouTube demos, legal/CA communities
@@ -1057,7 +1057,7 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | S1 | Python sidecar would bloat installer and slow startup | Rust core; Python optional and off the hot path | P0 |
 | S2 | Every question waits for AI | Two-lane query: instant results first | P0 |
 | S3 | Local model cold start 5–15 s | Warm-up on hotkey, keep-alive, prompt caching | P0 |
-| S4 | Hours before first useful search | OS index bootstrap for file names | P0 |
+| S4 | Hours before first useful search | Parallel-walk bootstrap for file names (Windows Search index rejected in SP-4) | P0 |
 | S5 | Indexing junk (node_modules, binaries) wastes hours | Default exclusion list | P0 |
 | S6 | OneDrive/Dropbox placeholders trigger mass downloads | Detect and skip placeholders by default | P0 |
 | S7 | LLM-based routing adds latency | Rules + embedding classifier | P1 |

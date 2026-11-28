@@ -1,0 +1,23 @@
+# SP-4 spike: bootstrap file list from the Windows Search index, with a fast-walk fallback.
+# Throwaway prototype. See docs/spikes/README.md and docs/adr/0007-*.md.
+[package]
+name = "sp4-search"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_Search",
+  "Win32_System_Ole",
+  "Win32_System_Variant",
+] }
+
+[profile.release]
+opt-level = 3
