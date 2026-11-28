@@ -326,8 +326,8 @@ Kairo runs as **several small processes, each with only the permissions it needs
 ### 9.3 Indexes
 | Index | Technology | Purpose |
 |---|---|---|
-| Keyword | **Tantivy** (Rust) | Exact terms, names, IDs, clause numbers; prefix search for instant results |
-| Vector | **LanceDB** (Rust) | Meaning-based similarity |
+| Keyword | **Tantivy** (Rust) with Kairo's encrypted `Directory` (SP-6: +6% search overhead) | Exact terms, names, IDs, clause numbers; prefix search for instant results |
+| Vector | **Encrypted int8 segment files + in-memory brute force** (SP-6: 2.5 ms @100k, 11 ms @500k chunks; LanceDB dropped) | Meaning-based similarity |
 | Graph | SQLite tables (nodes/edges) + in-memory adjacency cache | Entities & relationships |
 | Summary tree | SQLite | Doc → folder → workspace summaries for big-picture questions |
 | Fact memory | SQLite | User-confirmed facts and corrections (highest trust) |
@@ -585,11 +585,12 @@ Pattern: **the model that reads documents can't act; the part that acts never re
 | Store | Approach |
 |---|---|
 | SQLite (metadata, chunk text, graph, facts, history) | **SQLCipher** (AES-256); key in OS keychain |
-| Tantivy keyword index | Custom encrypted `Directory` implementation (Tantivy supports pluggable storage) → v1; MVP relies on disk encryption + warning |
-| LanceDB vectors | Encrypted storage layer → v1; MVP relies on disk encryption + warning |
+| Tantivy keyword index | **Encrypted `Directory`**: XChaCha20-Poly1305, 64 KiB blocks, lazy decrypt + LRU cache (SP-6: +6% search overhead, tamper & wrong key rejected) → **MVP** |
+| Vectors | **Encrypted append-only int8 segment files**, decrypted into RAM (SP-6: 100k vectors load in 53 ms) → **MVP** |
+| Master key | Random 256-bit key **wrapped with Windows DPAPI** (current user); per-store subkeys via HKDF; deleting the wrapped key = crypto-shredding |
 | Model files | Not secret; integrity-checked |
 
-The MVP **checks whether BitLocker/FileVault is on** and recommends it if not.
+The MVP **checks whether BitLocker/Device Encryption is on** without admin rights (Shell property `System.Volume.BitLockerProtection`; works on Windows Home, per SP-6) and recommends it if not.
 
 ### 14.9 Secure development lifecycle
 - Threat model reviewed each phase; security checklist in every PR template
@@ -647,7 +648,7 @@ fact ← {chunk | user} · cached_answer ← {chunks}
 | Graph visualization | **Sigma.js** / Cytoscape.js | Large graphs |
 | Core engine | **Rust** (`tokio`) | Speed, memory safety, small binaries |
 | Keyword search | **Tantivy** | Fast BM25 + prefix search, pluggable storage |
-| Vector search | **LanceDB** (Rust) | Embedded, disk-based, fast |
+| Vector search | **Own encrypted int8 store + brute force** (LanceDB dropped in SP-6) | Simple, encrypted, 2.5 ms @100k chunks; ANN index only above ~1M chunks |
 | Metadata / graph / facts | **SQLite + SQLCipher** (`rusqlite`) | Reliable, encrypted, single file |
 | Embeddings / rerank / small models | **ONNX Runtime** via `ort` (DirectML / CUDA / CoreML) + `tokenizers` | Fast on CPU & GPU, no Python |
 | Local LLM | **llama.cpp** via Rust bindings, **Vulkan backend by default** + CPU fallback; no CUDA in MVP (SP-1: Vulkan 76–107% of CUDA, +18 MB vs 751 MB); VRAM-aware auto-config (flash attention, ubatch 256, layers from free VRAM) | Any GPU vendor, small installer, prompt caching, no network port |
@@ -774,7 +775,7 @@ CREATE TABLE mcp_grants (client_id TEXT PRIMARY KEY, client_name TEXT, workspace
 CREATE TABLE queries    (id TEXT PRIMARY KEY, text TEXT, route TEXT, latency_ms INTEGER,
                          confidence TEXT, feedback INTEGER, created_at INTEGER);
 ```
-Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`. All SQLite data is encrypted with SQLCipher.
+Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encrypted int8 segment files, both keyed by `chunk_id`. All SQLite data is encrypted with SQLCipher (build on Windows needs native Perl, per SP-6).
 
 ---
 
@@ -803,7 +804,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 
 ## 20. Reliability & Recovery
 
-- **Crash-safe writes:** SQLite WAL; Tantivy and LanceDB commits coordinated through a job journal; incomplete jobs replayed on restart
+- **Crash-safe writes:** SQLite WAL; Tantivy and vector-segment commits coordinated through a job journal; incomplete jobs replayed on restart
 - **Index versioning:** every store has a schema version; migrations are tested, reversible, and run in the background
 - **Integrity checks:** weekly idle-time check (`PRAGMA integrity_check`, index/metadata consistency); repair or rebuild only damaged parts
 - **Rebuild from sources:** the index is always rebuildable from the original files (it's a cache, not the master copy), except user facts/corrections, which are **backed up separately** (encrypted export)
@@ -872,17 +873,17 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 | SP-3 ✅ | Windows parser sandbox | Does pdfium run sandboxed with no file/network access? | **Passed with AppContainer** (low integrity alone leaks files + network); all malicious files contained; overhead ~0.1 ms/file ([ADR-0006](docs/adr/0006-parser-sandbox.md)) |
 | SP-4 ✅ | Windows Search bootstrap | Can Rust read file names from the Windows Search index quickly? | **Index rejected:** parallel walk listed 227k files in 0.4–2.0 s vs index 15.7 s with 89% coverage and no D:\ ([ADR-0007](docs/adr/0007-file-discovery-bootstrap.md)) |
 | SP-5 ✅ | Core process model | Separate background daemon vs core inside the app | **Passed:** separate daemon; p50 19 µs round trip; 6.8 MB; 0 sockets ([ADR-0008](docs/adr/0008-core-process-model-ipc.md)) |
-| SP-6 | Index encryption | Encrypted Tantivy `Directory` vs encrypted container | Overhead < 20% on search latency; key only in OS keychain |
+| SP-6 ✅ | Index encryption | Encrypted Tantivy `Directory` vs encrypted container | **Passed:** encrypted Directory +6% search overhead; vectors as encrypted flat file (2.5 ms brute force @100k), **LanceDB dropped**; DPAPI-wrapped key ([ADR-0009](docs/adr/0009-encryption-at-rest.md)) |
 | SP-7 ✅ | Cloud placeholder detection | Can we detect OneDrive/Dropbox "files on demand" without triggering downloads? | **Passed:** 1,000/1,000 detected, 0 downloads from scanning. But *opening* a file downloads it, and `FILE_FLAG_OPEN_NO_RECALL` is ignored ([ADR-0010](docs/adr/0010-cloud-placeholder-detection.md)) |
 | SP-8 | Performance on a cheap laptop | Are §19 targets realistic? | Instant search p95 < 100 ms and core < 150 MB on an 8 GB laptop with 10k real files |
 
 - **Exit:** eval harness runs with a baseline; all 8 spikes have an ADR (accepted, or plan changed)
 
 ### Phase 1: MVP (Weeks 3–10)
-- **Week 3:** SQLite + SQLCipher schema, migrations, lineage; ingest filters (exclusions, secrets, cloud placeholders); BLAKE3 change detection
+- **Week 3:** SQLite + SQLCipher schema (native Perl on build machines, per SP-6), migrations, lineage; encrypted Tantivy Directory + DPAPI-wrapped master key (SP-6); ingest filters (exclusions, secrets, cloud placeholders); BLAKE3 change detection
 - **Week 4:** Sandboxed parse worker (design from SP-3); PDF (pdfium), DOCX, TXT/MD, XLSX/CSV, PPTX; fuzzing targets
 - **Week 5:** Tantivy keyword index + **instant lane**; parallel-walk discovery (SP-4); structure-aware chunker + context headers
-- **Week 6:** ONNX multilingual embeddings (model from SP-2) + LanceDB (int8); hybrid retrieval + RRF; reranker
+- **Week 6:** ONNX multilingual embeddings (model from SP-2) + encrypted int8 vector store (SP-6); hybrid retrieval + RRF; reranker
 - **Week 7:** llama.cpp runner (backend from SP-1; no network, warm-up on hotkey, prompt caching); egress gateway + NVIDIA BYO key; grounded generation with citations
 - **Week 8:** Layered citation check; abstention; secret masking; safe markdown renderer + CSP
 - **Week 9:** Tauri UI: command bar, instant results, chat, **built-in viewer with passage highlight**, folder picker, indexing progress with skip reasons
@@ -899,7 +900,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 - Conflict detection, "as of" dates, confidence labels, high-stakes mode
 - Numeric pipeline (Indian formats); correction memory; workspaces with per-workspace privacy
 - OCR; email (local mbox/PST first, then Gmail OAuth)
-- Encrypted Tantivy/LanceDB storage; history retention controls
+- History retention controls (index encryption moved into the MVP after SP-6)
 - Accessibility pass (keyboard, screen reader, contrast)
 - **Exit:** v1 quality targets on real + synthetic sets
 
@@ -1040,7 +1041,7 @@ All analytics are **opt-in** and **never include content**.
 - [ ] Company incorporation (Pvt Ltd in India, or Delaware C-Corp if raising from US investors)
 - [ ] Review **NVIDIA API Catalog terms** (trial vs production)
 - [ ] Licenses of every model (Llama Community License, NVIDIA Open Model License, Apache-2.0, etc.) → `THIRD_PARTY_LICENSES.md`
-- [ ] Licenses of every library (pdfium BSD-style, Tantivy MIT, LanceDB Apache-2.0, SQLCipher community BSD-style; avoid AGPL in closed parts)
+- [ ] Licenses of every library (pdfium BSD-style, Tantivy MIT, chacha20poly1305 MIT/Apache-2.0, SQLCipher community BSD-style; avoid AGPL in closed parts)
 - [ ] Privacy policy, terms of service, DPA (Teams/Enterprise)
 - [ ] India DPDP Act & GDPR review
 - [ ] Code-signing certificates (Windows, Apple Developer ID)
@@ -1088,7 +1089,9 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | X7 | Deleted files survive in summaries/caches/vectors | Lineage table + cascade + deletion test | P0 |
 | X8 | Updates and models could be tampered with | Signed updates, hash-pinned models, no pickle | P0 |
 | X9 | MCP allows bulk export of the knowledge base | Consent, scopes, rate limits, dump detection, audit | P1 |
-| X10 | Tantivy/LanceDB not encrypted at rest | Encrypted storage layer; disk-encryption check meanwhile | P1 |
+| X10 | Tantivy/LanceDB not encrypted at rest | ✅ SP-6: encrypted Tantivy Directory (+6%), encrypted vector segments, DPAPI key; moved into MVP | P0 |
+| X20 | SQLCipher (vendored OpenSSL) fails to build with Git's MSYS Perl | Native Perl (Strawberry) on dev machines + CI; fallback: column-level AEAD encryption | P1 |
+| X21 | DPAPI key can be lost if an admin resets the Windows password | Index rebuildable from sources; encrypted backup of user facts with a user-held recovery key | P1 |
 | X11 | Question history is sensitive | Encryption, retention limits, pause switch | P1 |
 | X12 | Opening cited files could launch malware | Built-in viewer; never launch executables | P1 |
 | X13 | Redaction can miss personal data | Honest UI; Private as default for sensitive workspaces | P1 |
@@ -1124,7 +1127,7 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 3. MCP Rust SDK mature enough, or use the TypeScript SDK for `kairo-mcp`?
 4. India-first pricing vs global-first pricing at launch?
 5. Should the free tier include limited cloud credits (higher conversion, higher cost)?
-6. Tantivy encrypted `Directory` in-house, or use an encrypted container (e.g. per-workspace encrypted volume)?
+6. ~~Tantivy encrypted `Directory` in-house, or an encrypted container?~~ **Decided (SP-6, ADR-0009): in-house encrypted Directory (+6% overhead).**
 7. Is Windows AppContainer practical for parse workers, or are low-integrity process + Job Object enough for v1?
 
 ---

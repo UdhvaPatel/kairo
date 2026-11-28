@@ -1,0 +1,20 @@
+# SP-6 spike: encrypted Tantivy directory, encrypted vector store, DPAPI key wrapping.
+# Throwaway prototype. See docs/spikes/README.md and docs/adr/0009-*.md.
+[package]
+name = "sp6-encryption"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+tantivy = "0.24"
+chacha20poly1305 = "0.10"
+getrandom = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[profile.release]
+opt-level = 3

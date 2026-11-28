@@ -16,7 +16,7 @@ A **spike** is a small, time-boxed prototype that answers one risky question bef
 | SP-3 | Windows parser sandbox | 3 | [ADR-0006](../adr/0006-parser-sandbox.md) | ✅ passed (AppContainer required) |
 | SP-4 | Windows Search bootstrap | 1 | [ADR-0007](../adr/0007-file-discovery-bootstrap.md) | ✅ done: index rejected, parallel walk 8× faster |
 | SP-5 | Core process model & IPC | 2 | [ADR-0008](../adr/0008-core-process-model-ipc.md) | ✅ passed |
-| SP-6 | Index encryption | 2 | ADR-0009 | ⬜ |
+| SP-6 | Index encryption | 2 | [ADR-0009](../adr/0009-encryption-at-rest.md) | ✅ +6% search overhead; LanceDB dropped; SQLCipher build pending |
 | SP-7 | Cloud placeholder detection | 1 | [ADR-0010](../adr/0010-cloud-placeholder-detection.md) | ✅ passed (OneDrive); opening a file downloads it |
 | SP-8 | Performance on a cheap laptop | 2 | ADR-0011 | ⬜ |
 

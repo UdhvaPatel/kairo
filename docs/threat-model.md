@@ -62,7 +62,7 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | T3 | Malicious file exploits parser (Elevation) | TA1 | TB1 | Sandboxed workers, limits, safe XML (§14.5) | Fuzzing + malformed corpus | 🟨 SP-3: AppContainer + job verified; fuzzing pending (ADR-0006) |
 | T4 | Website attacks local service (Spoofing/Elevation) | TA2 | TB4 | No TCP ports; pipes with user ACL (ADR-0002) | Port scan test in CI | 🟨 SP-5: 0 sockets verified; CI test pending |
 | T5 | MCP client dumps knowledge base (Info disclosure) | TA3 | TB3 | Consent, scopes, rate limits, dump detection (§14.7) | MCP attack tests | ⬜ (Phase 4) |
-| T6 | Stolen laptop reveals index (Info disclosure) | TA5 | n/a | SQLCipher; encrypted indexes; disk-encryption check (§14.8) | Disk inspection test | 🔍 SP-6 |
+| T6 | Stolen laptop reveals index (Info disclosure) | TA5 | n/a | SQLCipher; encrypted indexes; disk-encryption check (§14.8) | Disk inspection test | 🟨 SP-6: encrypted Directory + vector segments + DPAPI key verified (entropy 8.0, tamper/wrong-key rejected); SQLCipher build pending |
 | T7 | Accidental cloud leak (Info disclosure) | n/a | TB5 | Single egress gateway, allowlist, ledger, Offline mode (ADR-0003) | Network-deny test | ⬜ |
 | T8 | Secrets indexed and repeated (Info disclosure) | n/a | TB1 | `never_index` + secret scanner + masking | `must_detect` fixtures + eval secret item | ⬜ |
 | T9 | Tampered update or model (Tampering) | TA7 | TB6 | Signed updates, pinned sha256, no pickle | Tampered-file test | ⬜ |
@@ -88,3 +88,4 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | 2026-11-27 | SP-5 results: T4/T11 verified; data-dir DACL control added | founder |
 | 2026-11-27 | SP-3 results: AppContainer chosen; low-IL rejected; T3/T17 verified in prototype | founder |
 | 2026-11-27 | SP-7 results: T16 detection verified; open-for-read and NO_RECALL both hydrate | founder |
+| 2026-11-27 | SP-6 results: T6 controls verified in prototype; DPAPI key-loss risk noted | founder |
