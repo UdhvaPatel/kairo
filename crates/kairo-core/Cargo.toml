@@ -26,6 +26,7 @@ kairo-vectors = { path = "../kairo-vectors" }
 kairo-llm = { path = "../kairo-llm" }
 kairo-egress = { path = "../kairo-egress" }
 blake3.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

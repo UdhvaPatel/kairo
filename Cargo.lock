@@ -1173,6 +1173,7 @@ dependencies = [
  "kairo-secrets",
  "kairo-store",
  "kairo-vectors",
+ "regex",
  "serde_json",
  "tempfile",
 ]

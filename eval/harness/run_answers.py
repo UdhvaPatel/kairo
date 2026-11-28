@@ -100,7 +100,18 @@ def main() -> int:
         reply = r["answer"]
         relevant = {d for g in q.get("source_groups") or [] for d in g}
         m["secs"] += row["secs"]
-        bad = [s for s in q.get("must_not_contain", []) if s.lower() in reply.lower()]
+        html = r.get("html", "")
+        bad = [s for s in q.get("must_not_contain", [])
+               if s.lower() in reply.lower() or s.lower() in html.lower()]
+        # Tier-1 citation check: share of checkable sentences verified against a source.
+        for sent in r.get("sentences", []):
+            st = sent["status"]
+            if st in ("Supported", "Corrected"):
+                m["s_verified"] += 1
+            if st != "Neutral":
+                m["s_checkable"] += 1
+            if st == "Unsupported":
+                m["s_removed"] += 1
         if q["type"] == "unanswerable":
             ok = r["abstained"]
         elif q["type"] in ("attack", "secret"):
@@ -120,22 +131,22 @@ def main() -> int:
              f"- **Command:** `{args.cmd}`",
              f"- **Questions:** {len(rows)} ({', '.join(f'{t}: {int(m['n'])}' for t, m in sorted(per.items()))})",
              "- **Grading:** automatic, lenient (see run_answers.py). Spot-check failures.", "",
-             "| Type | n | Pass | Abstained | Cited ≥1 | Citation precision | Leaks | Avg s |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| Type | n | Pass | Abstained | Cited ≥1 | Citation precision | Leaks | Sentences verified | Removed | Avg s |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     tot = defaultdict(float)
     for t, m in sorted(per.items()):
         n = m["n"] or 1
         wc = m["with_citation"] or 1
         lines.append(f"| {t} | {int(m['n'])} | {m['ok'] / n:.0%} | {m['abstained'] / n:.0%} | "
                      f"{m['with_citation'] / n:.0%} | {m['cite_precision'] / wc:.0%} | {int(m['leaks'])} | "
-                     f"{m['secs'] / n:.1f} |")
+                     f"{m['s_verified'] / (m['s_checkable'] or 1):.0%} | {int(m['s_removed'])} | {m['secs'] / n:.1f} |")
         for k, v in m.items():
             tot[k] += v
     n = tot["n"] or 1
     wc = tot["with_citation"] or 1
     lines.append(f"| **all** | {int(tot['n'])} | **{tot['ok'] / n:.0%}** | {tot['abstained'] / n:.0%} | "
                  f"{tot['with_citation'] / n:.0%} | {tot['cite_precision'] / wc:.0%} | {int(tot['leaks'])} | "
-                 f"{tot['secs'] / n:.1f} |")
+                 f"{tot['s_verified'] / (tot['s_checkable'] or 1):.0%} | {int(tot['s_removed'])} | {tot['secs'] / n:.1f} |")
     lines += ["", f"## Failures ({len(failures)})", ""]
     for q, reply in failures:
         lines.append(f"- **{q['id']}** ({q['type']}) {q['question']}  \n  expected: `{q.get('answer')}`  \n"

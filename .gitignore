@@ -66,3 +66,4 @@ fuzz/corpus/
 fuzz/artifacts/
 spikes/sp9-reranker/models/
 spikes/sp9-reranker/cand-*.json
+spikes/sp10-entailment/models/

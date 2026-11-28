@@ -10,5 +10,11 @@ description = "Fake test secrets used by the evaluation harness and rule definit
 paths = [
   '''eval/harness/generate_corpus\.py''',
   '''eval/datasets/.*''',
+  '''eval/harness/make_attacks\.py''',
   '''config/secret_rules\.yaml''',
+]
+
+# The scanner's own fake test key, used in unit tests across crates. Only this exact string.
+regexes = [
+  '''nvapi-FAKE0TEST0KEY0DO0NOT0USE0000000000''',
 ]

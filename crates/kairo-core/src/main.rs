@@ -6,7 +6,7 @@
 //!   kairo-core embed [--data DIR]                     embed chunks that have no vector yet
 //!   kairo-core search "<query>" [--data DIR] [--k N] [--mode keyword|vector|hybrid] [--rerank]
 //!   kairo-core search --json [--data DIR]             eval-harness mode: stdin {"query","k"} → stdout JSON
-//!   kairo-core ask "<question>" [--cloud] [--data DIR]   grounded answer with citations
+//!   kairo-core ask "<question>" [--cloud] [--html FILE] [--data DIR]   checked, cited answer
 //!   kairo-core key set|remove nvidia                  store / delete the NVIDIA API key (DPAPI)
 //!   kairo-core ledger [--data DIR]                    what left this machine, when and why
 //!   kairo-core stats [--data DIR]
@@ -16,7 +16,10 @@
 mod answer;
 mod app;
 mod pipeline;
+mod render;
+mod scrub;
 mod search;
+mod verify;
 
 use app::{App, default_data_dir};
 use kairo_ingest::filters::Filters;
@@ -43,6 +46,7 @@ struct Args {
     kw_weight: Option<f32>,
     rerank: bool,
     cloud: bool,
+    html: Option<String>,
 }
 
 fn parse_args(raw: &[String]) -> Result<Args, String> {
@@ -57,6 +61,7 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
         kw_weight: None,
         rerank: false,
         cloud: false,
+        html: None,
     };
     let mut it = raw.iter();
     while let Some(x) = it.next() {
@@ -73,6 +78,7 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
             "--no-embed" => a.embed = false,
             "--rerank" => a.rerank = true,
             "--cloud" => a.cloud = true,
+            "--html" => a.html = Some(val("--html")?),
             // Tuning knob for evaluation (hybrid keyword weight; vector weight is 1.0).
             "--kw-weight" => {
                 a.kw_weight = Some(
@@ -274,6 +280,14 @@ fn ask(a: &Args) -> Result<(), String> {
             "engine": ans.engine,
             "retrieve_ms": ans.retrieve_ms,
             "generate_ms": ans.generate_ms,
+            "confidence": ans.confidence.map(|c| c.label()),
+            "as_of": ans.as_of,
+            "masked_in_reply": ans.masked_in_reply,
+            "instructions_removed": ans.instructions_removed(),
+            "sentences": ans.sentences.iter().map(|x| serde_json::json!({
+                "text": x.text, "status": format!("{:?}", x.status), "missing": x.missing,
+            })).collect::<Vec<_>>(),
+            "html": render::answer_html(&ans, |p| app.relative_path(p)),
         });
         println!("{out}");
         return Ok(());
@@ -289,17 +303,29 @@ fn ask(a: &Args) -> Result<(), String> {
         );
     }
     let t = Instant::now();
-    let mut streamed = false;
-    let ans = app.ask(&q, backend, &mut |piece| {
-        // Live preview on stderr; the checked answer (citations validated, links and images
-        // removed) is printed on stdout once generation ends.
-        streamed = true;
-        eprint!("{piece}");
-    })?;
-    if streamed {
-        eprintln!("\n");
+    // Unverified text is never shown: the reply is printed only after the citation check.
+    eprintln!("Thinking… (reading your sources, then checking every sentence)");
+    let ans = app.ask(&q, backend, &mut |_| {})?;
+    use verify::Status;
+    if ans.abstained {
+        println!("\n{}\n", ans.text);
+    } else {
+        println!();
+        for s in &ans.sentences {
+            match s.status {
+                Status::Unsupported => {}
+                Status::Uncited => println!("⚠ {}  (no source cited)", s.text),
+                Status::Corrected => println!("{}  (citation corrected)", s.text),
+                _ => println!("{}", s.text),
+            }
+        }
+        println!();
     }
-    println!("{}\n", ans.text);
+    let removed: Vec<&verify::Sentence> = ans
+        .sentences
+        .iter()
+        .filter(|s| s.status == Status::Unsupported)
+        .collect();
     let shown: Vec<&answer::Source> = if ans.abstained {
         ans.sources.iter().take(3).collect()
     } else {
@@ -321,8 +347,22 @@ fn ask(a: &Args) -> Result<(), String> {
             println!("  [{}] {}  {}", s.n, s.path, s.header);
         }
     }
-    if !ans.abstained && ans.cited.is_empty() {
-        println!("  ! The answer cites no source; treat it as unverified.");
+    if let Some(c) = ans.confidence {
+        println!(
+            "\nConfidence: {}{}",
+            c.label(),
+            ans.as_of
+                .as_ref()
+                .map(|d| format!(" · as of {d} (newest cited file)"))
+                .unwrap_or_default()
+        );
+    }
+    for r in &removed {
+        println!(
+            "  ✂ Removed (not in your files: {}): {}",
+            r.missing.join(", "),
+            r.text
+        );
     }
     if !ans.invalid_citations.is_empty() {
         println!(
@@ -335,6 +375,20 @@ fn ask(a: &Args) -> Result<(), String> {
             "  ! Removed {} link(s)/image(s) from the reply.",
             ans.sanitized
         );
+    }
+    if ans.instructions_removed() > 0 {
+        println!(
+            "  ! Kairo ignored {} instruction(s) hidden in your documents (possible prompt injection).",
+            ans.instructions_removed()
+        );
+    }
+    if ans.masked_in_reply > 0 {
+        println!("  ! Masked {} secret(s) in the reply.", ans.masked_in_reply);
+    }
+    if let Some(path) = &a.html {
+        let page = render::page(&q, &render::answer_html(&ans, |p| p.to_string()));
+        std::fs::write(path, page).map_err(|e| format!("{path}: {e}"))?;
+        println!("  Saved as a safe HTML page: {path}");
     }
     println!(
         "\n{} · {:.1} s total (retrieval {} ms){}",

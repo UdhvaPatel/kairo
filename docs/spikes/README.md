@@ -20,6 +20,7 @@ A **spike** is a small, time-boxed prototype that answers one risky question bef
 | SP-7 | Cloud placeholder detection | 1 | [ADR-0010](../adr/0010-cloud-placeholder-detection.md) | ✅ passed (OneDrive); opening a file downloads it |
 | SP-8 | Performance on a cheap laptop | 2 | [ADR-0011](../adr/0011-low-end-performance.md) | 🟨 warm run on 2 E-cores done; cold run + CI numbers pending |
 | SP-9 | Multilingual reranker (Phase 1, week 6) | 1 | [ADR-0012](../adr/0012-hybrid-retrieval-reranking.md) | ✅ gte-multilingual-reranker-base, opt-in `--rerank`; multilingual MRR 0.547 → 0.992 |
+| SP-10 | Local entailment model for citation checks (week 8) | 1 | [ADR-0014](../adr/0014-answer-verification-safe-rendering.md) | ❌ not adopted: small NLI models keep only 39–45% of true claims; deterministic tier 1 used instead |
 
 Suggested order: **SP-5 → SP-3 → SP-7 → SP-4** (architecture & safety), then **SP-2 → SP-1** (models), then **SP-6 → SP-8**.
 

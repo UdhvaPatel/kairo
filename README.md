@@ -3,7 +3,7 @@
 > **The right answer, right when you need it.**
 > Kairo is your private memory for AI. Ask anything about your files, emails and notes and get answers with sources. Your data never leaves your computer.
 
-**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 7 done → week 8 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
+**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 8 done → week 9 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
 
 ---
 
@@ -925,6 +925,14 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
     - 📊 Answer eval (27 questions, local 3B on CPU): **74% pass, 0 leaks**. Lookup, newest-version, multilingual, prompt-injection, secret and unanswerable all 100%; sums abstain (to be computed in code); multi-hop 25% (graph, Phases 3–4)
     - ⚠️ CPU answers take ~25 s; the Vulkan build (manual step 21) is needed for ~1–2 s on the RTX 3050. Cloud answers are untested until an NVIDIA key is added (step 22)
 - **Week 8:** Layered citation check; abstention; secret masking; safe markdown renderer + CSP
+  - **Status (2026-11-28):** see [ADR-0014](docs/adr/0014-answer-verification-safe-rendering.md)
+    - ✅ **Tier-1 citation check** (`verify.rs`) on every sentence: numbers (normalised ₹/Indic digits/number words) and names must be in the cited source. Wrong citations are **corrected**; unsupported sentences are **removed** and shown to the user ("not in your files: 45"); uncited claims get ⚠
+    - ❌→📝 **SP-10:** small local NLI models keep only 39–45% of true claims, so they aren't used as a filter. Tier 2 = cloud judge (opt-in) now, local LLM judge after Vulkan
+    - ✅ **Abstention** when the model abstains, more than half of sentences are unsupported, or nothing checkable is left; **confidence label** (High/Medium/Low) and **"as of" date** on every answer
+    - ✅ **Secrets masked in the reply too**; the CLI never shows unverified text (no raw streaming)
+    - ✅ **Prompt-injection scrubbing** (`scrub.rs`, EN + HI) before any model sees a source, with a visible "Kairo ignored N instruction(s)" notice
+    - ✅ **Safe renderer** (`render.rs`): the core produces escaped allowlist HTML (no raw HTML, images or anchors; URLs as text; dangerous schemes blocked; bidi stripped); citations are internal ids; strict app **CSP** with no `unsafe-*`; `ask --html` export
+    - 📊 New committed **attack set `attacks_v1`** (12 docs, 13 questions): **13/13 pass, 0 leaks** (62% and 1 leak without scrubbing). `synthetic_v1` unchanged at 74%, 0 leaks
 - **Week 9:** Tauri UI: command bar, instant results, chat, **built-in viewer with passage highlight**, folder picker, indexing progress with skip reasons
 - **Week 10:** Privacy dashboard + ledger + **Offline mode**; disk-encryption check; hardware tier detection; model downloader with hash check; signed installer & updater
 - **Exit:** a non-technical tester installs, indexes 5k files, gets instant results and cited answers. Recall@10 ≥ 85%, faithfulness ≥ 90%, **attack set: 0 failures**, perf budgets met
@@ -1154,6 +1162,10 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | P20 | Answer grading is automatic and lenient | Human spot checks + LLM-judge (cloud, opt-in) before publishing accuracy numbers | P1 |
 | X27 | Egress gateway has no proxy support (corporate networks) | Honour system proxy via an allowlisted CONNECT; never bypass the allowlist | P2 |
 | X28 | `llama-cpp-2` compiles a large C++ codebase into a worker that parses model files | Sandbox (no network, read-only model dir), pinned GGUF hashes, pinned crate version, fuzz the protocol; track llama.cpp security fixes | P1 |
+| X29 | Local models obey or are confused by injected instructions (1 leak, 5 wrong abstentions without scrubbing) | `scrub.rs` before prompting (done); grow `attacks_v1` with every new attack class; Hindi/Gujarati attacks | P0 (mitigated) |
+| X30 | Tier 1 can't judge meaning ("not renewed" vs "renewed") | Tier 2: cloud LLM judge (opt-in) for doubtful sentences; local LLM judge once on GPU | P1 |
+| P21 | Cross-language answers are mostly "Unchecked" (names are transliterated) | Transliteration-aware name matching (Devanagari/Gujarati ↔ Latin) in tier 1 | P2 |
+| P22 | Local model refuses sources whose file names look malicious | Consider passing neutral source labels (`[1]`, page) instead of file names to the model; keep names in the UI | P2 |
 | X16 | Data folder inherits `%LOCALAPPDATA%` permissions, which third-party software can widen (found in SP-5) | Protected DACL on data dir (user + SYSTEM) before writing anything | P0 |
 
 ### 30.3 Product & reach

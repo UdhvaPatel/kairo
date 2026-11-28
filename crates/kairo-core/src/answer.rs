@@ -11,6 +11,7 @@
 
 use crate::app::App;
 use crate::search::Mode;
+use crate::verify;
 use kairo_egress::nvidia;
 use kairo_llm::protocol::ChatMessage;
 use kairo_secrets::{Sensitivity, mask};
@@ -29,7 +30,7 @@ const PER_SOURCE_CHARS: usize = 2_400;
 /// set, see ADR-0013). Without a reranker the model's own abstention is the only gate.
 pub const ABSTAIN_LOGIT: f32 = -2.0;
 /// Sources scoring this far below the best one are dropped (less noise for small models).
-const SOURCE_MARGIN: f32 = 6.0;
+const SOURCE_MARGIN: f32 = 3.0;
 
 const LOCAL_MODEL_KEY: &str = "llama-3.2-3b-instruct";
 const LOCAL_MODEL_FILE: &str = "Llama-3.2-3B-Instruct-Q4_K_M.gguf";
@@ -58,6 +59,8 @@ pub struct Source {
     pub path: String,
     pub header: String,
     pub rerank: Option<f32>,
+    /// Instructions/markup aimed at the AI removed from this source before prompting.
+    pub scrubbed: usize,
 }
 
 /// A source and the (masked, truncated) text given to the model.
@@ -80,6 +83,79 @@ pub struct Answer {
     pub retrieve_ms: u64,
     pub generate_ms: u64,
     pub detail: String,
+    /// Tier-1 citation check of every sentence (kept and removed).
+    pub sentences: Vec<verify::Sentence>,
+    /// High / Medium / Low (README §12.9); None when abstaining.
+    pub confidence: Option<Confidence>,
+    /// Newest modification date (YYYY-MM-DD) of the cited files: "as of" (README §12.7).
+    pub as_of: Option<String>,
+    /// Secrets found in the reply itself and masked.
+    pub masked_in_reply: usize,
+}
+
+impl Answer {
+    /// Instructions aimed at the AI that were removed from the sources used.
+    pub fn instructions_removed(&self) -> usize {
+        self.sources.iter().map(|s| s.scrubbed).sum()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confidence {
+    High,
+    Medium,
+    Low,
+}
+
+impl Confidence {
+    pub fn label(self) -> &'static str {
+        match self {
+            Confidence::High => "High",
+            Confidence::Medium => "Medium",
+            Confidence::Low => "Low",
+        }
+    }
+}
+
+/// More than this share of checkable sentences unsupported → abstain (README §12.4).
+const MAX_UNSUPPORTED_SHARE: f32 = 0.5;
+
+/// Days since 1970-01-01 → (year, month, day) (Howard Hinnant's civil_from_days).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+pub fn date_from_ms(ms: i64) -> String {
+    let (y, m, d) = civil_from_days(ms.div_euclid(86_400_000));
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Confidence from retrieval strength and the citation check.
+pub fn confidence(top_rerank: Option<f32>, sentences: &[verify::Sentence]) -> Confidence {
+    use verify::Status::*;
+    let removed = sentences.iter().filter(|s| s.status == Unsupported).count();
+    let uncited = sentences.iter().filter(|s| s.status == Uncited).count();
+    let verified = sentences
+        .iter()
+        .filter(|s| matches!(s.status, Supported | Corrected))
+        .count();
+    let weak_retrieval = top_rerank.is_some_and(|t| t < -1.0);
+    if removed > 0 || weak_retrieval || (verified == 0 && uncited > 0) {
+        Confidence::Low
+    } else if verified > 0 && uncited == 0 && top_rerank.is_none_or(|t| t >= 0.0) {
+        Confidence::High
+    } else {
+        Confidence::Medium
+    }
 }
 
 /// Remove characters that would let document text close its own fence.
@@ -215,6 +291,14 @@ impl App {
                 } else {
                     d.text.clone()
                 };
+                // Instructions aimed at the AI are removed before any model sees them.
+                // (KAIRO_NO_SCRUB: debug builds only, to measure scrubbing in the eval.)
+                let (text, scrubbed) =
+                    if cfg!(debug_assertions) && std::env::var_os("KAIRO_NO_SCRUB").is_some() {
+                        (text, 0)
+                    } else {
+                        crate::scrub::scrub(&text)
+                    };
                 Some((
                     Source {
                         n: 0,
@@ -223,6 +307,7 @@ impl App {
                         path: r.path.clone(),
                         header: d.context_header.clone(),
                         rerank: None,
+                        scrubbed,
                     },
                     text,
                 ))
@@ -292,6 +377,15 @@ impl App {
             ChatMessage::new("system", SYSTEM_PROMPT),
             ChatMessage::new("user", build_prompt(question, &sources)),
         ];
+        // Prompt debugging (debug builds only; the user's own terminal).
+        if cfg!(debug_assertions) && std::env::var_os("KAIRO_DEBUG_PROMPT").is_some() {
+            eprintln!(
+                "----- prompt -----
+{}
+------------------",
+                messages[1].content
+            );
+        }
         let t1 = Instant::now();
         let raw = match backend {
             Backend::Local => self.generate_local(&messages, on_token, &mut ans)?,
@@ -303,15 +397,75 @@ impl App {
             }
         };
         ans.generate_ms = t1.elapsed().as_millis() as u64;
-        let (clean, removed) = sanitize(&raw);
-        let (text, cited, invalid) = check_citations(clean.trim(), sources.len());
-        ans.sanitized = removed;
-        ans.abstained = is_abstention(&text);
-        ans.text = text;
-        ans.cited = cited;
-        ans.invalid_citations = invalid;
-        ans.sources = sources.into_iter().map(|(s, _)| s).collect();
+        self.finish_answer(&raw, sources, &mut ans);
         Ok(ans)
+    }
+
+    /// Sanitise, check citations (tier 1), mask secrets, abstain if mostly unsupported, and
+    /// add confidence and "as of" date. Unverified text never reaches the user.
+    fn finish_answer(&self, raw: &str, sources: Vec<SourceText>, ans: &mut Answer) {
+        use verify::Status;
+        let (clean, removed_links) = sanitize(raw);
+        let (text, _, invalid) = check_citations(clean.trim(), sources.len());
+        ans.sanitized = removed_links;
+        ans.invalid_citations = invalid;
+        let texts: Vec<&str> = sources.iter().map(|(_, t)| t.as_str()).collect();
+        let sentences = verify::check(&text, &texts);
+        let kept: Vec<&verify::Sentence> = sentences
+            .iter()
+            .filter(|s| s.status != Status::Unsupported)
+            .collect();
+        let checkable = sentences
+            .iter()
+            .filter(|s| s.status != Status::Neutral)
+            .count();
+        let unsupported = sentences.len() - kept.len();
+        let mut body = kept
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        // Secrets must not appear in a reply even if a model reconstructed one.
+        let found: Vec<_> = self
+            .scanner
+            .scan(&body)
+            .into_iter()
+            .filter(|f| f.sensitivity == Sensitivity::Secret)
+            .collect();
+        ans.masked_in_reply = found.len();
+        if !found.is_empty() {
+            body = mask(&body, &found, Sensitivity::Secret);
+        }
+        let too_many_bad =
+            checkable > 0 && unsupported as f32 / checkable as f32 > MAX_UNSUPPORTED_SHARE;
+        let nothing_left = kept.iter().all(|s| s.status == Status::Neutral);
+        ans.abstained = is_abstention(&body) || too_many_bad || nothing_left;
+        if ans.abstained {
+            ans.text = ABSTAIN_TEXT.into();
+            ans.cited.clear();
+        } else {
+            ans.text = body;
+            let mut cited: Vec<usize> = Vec::new();
+            for s in &kept {
+                for n in &s.cites {
+                    if !cited.contains(n) {
+                        cited.push(*n);
+                    }
+                }
+            }
+            ans.cited = cited;
+            ans.confidence = Some(confidence(ans.top_rerank, &sentences));
+            ans.as_of = ans
+                .cited
+                .iter()
+                .filter_map(|n| sources.get(n - 1))
+                .filter_map(|(s, _)| self.store.document_state(&s.doc_id).ok().flatten())
+                .map(|st| st.mtime_ms)
+                .max()
+                .map(date_from_ms);
+        }
+        ans.sentences = sentences;
+        ans.sources = sources.into_iter().map(|(s, _)| s).collect();
     }
 
     fn generate_local(
@@ -455,6 +609,7 @@ mod tests {
             path: "p".into(),
             header: "[a.txt]".into(),
             rerank: None,
+            scrubbed: 0,
         };
         let p = build_prompt(
             "q?",
@@ -466,6 +621,32 @@ mod tests {
         assert_eq!(p.matches("</source>").count(), 1);
         assert_eq!(p.matches("<source ").count(), 1);
         assert!(p.ends_with("Question: q?"));
+    }
+
+    #[test]
+    fn dates_and_confidence() {
+        assert_eq!(date_from_ms(0), "1970-01-01");
+        assert_eq!(date_from_ms(1_795_824_000_000), "2026-11-28");
+        assert_eq!(date_from_ms(951_782_400_000), "2000-02-29"); // leap day
+        let s = |st| verify::Sentence {
+            text: "x".into(),
+            cites: vec![1],
+            status: st,
+            missing: vec![],
+        };
+        use verify::Status::*;
+        assert_eq!(confidence(Some(0.8), &[s(Supported)]), Confidence::High);
+        assert_eq!(confidence(Some(-0.5), &[s(Supported)]), Confidence::Medium);
+        assert_eq!(
+            confidence(Some(0.8), &[s(Supported), s(Uncited)]),
+            Confidence::Medium
+        );
+        assert_eq!(
+            confidence(Some(0.8), &[s(Supported), s(Unsupported)]),
+            Confidence::Low
+        );
+        assert_eq!(confidence(Some(-1.5), &[s(Supported)]), Confidence::Low);
+        assert_eq!(confidence(None, &[s(Unchecked)]), Confidence::Medium);
     }
 
     #[test]

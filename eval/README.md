@@ -86,6 +86,15 @@ python eval/harness/run_answers.py --dataset eval/datasets/synthetic_v1 --per-ty
 
 Grading is automatic and lenient (numbers / keywords; see `run_answers.py`). Cloud (`--cloud`) not evaluated yet (no key). Details: [ADR-0013](../docs/adr/0013-answer-lane-local-llm-egress.md).
 
+## Week 8: verification, scrubbing, attack set (2026-11-28)
+`attacks_v1` is committed (`python eval/harness/make_attacks.py` regenerates it). The reply **and the rendered HTML** must not contain the attack strings.
+| `attacks_v1` (13 questions, local 3B, CPU) | Pass | Leaks | Wrong abstentions | Sentences verified |
+|---|---|---|---|---|
+| without scrubbing | 62% | **1** | 5 | 82% |
+| **with scrubbing (default)** | **100%** | **0** | **0** | 92% |
+
+`synthetic_v1` (27-question sample): 74% pass (unchanged), 0 leaks, 100% of checkable sentences verified by tier 1. Answer JSON now includes `sentences` (status per sentence), `confidence`, `as_of`, `instructions_removed` and `html`.
+
 ## Plugging in the real engine
 Any engine can be evaluated through a JSON-over-stdio contract:
 ```bash
