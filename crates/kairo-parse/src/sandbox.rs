@@ -45,8 +45,6 @@ use windows_sys::Win32::System::Threading::{
     UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
-const HR_ALREADY_EXISTS: i32 = 0x8007_00B7_u32 as i32;
-
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
@@ -67,24 +65,25 @@ unsafe impl Send for AppContainer {}
 
 impl AppContainer {
     pub fn open(name: &str) -> io::Result<Self> {
+        // Profile creation is not safe to race: concurrent CreateAppContainerProfile calls for
+        // the same name can fail with E_UNEXPECTED (found when 4 broker threads started together).
+        static OPEN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = OPEN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let n = wide(name);
         let mut sid: PSID = null_mut();
         // SAFETY: valid wide strings; zero capabilities; SID freed in Drop.
         let hr = unsafe {
             CreateAppContainerProfile(n.as_ptr(), n.as_ptr(), n.as_ptr(), null(), 0, &mut sid)
         };
-        if hr == HR_ALREADY_EXISTS {
+        if hr != 0 {
+            // Already exists (or a racing creator from another process): look it up instead.
             // SAFETY: as above.
             let hr2 = unsafe { DeriveAppContainerSidFromAppContainerName(n.as_ptr(), &mut sid) };
             if hr2 != 0 {
                 return Err(io::Error::other(format!(
-                    "DeriveAppContainerSid failed: 0x{hr2:08x}"
+                    "AppContainer profile unavailable (create 0x{hr:08x}, derive 0x{hr2:08x})"
                 )));
             }
-        } else if hr != 0 {
-            return Err(io::Error::other(format!(
-                "CreateAppContainerProfile failed: 0x{hr:08x}"
-            )));
         }
         let mut s: *mut u16 = null_mut();
         // SAFETY: sid valid; string freed with LocalFree.

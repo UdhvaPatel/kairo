@@ -832,10 +832,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "kairo-chunk"
+version = "0.0.1"
+dependencies = [
+ "kairo-parse",
+]
+
+[[package]]
 name = "kairo-core"
 version = "0.0.1"
 dependencies = [
+ "blake3",
+ "kairo-chunk",
+ "kairo-index",
  "kairo-ingest",
+ "kairo-keys",
+ "kairo-parse",
+ "kairo-secrets",
+ "kairo-store",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

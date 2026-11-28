@@ -43,11 +43,23 @@ No dependencies, just Python 3.10+.
 
 Every Phase 1 retrieval change must beat these numbers.
 
+## Kairo engine results (keyword-only instant lane, 2026-11-28)
+| Dataset | Version | Recall@5 | Recall@10 | MRR | Notes |
+|---|---|---|---|---|---|
+| synthetic_v1 | v0 | 68.6% | 79.0% | 0.735 | file-name chunks out-ranked content |
+| synthetic_v1 | **v1** | **78.1%** | **88.6%** | **0.754** | best content chunk + 0.3 × file-name score; lookup 100% |
+| multilingual_v1 | v1 | 35.0% | 36.7% | 0.277 | keyword-only; embeddings arrive in week 6 |
+
+Reports: `eval/reports/kairo-v0-synthetic.md`, `kairo-v1-synthetic.md`, `kairo-v1-multilingual.md` (git-ignored; regenerate as below).
+
 ## Plugging in the real engine
 Any engine can be evaluated through a JSON-over-stdio contract:
 ```bash
+cargo build --workspace
+target/debug/kairo-core index eval/datasets/synthetic_v1/docs --data /tmp/kairo-eval
 python eval/harness/run_eval.py --dataset eval/datasets/synthetic_v1 \
-  --retriever command --cmd "cargo run -q -p kairo-core -- search --json"
+  --retriever command --cmd "D:/Projects/Kairo/target/debug/kairo-core.exe search --json --data C:/tmp/kairo-eval"
+# On Windows use absolute, forward-slash paths in --cmd (the harness splits it shell-style).
 ```
 Input on stdin: `{"query": "...", "k": 20}` → output on stdout: `[{"doc_id": "contracts/x.md", "score": 12.3}, ...]`
 

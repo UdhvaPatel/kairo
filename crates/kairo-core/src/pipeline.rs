@@ -1,0 +1,478 @@
+//! Indexing pipeline: discover → change check → sandboxed parse (worker pool) → chunk →
+//! secret scan → store + keyword index. Deleted files are removed everywhere (lineage cascade
+//! in the store, delete + purge in the index).
+
+use crate::app::{App, clean_path, short_id};
+use kairo_chunk::{ChunkerConfig, chunk};
+use kairo_ingest::Decision;
+use kairo_ingest::filters::Filters;
+use kairo_ingest::placeholder::{OpenError, open_for_read};
+use kairo_ingest::walk::{FileEntry, walk};
+use kairo_parse::broker::{Broker, BrokerConfig, ParseError};
+use kairo_parse::{Kind, ParsedDoc};
+use kairo_secrets::Sensitivity;
+use kairo_store::{NewChunk, NewDocument};
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Instant;
+
+const WORKSPACE: &str = "default";
+const COMMIT_EVERY: usize = 200;
+
+#[derive(Debug, Default)]
+pub struct IndexReport {
+    pub files_seen: usize,
+    pub parsed: usize,
+    pub unchanged: usize,
+    pub name_only: usize,
+    pub rejected: Vec<(String, String)>,
+    pub deleted: usize,
+    pub chunks_written: usize,
+    pub secret_chunks: usize,
+    pub worker_spawns: u32,
+    pub secs: f64,
+}
+
+struct Job {
+    doc_id: String,
+    path: PathBuf,
+    rel: String,
+    kind: Kind,
+    size: u64,
+    mtime_ms: i64,
+    prev_hash: Option<Vec<u8>>,
+}
+
+enum Outcome {
+    Parsed(ParsedDoc, Vec<u8>),
+    SameContent,
+    Failed(String),
+}
+
+fn worker_exe() -> Result<PathBuf, String> {
+    let name = if cfg!(windows) {
+        "kairo-parse-worker.exe"
+    } else {
+        "kairo-parse-worker"
+    };
+    if let Some(p) = std::env::var_os("KAIRO_PARSE_WORKER").map(PathBuf::from) {
+        return if p.is_file() {
+            Ok(p)
+        } else {
+            Err(format!("KAIRO_PARSE_WORKER not found: {}", p.display()))
+        };
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Next to kairo-core in production; cargo test binaries live a few levels deeper
+    // (target/<profile>/deps or target/<profile>/build/<pkg>/<hash>/out), so walk up.
+    exe.ancestors()
+        .skip(1)
+        .take(6)
+        .map(|dir| dir.join(name))
+        .find(|c| c.is_file())
+        .ok_or_else(|| {
+            format!(
+                "parse worker {name} not found near {} (build with: cargo build --workspace)",
+                exe.display()
+            )
+        })
+}
+
+fn read_and_parse(broker: &mut Broker, job: &Job, max: u64) -> Outcome {
+    let f = match open_for_read(&job.path) {
+        Ok(f) => f,
+        Err(OpenError::CloudPlaceholder) => {
+            return Outcome::Failed("online-only cloud file".into());
+        }
+        Err(OpenError::Io(e)) => return Outcome::Failed(e.to_string()),
+    };
+    let mut bytes = Vec::new();
+    if let Err(e) = f.take(max + 1).read_to_end(&mut bytes) {
+        return Outcome::Failed(e.to_string());
+    }
+    if bytes.len() as u64 > max {
+        return Outcome::Failed("larger than size limit".into());
+    }
+    let hash = blake3::hash(&bytes).as_bytes().to_vec();
+    if job.prev_hash.as_deref() == Some(hash.as_slice()) {
+        return Outcome::SameContent;
+    }
+    match broker.parse_bytes(job.kind as u8, &bytes) {
+        Ok(doc) => Outcome::Parsed(doc, hash),
+        Err(ParseError::Rejected(why)) => Outcome::Failed(why),
+        Err(e) => Outcome::Failed(e.to_string()),
+    }
+}
+
+fn sensitivity_label(s: Sensitivity) -> &'static str {
+    match s {
+        Sensitivity::Secret => "secret",
+        Sensitivity::Personal => "personal",
+        Sensitivity::Normal => "normal",
+    }
+}
+
+/// A searchable "file name" chunk so every document is findable by name (instant lane).
+fn name_chunk(doc_id: &str, title: &str, rel: &str) -> NewChunk {
+    let words = rel.replace(['\\', '/', '_', '-', '.'], " ");
+    NewChunk {
+        id: format!("{doc_id}:name"),
+        ord: u32::MAX,
+        text: words,
+        context_header: format!("[{title}]"),
+        page: None,
+        section: Some("(file name)".into()),
+        token_count: 0,
+        sensitivity: "normal".into(),
+    }
+}
+
+impl App {
+    fn write_doc(&mut self, doc: &NewDocument, chunks: &[NewChunk]) -> Result<(), String> {
+        self.store
+            .replace_document(doc, chunks)
+            .map_err(|e| e.to_string())?;
+        self.index
+            .delete_document(&doc.id)
+            .map_err(|e| e.to_string())?;
+        for c in chunks {
+            let text = format!("{}\n{}", c.context_header, c.text);
+            self.index
+                .add_chunk(&c.id, &doc.id, &text)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn index_folder(&mut self, root: &Path, workers: usize) -> Result<IndexReport, String> {
+        let t0 = Instant::now();
+        let root = clean_path(root)?;
+        let root_s = root.to_string_lossy().to_string();
+        let source_id = short_id("src", &root_s.to_lowercase());
+        self.store
+            .ensure_source(WORKSPACE, &source_id, &root_s)
+            .map_err(|e| e.to_string())?;
+
+        let filters = Filters::builtin().map_err(|e| e.to_string())?;
+        let max_file = filters.max_file_size;
+        let walked = walk(&root, &filters, kairo_ingest::walk::default_threads());
+        let mut existing: HashMap<String, String> = self
+            .store
+            .documents_for_source(&source_id)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .collect();
+        let mut rep = IndexReport {
+            files_seen: walked.files.len(),
+            ..Default::default()
+        };
+        let mut jobs: Vec<Job> = Vec::new();
+        let mut since_commit = 0usize;
+
+        for FileEntry {
+            path,
+            size,
+            mtime_ms,
+            decision,
+            ..
+        } in walked.files
+        {
+            let rel = path
+                .strip_prefix(&root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let doc_id = short_id("doc", &format!("{source_id}/{}", rel.to_lowercase()));
+            existing.remove(&doc_id);
+            let title = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let state = self
+                .store
+                .document_state(&doc_id)
+                .map_err(|e| e.to_string())?;
+            let unchanged_meta = state
+                .as_ref()
+                .is_some_and(|s| s.size == size && s.mtime_ms == mtime_ms);
+            let kind = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .and_then(Kind::from_extension);
+
+            let name_only_reason = match (decision, kind) {
+                (Decision::NameOnly(r), _) => Some(r.describe().to_string()),
+                (Decision::Index, None) => Some("unsupported file type (name only)".to_string()),
+                (Decision::Index, Some(_)) => None,
+                (Decision::Skip(_), _) => continue,
+            };
+            if let Some(reason) = name_only_reason {
+                rep.name_only += 1;
+                if unchanged_meta && state.as_ref().is_some_and(|s| s.status == "name_only") {
+                    continue;
+                }
+                let doc = NewDocument {
+                    id: doc_id.clone(),
+                    source_id: source_id.clone(),
+                    path: path.to_string_lossy().to_string(),
+                    title: title.clone(),
+                    mime: None,
+                    size,
+                    mtime_ms,
+                    content_hash: None,
+                    status: "name_only".into(),
+                    skip_reason: Some(reason),
+                };
+                self.write_doc(&doc, &[name_chunk(&doc_id, &title, &rel)])?;
+                since_commit += 1;
+                continue;
+            }
+            if unchanged_meta && state.as_ref().is_some_and(|s| s.status == "indexed") {
+                rep.unchanged += 1;
+                continue;
+            }
+            if let Some(kind) = kind {
+                jobs.push(Job {
+                    doc_id,
+                    path,
+                    rel,
+                    kind,
+                    size,
+                    mtime_ms,
+                    prev_hash: state.and_then(|s| s.hash),
+                });
+            }
+        }
+
+        // Parse in a pool of sandboxed workers; this thread is the single writer.
+        let worker = worker_exe()?;
+        // No sandboxed workers at all when nothing needs parsing.
+        let n_workers = if jobs.is_empty() {
+            0
+        } else {
+            workers.clamp(1, 8).min(jobs.len())
+        };
+        let (job_tx, job_rx) = mpsc::channel::<Job>();
+        let job_rx = std::sync::Arc::new(std::sync::Mutex::new(job_rx));
+        let (out_tx, out_rx) = mpsc::channel::<(Job, Outcome)>();
+        let mut handles = Vec::new();
+        for _ in 0..n_workers {
+            let (rx, tx, exe) = (job_rx.clone(), out_tx.clone(), worker.clone());
+            handles.push(std::thread::spawn(move || -> Result<u32, String> {
+                let mut broker =
+                    Broker::new(BrokerConfig::new(exe)).map_err(|e| format!("sandbox: {e}"))?;
+                loop {
+                    let next = rx.lock().map_err(|_| "queue poisoned".to_string())?.recv();
+                    let Ok(job) = next else { break };
+                    let outcome = read_and_parse(&mut broker, &job, max_file);
+                    if tx.send((job, outcome)).is_err() {
+                        break;
+                    }
+                }
+                Ok(broker.spawns)
+            }));
+        }
+        drop(out_tx);
+        let total = jobs.len();
+        for j in jobs {
+            let _ = job_tx.send(j);
+        }
+        drop(job_tx);
+
+        let cfg = ChunkerConfig::default();
+        for (done, (job, outcome)) in out_rx.into_iter().enumerate() {
+            let title = job
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let mut doc = NewDocument {
+                id: job.doc_id.clone(),
+                source_id: source_id.clone(),
+                path: job.path.to_string_lossy().to_string(),
+                title: title.clone(),
+                mime: None,
+                size: job.size,
+                mtime_ms: job.mtime_ms,
+                content_hash: None,
+                status: "indexed".into(),
+                skip_reason: None,
+            };
+            match outcome {
+                Outcome::SameContent => {
+                    // Content identical; only metadata changed.
+                    self.store
+                        .conn()
+                        .execute(
+                            "UPDATE documents SET size = ?1, mtime_ms = ?2 WHERE id = ?3",
+                            (job.size as i64, job.mtime_ms, &job.doc_id),
+                        )
+                        .map_err(|e| e.to_string())?;
+                    rep.unchanged += 1;
+                    continue;
+                }
+                Outcome::Failed(why) => {
+                    doc.status = "error".into();
+                    doc.skip_reason = Some(why.clone());
+                    rep.rejected.push((job.rel.clone(), why));
+                    self.write_doc(&doc, &[name_chunk(&job.doc_id, &title, &job.rel)])?;
+                }
+                Outcome::Parsed(parsed, hash) => {
+                    doc.content_hash = Some(hash);
+                    let mut chunks: Vec<NewChunk> = chunk(&parsed, &title, &cfg)
+                        .into_iter()
+                        .map(|c| {
+                            let sens = self.scanner.max_sensitivity(&c.text);
+                            if sens == Sensitivity::Secret {
+                                rep.secret_chunks += 1;
+                            }
+                            NewChunk {
+                                id: format!("{}:{}", job.doc_id, c.ord),
+                                ord: c.ord,
+                                token_count: c.token_estimate,
+                                text: c.text,
+                                context_header: c.context_header,
+                                page: c.page,
+                                section: c.section,
+                                sensitivity: sensitivity_label(sens).into(),
+                            }
+                        })
+                        .collect();
+                    rep.chunks_written += chunks.len();
+                    chunks.push(name_chunk(&job.doc_id, &title, &job.rel));
+                    self.write_doc(&doc, &chunks)?;
+                    rep.parsed += 1;
+                }
+            }
+            since_commit += 1;
+            if since_commit >= COMMIT_EVERY {
+                self.index.commit().map_err(|e| e.to_string())?;
+                since_commit = 0;
+                eprintln!("  … {}/{total} parsed", done + 1);
+            }
+        }
+        for h in handles {
+            match h.join() {
+                Ok(Ok(spawns)) => rep.worker_spawns += spawns,
+                Ok(Err(e)) => return Err(e),
+                Err(_) => return Err("parse worker thread panicked".into()),
+            }
+        }
+
+        // Files that disappeared since the last run.
+        for (doc_id, _path) in existing {
+            self.store
+                .delete_document(&doc_id)
+                .map_err(|e| e.to_string())?;
+            self.store
+                .conn()
+                .execute(
+                    "DELETE FROM chunks WHERE id = ?1",
+                    [format!("{doc_id}:name")],
+                )
+                .map_err(|e| e.to_string())?;
+            self.index
+                .delete_document(&doc_id)
+                .map_err(|e| e.to_string())?;
+            rep.deleted += 1;
+        }
+        self.index.commit().map_err(|e| e.to_string())?;
+        let tombstones = self.index.deleted_docs().map_err(|e| e.to_string())? as u64;
+        if rep.deleted > 0 || tombstones > (self.index.num_chunks() / 10).max(1000) {
+            self.index.purge().map_err(|e| e.to_string())?;
+        }
+        rep.secs = t0.elapsed().as_secs_f64();
+        Ok(rep)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use kairo_parse::formats::fixtures;
+
+    const FAKE_KEY: &str = "nvapi-FAKE0TEST0KEY0DO0NOT0USE0000000000";
+
+    #[test]
+    fn index_search_update_delete_end_to_end() {
+        if worker_exe().is_err() {
+            eprintln!("SKIPPED: {:?}", worker_exe().err());
+            return;
+        }
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let d = docs.path();
+        std::fs::write(
+            d.join("acme.txt"),
+            "Acme agreement: the notice period is 60 days.",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("memo.docx"),
+            fixtures::docx(&[("Zanzibar shipment memo UNIQUEWORD", None)]),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("deploy.txt"),
+            format!("Deploy notes. NVIDIA_API_KEY={FAKE_KEY}"),
+        )
+        .unwrap();
+        std::fs::write(d.join(".env"), "SECRET=1").unwrap();
+
+        let mut app = App::open(data.path()).unwrap();
+        let r = app.index_folder(d, 2).unwrap();
+        assert_eq!(r.parsed, 3, "{r:?}");
+        assert_eq!(r.secret_chunks, 1);
+
+        let hits = app.search("acme notice period", 3).unwrap();
+        assert!(hits[0].path.ends_with("acme.txt"));
+        assert!(hits[0].snippet.contains("60 days"));
+        let secret = app.search("NVIDIA API key deploy", 1).unwrap();
+        assert!(
+            !secret[0].snippet.contains(FAKE_KEY),
+            "secret must be masked: {}",
+            secret[0].snippet
+        );
+        assert!(
+            app.search("SECRET", 5)
+                .unwrap()
+                .iter()
+                .all(|h| !h.path.ends_with(".env")),
+            ".env never indexed"
+        );
+
+        // Unchanged files are skipped.
+        let r = app.index_folder(d, 2).unwrap();
+        assert_eq!((r.parsed, r.unchanged), (0, 3));
+
+        // Edited file is re-parsed and the old text disappears.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(
+            d.join("acme.txt"),
+            "Acme agreement: the notice period is 90 days.",
+        )
+        .unwrap();
+        let r = app.index_folder(d, 2).unwrap();
+        assert_eq!(r.parsed, 1);
+        assert!(
+            app.search("acme notice", 1).unwrap()[0]
+                .snippet
+                .contains("90 days")
+        );
+        assert_eq!(app.store.rows_containing("60 days").unwrap(), 0);
+
+        // Deleted file vanishes from store and index.
+        std::fs::remove_file(d.join("memo.docx")).unwrap();
+        let r = app.index_folder(d, 2).unwrap();
+        assert_eq!(r.deleted, 1);
+        assert!(app.search("UNIQUEWORD Zanzibar", 5).unwrap().is_empty());
+        assert_eq!(app.store.rows_containing("UNIQUEWORD").unwrap(), 0);
+        assert_eq!(
+            app.index.deleted_docs().unwrap(),
+            0,
+            "purged after deletion"
+        );
+    }
+}

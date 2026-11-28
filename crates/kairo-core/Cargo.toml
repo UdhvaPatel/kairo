@@ -11,3 +11,14 @@ workspace = true
 
 [dependencies]
 kairo-ingest = { path = "../kairo-ingest" }
+kairo-parse = { path = "../kairo-parse" }
+kairo-chunk = { path = "../kairo-chunk" }
+kairo-store = { path = "../kairo-store" }
+kairo-index = { path = "../kairo-index" }
+kairo-keys = { path = "../kairo-keys" }
+kairo-secrets = { path = "../kairo-secrets" }
+blake3.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

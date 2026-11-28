@@ -3,7 +3,7 @@
 > **The right answer, right when you need it.**
 > Kairo is your private memory for AI. Ask anything about your files, emails and notes and get answers with sources. Your data never leaves your computer.
 
-**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 4** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
+**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 5 done → week 6 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
 
 ---
 
@@ -896,6 +896,14 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
     - 🔎 Fuzzing found **2 bugs in calamine 0.30.1** (XLSX): integer overflow on huge cell references and an unchecked shared-string index. Blocked by a new `xlsx_guard` validation pass (backlog X22)
     - ⏳ PDF tests need `pdfium.dll` (skipped in CI until a download step is added)
 - **Week 5:** Tantivy keyword index + **instant lane**; parallel-walk discovery (SP-4); structure-aware chunker + context headers
+  - **Status (2026-11-28):**
+    - ✅ `kairo-chunk`: structure-aware chunker (never crosses pages/slides/sheets; paragraphs → sentences incl. Hindi danda → hard split with overlap), context headers like `[acme_msa.pdf › Termination › p.4]` (6 tests)
+    - ✅ `kairo-core index <folder>`: discovery → change check (size/mtime, then BLAKE3) → pool of sandboxed parse workers → chunk → secret scan → encrypted store + index; deleted files removed with purge. **94 eval docs in 0.68 s with 4 workers; re-run of unchanged folder 0.05 s**
+    - ✅ `kairo-core search "…"`: results grouped per document, best-content-chunk snippets, secrets masked (`[SECRET:nvidia-api-key]`), **0.5–0.8 ms** per query in-process; `--json` mode for the eval harness
+    - ✅ End-to-end test: index → search → secret masking → unchanged skip → edit re-index → delete + purge with no trace (59 tests total)
+    - 📊 **First eval of the real engine** (`synthetic_v1`): v0 Recall@10 79.0% (file-name chunks dominated) → v1 **88.6%** after content-first scoring (Python BM25 baseline 85.7%; MVP target 85% ✅). Lookup 100%. Multi-hop 0% and newest-first 0% remain (graph + date awareness, Phases 3–4). `multilingual_v1`: 36.7% keyword-only, as expected until embeddings (week 6)
+    - 🐞 Fixed along the way: concurrent AppContainer profile creation failed with `E_UNEXPECTED` (now serialized); test binaries live deeper in newer Cargo (worker lookup walks up)
+    - ⏳ `.eml` read as plain text until the email parser (Phase 3)
 - **Week 6:** ONNX multilingual embeddings (model from SP-2) + encrypted int8 vector store (SP-6); hybrid retrieval + RRF; reranker
 - **Week 7:** llama.cpp runner (backend from SP-1; no network, warm-up on hotkey, prompt caching); egress gateway + NVIDIA BYO key; grounded generation with citations
 - **Week 8:** Layered citation check; abstention; secret masking; safe markdown renderer + CSP

@@ -8,6 +8,7 @@ members = [
   "crates/kairo-keys",
   "crates/kairo-index",
   "crates/kairo-parse",
+  "crates/kairo-chunk",
 ]
 # Spikes are throwaway prototypes with their own workspaces (docs/spikes/README.md)
 exclude = ["spikes", "fuzz"]

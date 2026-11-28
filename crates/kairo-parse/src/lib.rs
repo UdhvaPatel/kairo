@@ -34,9 +34,9 @@ impl Kind {
             "docx" => Some(Kind::Docx),
             "pptx" => Some(Kind::Pptx),
             "xlsx" => Some(Kind::Xlsx),
-            "txt" | "md" | "markdown" | "csv" | "tsv" | "log" | "json" | "xml" | "html" | "htm" => {
-                Some(Kind::Text)
-            }
+            // .eml is read as plain text until the email parser (Phase 3) exists.
+            "txt" | "md" | "markdown" | "csv" | "tsv" | "log" | "json" | "xml" | "html" | "htm"
+            | "eml" => Some(Kind::Text),
             _ => None,
         }
     }

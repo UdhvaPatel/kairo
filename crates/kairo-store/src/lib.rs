@@ -225,6 +225,193 @@ impl Store {
             .optional()?
             .is_some())
     }
+
+    /// Create the workspace and source rows if missing.
+    pub fn ensure_source(&self, workspace_id: &str, source_id: &str, path: &str) -> Result<()> {
+        let now = now_ms();
+        self.conn.execute(
+            "INSERT OR IGNORE INTO workspaces (id, name, privacy_level, created_at) VALUES (?1, ?1, 'private', ?2)",
+            params![workspace_id, now],
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO sources (id, workspace_id, type, path, added_at) VALUES (?1, ?2, 'folder', ?3, ?4)",
+            params![source_id, workspace_id, path, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn source_path(&self, source_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT path FROM sources WHERE id = ?1",
+                params![source_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Size, mtime and content hash last recorded for a document (change detection).
+    pub fn document_state(&self, doc_id: &str) -> Result<Option<DocState>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT size, mtime_ms, content_hash, status FROM documents WHERE id = ?1",
+                params![doc_id],
+                |r| {
+                    Ok(DocState {
+                        size: r.get::<_, Option<i64>>(0)?.unwrap_or(0) as u64,
+                        mtime_ms: r.get::<_, Option<i64>>(1)?.unwrap_or(0),
+                        hash: r.get::<_, Option<Vec<u8>>>(2)?,
+                        status: r.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Ids and paths of every document recorded for a source (deleted-file detection).
+    pub fn documents_for_source(&self, source_id: &str) -> Result<Vec<(String, String)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id, path FROM documents WHERE source_id = ?1")?;
+        let rows = st.query_map(params![source_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Replace a document and all its chunks in one transaction. Everything derived from the
+    /// old version is removed first via [`Store::delete_document`] (lineage cascade).
+    pub fn replace_document(
+        &mut self,
+        doc: &NewDocument,
+        chunks: &[NewChunk],
+    ) -> Result<DeletionReport> {
+        let old = self.delete_document(&doc.id)?;
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO documents (id, source_id, path, title, mime, size, mtime_ms, content_hash, indexed_at, status, skip_reason)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                doc.id, doc.source_id, doc.path, doc.title, doc.mime, doc.size as i64, doc.mtime_ms,
+                doc.content_hash, now_ms(), doc.status, doc.skip_reason
+            ],
+        )?;
+        {
+            let mut ins = tx.prepare(
+                "INSERT INTO chunks (id, document_id, ord, text, context_header, page, section, token_count, sensitivity)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?;
+            let mut lin = tx.prepare("INSERT INTO lineage VALUES ('chunk', ?1, 'document', ?2)")?;
+            for c in chunks {
+                ins.execute(params![
+                    c.id,
+                    doc.id,
+                    c.ord,
+                    c.text,
+                    c.context_header,
+                    c.page,
+                    c.section,
+                    c.token_count,
+                    c.sensitivity
+                ])?;
+                lin.execute(params![c.id, doc.id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(old)
+    }
+
+    /// Text, header, sensitivity and document path for chunk ids (search results, snippets).
+    pub fn chunk_details(&self, ids: &[String]) -> Result<Vec<ChunkDetail>> {
+        let mut st = self.conn.prepare(
+            "SELECT c.id, c.text, c.context_header, c.sensitivity, d.id, d.path, c.page
+             FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ?1",
+        )?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(d) = st
+                .query_row(params![id], |r| {
+                    Ok(ChunkDetail {
+                        chunk_id: r.get(0)?,
+                        text: r.get(1)?,
+                        context_header: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                        sensitivity: r.get(3)?,
+                        doc_id: r.get(4)?,
+                        path: r.get(5)?,
+                        page: r.get(6)?,
+                    })
+                })
+                .optional()?
+            {
+                out.push(d);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn counts(&self) -> Result<(u64, u64)> {
+        let d: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM documents", [], |r| r.get(0))?;
+        let c: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM chunks", [], |r| r.get(0))?;
+        Ok((d as u64, c as u64))
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocState {
+    pub size: u64,
+    pub mtime_ms: i64,
+    pub hash: Option<Vec<u8>>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewDocument {
+    pub id: String,
+    pub source_id: String,
+    pub path: String,
+    pub title: String,
+    pub mime: Option<String>,
+    pub size: u64,
+    pub mtime_ms: i64,
+    pub content_hash: Option<Vec<u8>>,
+    /// indexed | name_only | error
+    pub status: String,
+    pub skip_reason: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewChunk {
+    pub id: String,
+    pub ord: u32,
+    pub text: String,
+    pub context_header: String,
+    pub page: Option<u32>,
+    pub section: Option<String>,
+    pub token_count: u32,
+    /// normal | personal | secret
+    pub sensitivity: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChunkDetail {
+    pub chunk_id: String,
+    pub doc_id: String,
+    pub path: String,
+    pub text: String,
+    pub context_header: String,
+    pub sensitivity: String,
+    pub page: Option<u32>,
 }
 
 #[cfg(test)]
@@ -345,6 +532,53 @@ mod tests {
             DeletionReport::default()
         );
         assert!(s.document_exists("d1").unwrap());
+    }
+
+    #[test]
+    fn replace_document_swaps_chunks_and_lineage() {
+        let mut s = Store::open_in_memory(&KEY).unwrap();
+        s.ensure_source("w1", "s1", "C:/docs").unwrap();
+        let doc = |hash: u8| NewDocument {
+            id: "d9".into(),
+            source_id: "s1".into(),
+            path: "C:/docs/a.txt".into(),
+            title: "a.txt".into(),
+            mime: None,
+            size: 10,
+            mtime_ms: 1,
+            content_hash: Some(vec![hash; 32]),
+            status: "indexed".into(),
+            skip_reason: None,
+        };
+        let ch = |id: &str, text: &str| NewChunk {
+            id: id.into(),
+            ord: 0,
+            text: text.into(),
+            context_header: "[a.txt]".into(),
+            page: None,
+            section: None,
+            token_count: 3,
+            sensitivity: "normal".into(),
+        };
+        s.replace_document(&doc(1), &[ch("d9:0", "OLD-VERSION text")])
+            .unwrap();
+        assert_eq!(
+            s.document_state("d9").unwrap().unwrap().hash,
+            Some(vec![1; 32])
+        );
+        let rep = s
+            .replace_document(&doc(2), &[ch("d9:0", "new version"), ch("d9:1", "more")])
+            .unwrap();
+        assert_eq!(rep.chunk_ids, vec!["d9:0".to_string()]);
+        assert_eq!(
+            s.rows_containing("OLD-VERSION").unwrap(),
+            0,
+            "old text fully replaced"
+        );
+        assert_eq!(s.counts().unwrap(), (1, 2));
+        let details = s.chunk_details(&["d9:1".into()]).unwrap();
+        assert_eq!(details[0].path, "C:/docs/a.txt");
+        assert_eq!(s.documents_for_source("s1").unwrap().len(), 1);
     }
 
     #[cfg(feature = "sqlcipher")]
