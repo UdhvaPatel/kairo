@@ -790,7 +790,7 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 | File-name search after install | **< 1 minute** | Parallel walk (SP-4: 227k files in ≤ 2 s on NVMe; HDD to be measured in SP-8) |
 | Indexing throughput (Lite tier, text PDFs) | **≥ 30 pages/s** | Parallel workers |
 | Indexing 10,000 mixed files | **< 90 min**, PC stays responsive | Resource governor. Keyword index first (minutes), embeddings after |
-| Embedding throughput (SP-2) | **CPU ≥ 30 chunks/s** (4 threads, int8) · **GPU ≥ 80 chunks/s** (DirectML) | Was 200/s, revised after measurement (ADR-0005) |
+| Embedding throughput (SP-2, SP-8) | **Lite ≥ 8 chunks/s** (2 slow cores) · **Standard CPU ≥ 30/s** (4 threads, int8) · **GPU ≥ 80/s** (DirectML) | Was 200/s, revised after measurement (ADR-0005, ADR-0011) |
 | Query embedding latency | **< 10 ms** (CPU) | SP-2: 3.6 ms p50 |
 | Full search, answer lane retrieval (p95) | **< 300 ms** | |
 | First answer token, local warm (Standard) | **< 1.5 s** | SP-1: ~0.8 s derived for a 1,850-token prompt (3B, Vulkan, RTX 3050 4 GB) |
@@ -875,7 +875,7 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 | SP-5 ✅ | Core process model | Separate background daemon vs core inside the app | **Passed:** separate daemon; p50 19 µs round trip; 6.8 MB; 0 sockets ([ADR-0008](docs/adr/0008-core-process-model-ipc.md)) |
 | SP-6 ✅ | Index encryption | Encrypted Tantivy `Directory` vs encrypted container | **Passed:** encrypted Directory +6% search overhead; vectors as encrypted flat file (2.5 ms brute force @100k), **LanceDB dropped**; DPAPI-wrapped key ([ADR-0009](docs/adr/0009-encryption-at-rest.md)) |
 | SP-7 ✅ | Cloud placeholder detection | Can we detect OneDrive/Dropbox "files on demand" without triggering downloads? | **Passed:** 1,000/1,000 detected, 0 downloads from scanning. But *opening* a file downloads it, and `FILE_FLAG_OPEN_NO_RECALL` is ignored ([ADR-0010](docs/adr/0010-cloud-placeholder-detection.md)) |
-| SP-8 | Performance on a cheap laptop | Are §19 targets realistic? | Instant search p95 < 100 ms and core < 150 MB on an 8 GB laptop with 10k real files |
+| SP-8 🟨 | Performance on a cheap laptop | Are §19 targets realistic? | **Simulated on 2 E-cores** (no spare laptop; VM unusable): discovery 2 s, encrypted search +16%, parsing 1.3 ms ✅; embeddings 9.7 chunks/s and CPU-only 3B ≈ 2 min to first token ⚠️ ([ADR-0011](docs/adr/0011-low-end-performance.md)); cold run + CI pending |
 
 - **Exit:** eval harness runs with a baseline; all 8 spikes have an ADR (accepted, or plan changed)
 
@@ -1081,7 +1081,8 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | S17 | Lite-tier machines (no discrete GPU) give slow local answers (3B: 12–28 s to first token) | Lead with instant search + cited passages; cloud or opt-in 1–1.5B model; test small models | P1 |
 | S18 | SP-1 measured speed only, not answer quality | Eval 3B vs 7B vs cloud answers (correctness, faithfulness, citations) in Phase 1 | P1 |
 | S13 | bge-m3 is not "small" (~570M params), too slow on laptop CPUs | ✅ SP-2: e5-small int8 chosen (92% R@1 multilingual, 8× faster than bge-m3) | done |
-| S15 | Embedding is the slowest indexing step (33 chunks/s CPU; ~55 min per 100k chunks) | Keyword-first indexing, priority queue, GPU (DirectML) when available, skip unchanged chunks; evaluate static embeddings as a fast first pass | P1 |
+| S15 | Embedding is the slowest indexing step (33 chunks/s CPU; **9.7/s on 2 slow cores ≈ 3 h per 100k chunks**, SP-8) | Keyword-first indexing, priority queue, GPU (DirectML) when available, skip unchanged chunks; **static embeddings as a fast first pass (P1 after SP-8)**; honest "smart search % ready" UI | P1 |
+| S19 | Thread pools sized from core count over-subscribe constrained machines (SP-8: 8 threads on 2 allowed cores, 1.8× slower) | ✅ `usable_cpus()` reads the process affinity mask; all pools must use it | P0 (walker fixed) |
 | P13 | Hindi/Gujarati eval text written by Claude; set is small (60 questions) | Native-speaker review + real multilingual questions from volunteers | P1 |
 
 ### 30.2 Safety & privacy

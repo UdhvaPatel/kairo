@@ -191,6 +191,7 @@ dependencies = [
  "blake3",
  "tempfile",
  "thiserror",
+ "windows-sys 0.59.0",
  "yaml-rust2",
 ]
 

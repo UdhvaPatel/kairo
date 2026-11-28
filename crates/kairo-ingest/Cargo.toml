@@ -14,5 +14,8 @@ blake3.workspace = true
 thiserror.workspace = true
 yaml-rust2.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true

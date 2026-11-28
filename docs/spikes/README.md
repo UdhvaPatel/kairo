@@ -18,7 +18,7 @@ A **spike** is a small, time-boxed prototype that answers one risky question bef
 | SP-5 | Core process model & IPC | 2 | [ADR-0008](../adr/0008-core-process-model-ipc.md) | ✅ passed |
 | SP-6 | Index encryption | 2 | [ADR-0009](../adr/0009-encryption-at-rest.md) | ✅ +6% search overhead; LanceDB dropped; SQLCipher build pending |
 | SP-7 | Cloud placeholder detection | 1 | [ADR-0010](../adr/0010-cloud-placeholder-detection.md) | ✅ passed (OneDrive); opening a file downloads it |
-| SP-8 | Performance on a cheap laptop | 2 | ADR-0011 | ⬜ |
+| SP-8 | Performance on a cheap laptop | 2 | [ADR-0011](../adr/0011-low-end-performance.md) | 🟨 warm run on 2 E-cores done; cold run + CI numbers pending |
 
 Suggested order: **SP-5 → SP-3 → SP-7 → SP-4** (architecture & safety), then **SP-2 → SP-1** (models), then **SP-6 → SP-8**.
 

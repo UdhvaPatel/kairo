@@ -49,6 +49,59 @@ jobs:
       - run: cargo test -p kairo-store --features sqlcipher
       - run: cargo build --release --workspace --features kairo-store/sqlcipher
 
+  perf:
+    name: Performance on GitHub Windows runner (SP-8, recorded, not gated yet)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            spikes/sp6-encryption
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv
+      - name: Build
+        run: |
+          cargo build --release -p kairo-core
+          cargo build --release --manifest-path spikes/sp6-encryption/Cargo.toml
+      - name: Eval datasets
+        run: |
+          python eval/harness/generate_corpus.py --out eval/datasets/synthetic_v1
+          python eval/harness/make_multilingual.py --out eval/datasets/multilingual_v1
+      - uses: actions/cache@v4
+        with:
+          path: spikes/sp2-embeddings/models
+          key: sp2-e5-small-int8-v1
+      - name: Download embedding model (e5-small only)
+        working-directory: spikes/sp2-embeddings
+        run: SP2_ONLY=e5-small uv run python bench.py download
+      - name: Run benchmarks
+        run: |
+          S="$GITHUB_STEP_SUMMARY"
+          {
+            echo "# SP-8 performance (GitHub runner)"
+            echo "- CPU: $(powershell -NoProfile -Command '(Get-CimInstance Win32_Processor).Name') · logical cores: $NUMBER_OF_PROCESSORS"
+            echo; echo "### File discovery"; echo '```'
+            ./target/release/kairo-core.exe scan 'C:\Program Files'
+            echo '```'; echo "### Encrypted keyword index, vectors, key (100k chunks)"; echo '```'
+            ./spikes/sp6-encryption/target/release/sp6-encryption.exe "$RUNNER_TEMP/sp6" 100000
+            echo '```'; echo "### Embeddings e5-small int8 (2 and 4 threads)"; echo '```'
+            cd spikes/sp2-embeddings
+            for t in 2 4; do uv run --quiet python bench.py one e5-small int8 $t | python -c "import json,sys; r=json.loads(sys.stdin.read().strip().splitlines()[-1]); print(f\"threads={r['threads']}: {r['chunks_per_s']:.0f} chunks/s, query p50 {r['q_p50_ms']:.1f} ms, multilingual R@1 {r['ml_r1']*100:.0f}%\")"; done
+            echo '```'
+          } | tee -a "$S" > perf.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perf-report
+          path: perf.md
+
   supply-chain:
     name: Dependency audit (cargo-deny)
     runs-on: ubuntu-latest

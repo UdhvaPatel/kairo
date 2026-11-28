@@ -1,0 +1,19 @@
+# SP-8: run a command under "cheap laptop" limits (Job Object: CPU affinity, CPU rate cap, memory cap).
+[package]
+name = "sp8-runner"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+] }

@@ -33,7 +33,11 @@ MAXLEN = 256
 BATCH = int(os.environ.get("SP2_BATCH", "32"))
 
 sys.path.insert(0, str(HERE))
-from candidates import CANDIDATES  # noqa: E402
+from candidates import CANDIDATES as _ALL  # noqa: E402
+
+# SP2_ONLY=e5-small (comma-separated keys) limits download/run to those models (used by CI and SP-8).
+_only = {k.strip() for k in os.environ.get("SP2_ONLY", "").split(",") if k.strip()}
+CANDIDATES = [c for c in _ALL if not _only or c["key"] in _only]
 
 _spec = importlib.util.spec_from_file_location("run_eval", ROOT / "eval" / "harness" / "run_eval.py")
 run_eval = importlib.util.module_from_spec(_spec)
@@ -41,7 +45,7 @@ _spec.loader.exec_module(run_eval)
 
 
 def cand(key: str) -> dict:
-    return next(c for c in CANDIDATES if c["key"] == key)
+    return next(c for c in _ALL if c["key"] == key)
 
 
 # ------------------------------------------------------------------ download

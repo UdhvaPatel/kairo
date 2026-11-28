@@ -29,9 +29,10 @@ fn scan(folder: &str) -> Result<(), String> {
         }
     }
     println!(
-        "Scanned {} folders in {secs:.2} s ({} threads)",
+        "Scanned {} folders in {secs:.2} s ({} threads, {} usable CPUs)",
         rep.dirs_scanned,
-        default_threads()
+        default_threads(),
+        kairo_ingest::walk::usable_cpus()
     );
     println!("  files to index:              {index}");
     println!(

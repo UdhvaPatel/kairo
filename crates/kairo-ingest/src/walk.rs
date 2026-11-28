@@ -42,11 +42,38 @@ struct Shared {
     cv: Condvar,
 }
 
-pub fn default_threads() -> usize {
+/// Logical processors this process may actually use. Respects the process affinity mask
+/// (Job Objects, `start /affinity`, budget-laptop limits). SP-8 found that the core count
+/// alone over-subscribes constrained machines.
+pub fn usable_cpus() -> usize {
+    #[cfg(windows)]
+    {
+        if let Some(n) = affinity::allowed_cpus() {
+            return n.max(1);
+        }
+    }
     std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4)
-        .min(8)
+}
+
+/// Walker threads: `min(usable CPUs, 8)` (ADR-0007).
+pub fn default_threads() -> usize {
+    usable_cpus().min(8)
+}
+
+#[cfg(windows)]
+mod affinity {
+    #![allow(unsafe_code)]
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessAffinityMask};
+
+    pub fn allowed_cpus() -> Option<usize> {
+        let (mut proc_mask, mut sys_mask) = (0usize, 0usize);
+        // SAFETY: plain query of the current process's affinity masks.
+        let ok =
+            unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut proc_mask, &mut sys_mask) };
+        (ok != 0 && proc_mask != 0).then(|| proc_mask.count_ones() as usize)
+    }
 }
 
 pub fn walk(root: &Path, filters: &Filters, threads: usize) -> WalkReport {
