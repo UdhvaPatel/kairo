@@ -60,14 +60,14 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | T1 | Prompt injection makes Kairo act or leak (Elevation/Info disclosure) | TA1 | TB2 | LLM has no tools/network; action layer with confirmation (§14.6) | Attack set in eval | ⬜ |
 | T2 | Exfiltration via rendered markdown images/links (Info disclosure) | TA1 | TB2 | Sanitized renderer, no remote images, CSP (§14.4) | Attack set + UI test | ⬜ |
 | T3 | Malicious file exploits parser (Elevation) | TA1 | TB1 | Sandboxed workers, limits, safe XML (§14.5) | Fuzzing + malformed corpus | 🔍 SP-3 |
-| T4 | Website attacks local service (Spoofing/Elevation) | TA2 | TB4 | No TCP ports; pipes with user ACL (ADR-0002) | Port scan test in CI | ⬜ |
+| T4 | Website attacks local service (Spoofing/Elevation) | TA2 | TB4 | No TCP ports; pipes with user ACL (ADR-0002) | Port scan test in CI | 🟨 SP-5: 0 sockets verified; CI test pending |
 | T5 | MCP client dumps knowledge base (Info disclosure) | TA3 | TB3 | Consent, scopes, rate limits, dump detection (§14.7) | MCP attack tests | ⬜ (Phase 4) |
 | T6 | Stolen laptop reveals index (Info disclosure) | TA5 | n/a | SQLCipher; encrypted indexes; disk-encryption check (§14.8) | Disk inspection test | 🔍 SP-6 |
 | T7 | Accidental cloud leak (Info disclosure) | n/a | TB5 | Single egress gateway, allowlist, ledger, Offline mode (ADR-0003) | Network-deny test | ⬜ |
 | T8 | Secrets indexed and repeated (Info disclosure) | n/a | TB1 | `never_index` + secret scanner + masking | `must_detect` fixtures + eval secret item | ⬜ |
 | T9 | Tampered update or model (Tampering) | TA7 | TB6 | Signed updates, pinned sha256, no pickle | Tampered-file test | ⬜ |
 | T10 | Compromised dependency (Tampering) | TA7 | n/a | Lockfiles, cargo-deny, audit, SBOM | CI | 🟨 (CI configured) |
-| T11 | Other local user/process reads Kairo data or pipes (Info disclosure) | TA4 | TB4 | Pipe ACL current user; data dir ACL; session token | ACL test | 🔍 SP-5 |
+| T11 | Other local user/process reads Kairo data or pipes (Info disclosure) | TA4 | TB4 | Pipe DACL user-only + anti-squatting; **protected data-dir DACL** (user + SYSTEM); session token (ADR-0008) | ACL test; 2nd-user test pending | 🟨 verified in SP-5 |
 | T12 | Poisoned corrections (Tampering) | TA1/Teams | n/a | Author-scoped facts, review (Teams) | Phase 6 | ⬜ |
 | T13 | Cited file opens malware (Elevation) | TA1 | TB4 | Built-in viewer; never launch executables | UI test | ⬜ |
 | T14 | Cloud proxy breach (Info disclosure) | TA6/TA7 | TB5 | No content stored; zero-retention logs; TLS pinning | Pen test (Phase 5) | ⬜ |
@@ -77,10 +77,12 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 
 ## 6. Assumptions to verify
 - Windows low-integrity process + Job Object is enough to contain pdfium (SP-3)
-- Named pipes with current-user ACL are not reachable from browsers (SP-5)
+- ~~Named pipes with current-user ACL are not reachable from browsers (SP-5)~~ ✅ confirmed (no TCP port; browsers can't open pipes)
+- **New (SP-5):** inherited `%LOCALAPPDATA%` permissions can be widened by third-party software. Kairo must set a protected DACL on its data dir
 - OS disk encryption is common among target users; we warn when it's off
 
 ## 7. Review log
 | Date | Change | By |
 |---|---|---|
 | 2026-11-27 | v1 draft created in Phase 0 | founder |
+| 2026-11-27 | SP-5 results: T4/T11 verified; data-dir DACL control added | founder |

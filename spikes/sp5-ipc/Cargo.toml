@@ -1,0 +1,27 @@
+# SP-5 spike: core daemon + named-pipe IPC restricted to the current user.
+# Throwaway prototype. See docs/spikes/README.md and docs/adr/0008-*.md.
+[package]
+name = "sp5-ipc"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "signal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Threading",
+  "Win32_System_Pipes",
+] }
+
+[profile.release]
+opt-level = 3

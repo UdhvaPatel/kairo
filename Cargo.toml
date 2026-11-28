@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/kairo-core"]
+# Spikes are throwaway prototypes with their own workspaces (docs/spikes/README.md)
+exclude = ["spikes"]
 
 [workspace.package]
 version = "0.0.1"

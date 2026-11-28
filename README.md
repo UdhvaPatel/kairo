@@ -525,6 +525,7 @@ Hardware is detected on first run and a tier is recommended. **Models download a
 | T3 | **Malicious files attacking the parser** (crafted PDFs, harmful XML, zip bombs) | Sandboxed parse workers (§14.5); safe XML (no external entities); decompression size limits; time & memory caps |
 | T4 | **Websites attacking local services** (DNS rebinding, CSRF to localhost) | **No TCP ports**: Tauri IPC, named pipes / Unix sockets with current-user ACL |
 | T5 | **Malicious or over-curious AI agent via MCP** dumping the knowledge base | MCP permission model (§14.7): consent, scopes, read-only, rate limits, secret masking, audit |
+| T6b | **Other software/accounts reading Kairo's data folder** via inherited permissions | Protected DACL (user + SYSTEM) on the data dir at first start (ADR-0008) |
 | T6 | **Stolen or shared laptop** | SQLCipher for metadata & text; encrypted index storage (§14.8); key in OS keychain; warn if disk encryption (BitLocker/FileVault) is off |
 | T7 | **Accidental cloud leak** (bug, misconfig, third-party library) | Single egress gateway with host allowlist; privacy-level check per call; ledger visible to user; Offline mode |
 | T8 | **Secrets indexed and repeated** | Exclusion list + secret scanner; secrets masked and never sent to cloud |
@@ -854,7 +855,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 - [x] Config files: `config/exclusions.yaml`, `config/secret_rules.yaml`, `config/models.yaml`
 - [x] Evaluation harness (`eval/`) with synthetic corpus generator, golden questions (incl. attack set) and BM25 baseline
 - [x] CI workflow (eval + Rust lint/test/audit)
-- [ ] Install Rust toolchain; Rust workspace skeleton compiles (`crates/kairo-core`)
+- [x] Install Rust toolchain; Rust workspace skeleton compiles (`crates/kairo-core`)
 - [ ] Trademark & domain search for "Kairo"; reserve handles
 - [ ] Start code-signing certificate purchase (verification can take weeks)
 - [ ] **Collect real questions** from 5–10 professionals (template: `eval/datasets/real/README.md`)
@@ -868,7 +869,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 | SP-2 | Multilingual embedding model | Which small model is fast enough on CPU and good in English + Hindi/Gujarati? | ≥ 200 chunks/s on a 4-core laptop CPU (int8); Recall@10 within 5 pts of the best model tested |
 | SP-3 | Windows parser sandbox | Does pdfium run in a low-integrity process with Job Object limits and no network? | Parses test PDFs; malformed/zip-bomb files killed by limits; network calls fail |
 | SP-4 | Windows Search bootstrap | Can Rust read file names from the Windows Search index quickly? | 100k file names in < 10 s; fallback fast scan if service disabled |
-| SP-5 | Core process model | Separate background daemon vs core inside the app | Indexing continues with window closed; pipe ACL rejects other users; < 5 ms IPC round trip |
+| SP-5 ✅ | Core process model | Separate background daemon vs core inside the app | **Passed:** separate daemon; p50 19 µs round trip; 6.8 MB; 0 sockets ([ADR-0008](docs/adr/0008-core-process-model-ipc.md)) |
 | SP-6 | Index encryption | Encrypted Tantivy `Directory` vs encrypted container | Overhead < 20% on search latency; key only in OS keychain |
 | SP-7 | Cloud placeholder detection | Can we detect OneDrive/Dropbox "files on demand" without triggering downloads? | 0 downloads triggered while scanning a 1,000-file OneDrive folder |
 | SP-8 | Performance on a cheap laptop | Are §19 targets realistic? | Instant search p95 < 100 ms and core < 150 MB on an 8 GB laptop with 10k real files |
@@ -1085,6 +1086,7 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | X13 | Redaction can miss personal data | Honest UI; Private as default for sensitive workspaces | P1 |
 | X14 | Team knowledge poisoning via corrections | Author-scoped corrections + review | P2 |
 | X15 | Stale permissions in Teams leak documents | Freshness checks; fail closed | P2 |
+| X16 | Data folder inherits `%LOCALAPPDATA%` permissions, which third-party software can widen (found in SP-5) | Protected DACL on data dir (user + SYSTEM) before writing anything | P0 |
 
 ### 30.3 Product & reach
 | # | Gap | Improvement | Priority |
