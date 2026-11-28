@@ -38,6 +38,8 @@ pub enum Matched {
     Words,
     /// Found only by meaning (different words or another language).
     Meaning,
+    /// Neither signal is strong: probably filler after the real matches.
+    Weak,
 }
 
 impl Matched {
@@ -46,7 +48,44 @@ impl Matched {
             Matched::WordsAndMeaning => "matches words + meaning",
             Matched::Words => "matches words",
             Matched::Meaning => "similar meaning",
+            Matched::Weak => "weak match",
         }
+    }
+}
+
+/// A keyword hit is "strong" when its BM25 score is at least this share of the best one.
+/// Labels only: these thresholds never change the ranking.
+const KEYWORD_STRONG_RATIO: f32 = 0.6;
+/// A vector hit is "strong" within this cosine distance of the best one. e5 scores are
+/// compressed (relevant ≈ 0.82–0.87, unrelated ≈ 0.76–0.80), so the gap is small.
+const VECTOR_STRONG_GAP: f32 = 0.04;
+
+fn strong_matches(
+    ranking: &DocRanking,
+    k: usize,
+    strong: impl Fn(f32, f32) -> bool,
+) -> HashSet<String> {
+    let Some(top) = ranking.first().map(|x| x.2) else {
+        return HashSet::new();
+    };
+    ranking
+        .iter()
+        .take(k)
+        .filter(|x| strong(top, x.2))
+        .map(|x| x.0.clone())
+        .collect()
+}
+
+/// Which copy of a folded duplicate to show: editable originals before PDF exports.
+fn format_preference(path: &str) -> u8 {
+    let ext = std::path::Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "docx" | "pptx" | "xlsx" | "md" | "txt" | "csv" => 0,
+        "pdf" => 1,
+        _ => 2,
     }
 }
 
@@ -347,10 +386,12 @@ impl App {
             Mode::Vector | Mode::Hybrid => self.vector_ranking(query, depth)?,
             Mode::Keyword => Vec::new(),
         };
-        // "Found by meaning" = in the vector list's top 2k (deep vector lists contain
-        // every document, so membership alone would mean nothing).
-        let kw_docs: HashSet<String> = kw.iter().map(|x| x.0.clone()).collect();
-        let vec_docs: HashSet<String> = vec.iter().take(k * 2).map(|x| x.0.clone()).collect();
+        // Labels count only *strong* matches. Membership alone means nothing: in a small
+        // folder almost every file shares a common word with the question, and the vector
+        // list ranks every file. Strong = within the top k and close to the best score.
+        // The cutoff is 2k because duplicate copies (DOCX + PDF) each take a rank.
+        let kw_docs = strong_matches(&kw, k * 2, |top, s| s >= top * KEYWORD_STRONG_RATIO);
+        let vec_docs = strong_matches(&vec, k * 2, |top, s| s >= top - VECTOR_STRONG_GAP);
         let mut best = match mode {
             Mode::Keyword => kw,
             Mode::Vector => vec,
@@ -379,30 +420,34 @@ impl App {
                 .iter_mut()
                 .find(|(r, psh)| near_duplicate(&r.path, psh, &d.path, &sh))
             {
-                primary.duplicates.push(Duplicate {
-                    doc_id,
-                    path: d.path.clone(),
-                });
+                if format_preference(&d.path) < format_preference(&primary.path) {
+                    // Show the editable original (e.g. DOCX) in the primary's rank position,
+                    // whichever copy happened to rank higher.
+                    let old = Duplicate {
+                        doc_id: std::mem::replace(&mut primary.doc_id, doc_id),
+                        path: std::mem::replace(&mut primary.path, d.path.clone()),
+                    };
+                    primary.header = d.context_header.clone();
+                    primary.snippet = self.safe_snippet(d, query);
+                    primary.duplicates.insert(0, old);
+                } else {
+                    primary.duplicates.push(Duplicate {
+                        doc_id,
+                        path: d.path.clone(),
+                    });
+                }
                 continue;
             }
             if out.len() == k {
                 continue; // still scanning, only to fold duplicates of shown results
             }
-            let mut snip = snippet(&d.text, query);
-            if d.sensitivity == "secret" {
-                snip = mask(&snip, &self.scanner.scan(&snip), Sensitivity::Secret);
-            }
-            let matched = match (kw_docs.contains(&doc_id), vec_docs.contains(&doc_id)) {
-                (true, true) => Matched::WordsAndMeaning,
-                (false, true) => Matched::Meaning,
-                _ => Matched::Words,
-            };
+            let snip = self.safe_snippet(d, query);
             out.push((
                 Result {
                     doc_id,
                     path: d.path.clone(),
                     score,
-                    matched,
+                    matched: Matched::Weak, // set below, once duplicates are folded
                     header: d.context_header.clone(),
                     snippet: snip,
                     duplicates: Vec::new(),
@@ -410,7 +455,35 @@ impl App {
                 sh,
             ));
         }
-        Ok(out.into_iter().map(|(r, _)| r).collect())
+        // Label each folded group by its strongest copy: the copies have the same text, but
+        // only one of them may have ranked high enough in each list.
+        Ok(out
+            .into_iter()
+            .map(|(mut r, _)| {
+                let ids: Vec<&str> = std::iter::once(r.doc_id.as_str())
+                    .chain(r.duplicates.iter().map(|d| d.doc_id.as_str()))
+                    .collect();
+                let words = ids.iter().any(|id| kw_docs.contains(*id));
+                let meaning = ids.iter().any(|id| vec_docs.contains(*id));
+                r.matched = match (words, meaning) {
+                    (true, true) => Matched::WordsAndMeaning,
+                    (true, false) => Matched::Words,
+                    (false, true) => Matched::Meaning,
+                    (false, false) => Matched::Weak,
+                };
+                r
+            })
+            .collect())
+    }
+
+    /// Snippet with secrets masked for secret-sensitivity chunks.
+    fn safe_snippet(&self, d: &kairo_store::ChunkDetail, query: &str) -> String {
+        let snip = snippet(&d.text, query);
+        if d.sensitivity == "secret" {
+            mask(&snip, &self.scanner.scan(&snip), Sensitivity::Secret)
+        } else {
+            snip
+        }
     }
 
     /// Absolute path → path relative to its indexed source folder (for the eval harness).
@@ -480,6 +553,27 @@ mod tests {
             r"C:\d\CM_Letter.pdf",
             &shingles(other)
         ));
+    }
+
+    #[test]
+    fn strong_matches_and_format_preference() {
+        let r = |v: &[(&str, f32)]| -> DocRanking {
+            v.iter()
+                .map(|(d, s)| (d.to_string(), format!("{d}:1"), *s))
+                .collect()
+        };
+        let kw = r(&[("a", 10.0), ("b", 6.0), ("c", 2.0)]);
+        let strong = strong_matches(&kw, 10, |top, s| s >= top * KEYWORD_STRONG_RATIO);
+        assert!(strong.contains("a") && strong.contains("b") && !strong.contains("c"));
+        let vec = r(&[("a", 0.86), ("b", 0.83), ("c", 0.79)]);
+        let strong = strong_matches(&vec, 10, |top, s| s >= top - VECTOR_STRONG_GAP);
+        assert!(strong.contains("b") && !strong.contains("c"));
+        assert!(
+            strong_matches(&vec, 1, |_, _| true).len() == 1,
+            "only the top k"
+        );
+        assert!(strong_matches(&Vec::new(), 5, |_, _| true).is_empty());
+        assert!(format_preference(r"C:\x\Letter.DOCX") < format_preference(r"C:\x\Letter.pdf"));
     }
 
     #[test]
