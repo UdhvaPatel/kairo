@@ -303,7 +303,7 @@ Kairo runs as **several small processes, each with only the permissions it needs
 3. **Filter before reading**:
    - Default exclusions: `node_modules`, `.git`, `dist`, `build`, `target`, `__pycache__`, `.venv`, installers, archives, videos, audio, images (unless OCR on), files > 50 MB
    - **Secret files never indexed**: `.env*`, `*.pem`, `*.key`, `id_rsa*`, `.ssh/`, `.aws/`, `.gnupg/`, password-manager exports (`*.kdbx`, `*.1pux`), browser profile folders
-   - **Cloud placeholder files** (OneDrive/Dropbox "files on demand") are skipped by default so indexing doesn't download your whole cloud drive; user can opt in
+   - **Cloud placeholder files** (OneDrive/Dropbox "files on demand") are listed (file-name search works) but their content is skipped by default. Detected from directory-listing attributes (`RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE`). **Opening a placeholder for read downloads it**, so every read goes through one guarded helper that re-checks attributes first (SP-7, ADR-0010). User can opt in, with throttled downloads
    - Network drives: opt-in, with throttling
 4. **Change detection**: size + modified time first (cheap), then BLAKE3 content hash only if those changed.
 5. **Parse in a sandboxed worker** (§14.5) with per-file time limit (e.g. 30 s) and memory limit (e.g. 512 MB).
@@ -871,7 +871,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 | SP-4 ✅ | Windows Search bootstrap | Can Rust read file names from the Windows Search index quickly? | **Index rejected:** parallel walk listed 227k files in 0.4–2.0 s vs index 15.7 s with 89% coverage and no D:\ ([ADR-0007](docs/adr/0007-file-discovery-bootstrap.md)) |
 | SP-5 ✅ | Core process model | Separate background daemon vs core inside the app | **Passed:** separate daemon; p50 19 µs round trip; 6.8 MB; 0 sockets ([ADR-0008](docs/adr/0008-core-process-model-ipc.md)) |
 | SP-6 | Index encryption | Encrypted Tantivy `Directory` vs encrypted container | Overhead < 20% on search latency; key only in OS keychain |
-| SP-7 | Cloud placeholder detection | Can we detect OneDrive/Dropbox "files on demand" without triggering downloads? | 0 downloads triggered while scanning a 1,000-file OneDrive folder |
+| SP-7 ✅ | Cloud placeholder detection | Can we detect OneDrive/Dropbox "files on demand" without triggering downloads? | **Passed:** 1,000/1,000 detected, 0 downloads from scanning. But *opening* a file downloads it, and `FILE_FLAG_OPEN_NO_RECALL` is ignored ([ADR-0010](docs/adr/0010-cloud-placeholder-detection.md)) |
 | SP-8 | Performance on a cheap laptop | Are §19 targets realistic? | Instant search p95 < 100 ms and core < 150 MB on an 8 GB laptop with 10k real files |
 
 - **Exit:** eval harness runs with a baseline; all 8 spikes have an ADR (accepted, or plan changed)
@@ -1059,7 +1059,8 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | S3 | Local model cold start 5–15 s | Warm-up on hotkey, keep-alive, prompt caching | P0 |
 | S4 | Hours before first useful search | Parallel-walk bootstrap for file names (Windows Search index rejected in SP-4) | P0 |
 | S5 | Indexing junk (node_modules, binaries) wastes hours | Default exclusion list | P0 |
-| S6 | OneDrive/Dropbox placeholders trigger mass downloads | Detect and skip placeholders by default | P0 |
+| S6 | OneDrive/Dropbox placeholders trigger mass downloads (SP-7: even an open-for-read downloads; NO_RECALL flag ignored) | Attribute check from directory listing before any read-open; single guarded `open_for_read()`; opt-in throttled downloads | P0 |
+| S14 | Dropbox, Google Drive, iCloud and OneDrive for Business placeholders not yet verified | Repeat SP-7 checks per provider before claiming support | P1 |
 | S7 | LLM-based routing adds latency | Rules + embedding classifier | P1 |
 | S8 | Verification doubles latency | Layered check (cheap first, model only on doubtful) | P1 |
 | S9 | Repeated questions recomputed | Semantic cache with lineage-based invalidation | P1 |

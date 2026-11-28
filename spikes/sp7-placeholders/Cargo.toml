@@ -1,0 +1,11 @@
+# SP-7 spike: detect cloud "files on demand" placeholders without triggering downloads.
+# Throwaway prototype. See docs/spikes/README.md and docs/adr/0010-*.md.
+[package]
+name = "sp7-placeholders"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]

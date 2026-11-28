@@ -111,8 +111,10 @@ never_index:
     - "BraveSoftware/Brave-Browser/User Data"
 
 # Cloud "files on demand" placeholders (OneDrive, Dropbox, Google Drive, iCloud)
-# Reading them triggers a download, so they are skipped unless the user opts in.
-# Detection method is validated in spike SP-7.
+# Verified in SP-7 (ADR-0010): even OPENING a placeholder for read downloads it, and
+# FILE_FLAG_OPEN_NO_RECALL is ignored by OneDrive. Check these attributes (from the
+# directory listing or a FILE_READ_ATTRIBUTES-only handle) BEFORE any read-open.
+# OneDrive online-only files report 0x00500020 (RECALL_ON_DATA_ACCESS | UNPINNED | ARCHIVE).
 cloud_placeholders:
   skip_by_default: true
   windows_attributes:

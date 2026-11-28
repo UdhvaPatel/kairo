@@ -72,7 +72,7 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | T13 | Cited file opens malware (Elevation) | TA1 | TB4 | Built-in viewer; never launch executables | UI test | ⬜ |
 | T14 | Cloud proxy breach (Info disclosure) | TA6/TA7 | TB5 | No content stored; zero-retention logs; TLS pinning | Pen test (Phase 5) | ⬜ |
 | T15 | Deleted file survives in derived data (Info disclosure) | n/a | n/a | Lineage cascade + crypto-shredding (§15.3) | Deletion test in CI | ⬜ |
-| T16 | Indexing triggers mass cloud downloads (Denial of service/cost) | n/a | TB1 | Placeholder detection, skip by default | Real OneDrive test | 🔍 SP-7 |
+| T16 | Indexing triggers mass cloud downloads (Denial of service/cost) | n/a | TB1 | Placeholder detection, skip by default | Real OneDrive test | 🟨 SP-7: detection verified, 0 downloads from scanning; guarded open helper needed (ADR-0010) |
 | T17 | Resource exhaustion from huge/zip-bomb files (Denial of service) | TA1 | TB1 | Size caps, decompression limits, worker time/memory limits | Malformed corpus | 🟨 SP-3: 512 MB cap, timeout kill, zip-bomb & entity-bomb rejection verified |
 
 ## 6. Assumptions to verify
@@ -87,3 +87,4 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | 2026-11-27 | v1 draft created in Phase 0 | founder |
 | 2026-11-27 | SP-5 results: T4/T11 verified; data-dir DACL control added | founder |
 | 2026-11-27 | SP-3 results: AppContainer chosen; low-IL rejected; T3/T17 verified in prototype | founder |
+| 2026-11-27 | SP-7 results: T16 detection verified; open-for-read and NO_RECALL both hydrate | founder |
