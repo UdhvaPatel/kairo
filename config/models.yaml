@@ -1,0 +1,68 @@
+# Model registry (README §13). Names change often, so they live here, not in code.
+# Every local model MUST have a pinned sha256 before release (backlog X8).
+# Allowed formats: gguf, onnx, safetensors. Pickle (.bin/.pt/.pkl) is forbidden.
+
+version: 1
+
+local:
+  embeddings:
+    status: pending-spike-SP-2
+    candidates:
+      - id: multilingual-e5-small
+        params: 118M
+        dims: 384
+        format: onnx
+        quant: int8
+        notes: Fast on CPU; check Hindi/Gujarati quality
+      - id: paraphrase-multilingual-MiniLM-L12-v2
+        params: 118M
+        dims: 384
+        format: onnx
+        quant: int8
+        notes: Older baseline
+      - id: bge-m3
+        params: 568M
+        dims: 1024
+        format: onnx
+        quant: int8
+        notes: Best quality, too slow for Lite tier. Pro/GPU tier only
+    selected: null
+    sha256: null
+
+  reranker:
+    status: pending-spike-SP-2
+    candidates:
+      - id: multilingual-cross-encoder-small
+        format: onnx
+        quant: int8
+    selected: null
+    sha256: null
+
+  llm:
+    status: pending-spike-SP-1
+    runtime: llama.cpp
+    backend_default: vulkan
+    backend_optional: [cuda]        # optional download, not in installer
+    tiers:
+      lite:     { id: null, size_class: "1-3B", quant: Q4_K_M }
+      standard: { id: null, size_class: "7-8B", quant: Q4_K_M }
+      pro:      { id: null, size_class: "7-8B", quant: Q5_K_M }
+    candidates: [nemotron-nano, llama-3.x-8b-instruct, qwen-7b-instruct]
+    sha256: {}
+
+  entailment:
+    status: planned-phase-1
+    candidates: [small-nli-onnx]
+
+cloud:
+  provider: nvidia-api-catalog
+  base_url: https://integrate.api.nvidia.com/v1   # routed only via kairo-egress
+  embeddings: nemo-retriever-embedding           # exact model id set at integration time
+  reranker: nemo-retriever-rerank
+  generation:
+    default: nemotron-super
+    alternatives: [llama-3.x-70b-instruct, deepseek, qwen]
+  safety: nemoguard
+  notes: >
+    Free API Catalog endpoints are for prototyping only. Production requires a
+    paid provider, NVIDIA AI Enterprise, or self-hosted open weights.

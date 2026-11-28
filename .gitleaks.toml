@@ -1,0 +1,14 @@
+title = "Kairo gitleaks config"
+
+[extend]
+useDefault = true
+
+# The synthetic eval corpus and secret rules intentionally contain FAKE secrets
+# to test Kairo's secret scanner. Real secrets must never appear anywhere.
+[allowlist]
+description = "Fake test secrets used by the evaluation harness and rule definitions"
+paths = [
+  '''eval/harness/generate_corpus\.py''',
+  '''eval/datasets/.*''',
+  '''config/secret_rules\.yaml''',
+]

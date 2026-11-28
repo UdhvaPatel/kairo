@@ -1,0 +1,125 @@
+# Default indexing exclusions (README §9.1, backlog S5/S6/X4).
+# Users can override per workspace, EXCEPT `never_index`, which is always enforced.
+
+version: 1
+
+max_file_size_mb: 50
+
+# Directories skipped anywhere in the tree (name match, case-insensitive)
+skip_dirs:
+  - node_modules
+  - .git
+  - .svn
+  - .hg
+  - dist
+  - build
+  - out
+  - target
+  - bin
+  - obj
+  - __pycache__
+  - .venv
+  - venv
+  - .tox
+  - .gradle
+  - .idea
+  - .vscode
+  - .next
+  - .cache
+  - $RECYCLE.BIN
+  - System Volume Information
+  - AppData            # only when scanning a whole user profile
+
+# Extensions skipped by default (binaries, media, archives)
+skip_extensions:
+  # executables & libraries
+  - exe
+  - dll
+  - so
+  - dylib
+  - msi
+  - sys
+  - bin
+  - iso
+  - img
+  # archives (opt-in later, with decompression limits)
+  - zip
+  - 7z
+  - rar
+  - tar
+  - gz
+  - bz2
+  - xz
+  # media
+  - mp4
+  - mkv
+  - mov
+  - avi
+  - mp3
+  - wav
+  - flac
+  - aac
+  # images (indexed only when OCR is enabled)
+  - png
+  - jpg
+  - jpeg
+  - gif
+  - bmp
+  - tiff
+  - webp
+  - heic
+  # databases & VM disks
+  - sqlite
+  - db
+  - mdb
+  - vmdk
+  - vhd
+  - vhdx
+
+# ALWAYS excluded. Secret and credential stores. Cannot be overridden.
+never_index:
+  file_globs:
+    - ".env"
+    - ".env.*"
+    - "*.pem"
+    - "*.key"
+    - "*.p12"
+    - "*.pfx"
+    - "id_rsa*"
+    - "id_ed25519*"
+    - "id_ecdsa*"
+    - "*.kdbx"          # KeePass
+    - "*.1pux"          # 1Password export
+    - "*.agilekeychain"
+    - "credentials"
+    - "credentials.json"
+    - ".netrc"
+    - ".npmrc"
+    - ".pypirc"
+    - "*.ovpn"
+    - "wallet.dat"
+  dirs:
+    - .ssh
+    - .aws
+    - .azure
+    - .gnupg
+    - .kube
+    - .docker
+    - "Google/Chrome/User Data"
+    - "Microsoft/Edge/User Data"
+    - "Mozilla/Firefox/Profiles"
+    - "BraveSoftware/Brave-Browser/User Data"
+
+# Cloud "files on demand" placeholders (OneDrive, Dropbox, Google Drive, iCloud)
+# Reading them triggers a download, so they are skipped unless the user opts in.
+# Detection method is validated in spike SP-7.
+cloud_placeholders:
+  skip_by_default: true
+  windows_attributes:
+    - FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS   # 0x00400000
+    - FILE_ATTRIBUTE_RECALL_ON_OPEN          # 0x00040000
+    - FILE_ATTRIBUTE_OFFLINE                 # 0x00001000
+
+network_drives:
+  index_by_default: false
+  throttle_files_per_second: 20

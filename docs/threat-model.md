@@ -1,0 +1,86 @@
+# Kairo Threat Model (v1)
+
+**Status:** Phase 0 draft · **Owner:** founder · **Review:** every phase exit and before the external security review (Phase 2)
+
+Detailed controls live in [README §14](../README.md#14-security-design). This document is the working register: what we protect, from whom, where the boundaries are, and the status of every threat.
+
+---
+
+## 1. Scope
+
+| In scope | Out of scope (for now) |
+|---|---|
+| Kairo desktop app, core daemon, parse workers, LLM runner, MCP server | Compromised OS / admin-level malware already on the machine |
+| Local data stores (SQLite, Tantivy, LanceDB, model files) | Physical attacks on unlocked, running machines |
+| Kairo Cloud Proxy (v1) | Third-party cloud model providers' internal security |
+| Update and model download channels | Teams/Enterprise server (separate threat model in Phase 6) |
+
+> If the attacker already has admin rights on the user's machine, they can read the user's files directly. Kairo must not make things **worse**: it shouldn't create a new, easier path to the same data.
+
+## 2. Assets
+
+| ID | Asset | Sensitivity |
+|---|---|---|
+| A1 | Source documents & emails (read, never modified) | Critical |
+| A2 | Derived data: chunk text, keyword index, vectors, graph, summaries, caches | Critical (equivalent to A1; vectors are partly invertible) |
+| A3 | Question history & privacy ledger | High |
+| A4 | Credentials: NVIDIA key, OAuth tokens, Kairo account token, DB encryption key | High |
+| A5 | Update channel, signing keys, model files | Critical (compromise = code execution on all users) |
+| A6 | User corrections / facts | Medium (integrity matters most) |
+
+## 3. Threat actors
+
+| ID | Actor | Capability |
+|---|---|---|
+| TA1 | Author of a malicious document or email that lands in an indexed folder | Controls file bytes and text content |
+| TA2 | Malicious website open in the user's browser | Can send requests to `localhost`, DNS rebinding |
+| TA3 | Malicious or over-curious AI agent / MCP client | Can call any exposed MCP tool |
+| TA4 | Other local, non-admin process or user account | Can connect to pipes/ports, read world-readable files |
+| TA5 | Thief with the laptop or disk | Offline access to disk |
+| TA6 | Network attacker | Can intercept/modify traffic |
+| TA7 | Supply-chain attacker | Compromised dependency, model file or update |
+
+## 4. Trust boundaries
+
+```
+ [TB1] file bytes ─────────► sandboxed parse worker ──► core
+ [TB2] LLM output ─────────► schema validation / sanitizer ──► core / UI
+ [TB3] MCP requests ───────► capability token + policy engine ──► core
+ [TB4] UI (WebView) ───────► Tauri IPC (allowlisted commands) ──► core
+ [TB5] core ───────────────► egress gateway ──► internet
+ [TB6] update/model files ─► signature / sha256 check ──► disk
+```
+
+## 5. Threat register
+
+Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 needs spike
+
+| ID | Threat (STRIDE) | Actor | Boundary | Control (README ref) | Test | Status |
+|---|---|---|---|---|---|---|
+| T1 | Prompt injection makes Kairo act or leak (Elevation/Info disclosure) | TA1 | TB2 | LLM has no tools/network; action layer with confirmation (§14.6) | Attack set in eval | ⬜ |
+| T2 | Exfiltration via rendered markdown images/links (Info disclosure) | TA1 | TB2 | Sanitized renderer, no remote images, CSP (§14.4) | Attack set + UI test | ⬜ |
+| T3 | Malicious file exploits parser (Elevation) | TA1 | TB1 | Sandboxed workers, limits, safe XML (§14.5) | Fuzzing + malformed corpus | 🔍 SP-3 |
+| T4 | Website attacks local service (Spoofing/Elevation) | TA2 | TB4 | No TCP ports; pipes with user ACL (ADR-0002) | Port scan test in CI | ⬜ |
+| T5 | MCP client dumps knowledge base (Info disclosure) | TA3 | TB3 | Consent, scopes, rate limits, dump detection (§14.7) | MCP attack tests | ⬜ (Phase 4) |
+| T6 | Stolen laptop reveals index (Info disclosure) | TA5 | n/a | SQLCipher; encrypted indexes; disk-encryption check (§14.8) | Disk inspection test | 🔍 SP-6 |
+| T7 | Accidental cloud leak (Info disclosure) | n/a | TB5 | Single egress gateway, allowlist, ledger, Offline mode (ADR-0003) | Network-deny test | ⬜ |
+| T8 | Secrets indexed and repeated (Info disclosure) | n/a | TB1 | `never_index` + secret scanner + masking | `must_detect` fixtures + eval secret item | ⬜ |
+| T9 | Tampered update or model (Tampering) | TA7 | TB6 | Signed updates, pinned sha256, no pickle | Tampered-file test | ⬜ |
+| T10 | Compromised dependency (Tampering) | TA7 | n/a | Lockfiles, cargo-deny, audit, SBOM | CI | 🟨 (CI configured) |
+| T11 | Other local user/process reads Kairo data or pipes (Info disclosure) | TA4 | TB4 | Pipe ACL current user; data dir ACL; session token | ACL test | 🔍 SP-5 |
+| T12 | Poisoned corrections (Tampering) | TA1/Teams | n/a | Author-scoped facts, review (Teams) | Phase 6 | ⬜ |
+| T13 | Cited file opens malware (Elevation) | TA1 | TB4 | Built-in viewer; never launch executables | UI test | ⬜ |
+| T14 | Cloud proxy breach (Info disclosure) | TA6/TA7 | TB5 | No content stored; zero-retention logs; TLS pinning | Pen test (Phase 5) | ⬜ |
+| T15 | Deleted file survives in derived data (Info disclosure) | n/a | n/a | Lineage cascade + crypto-shredding (§15.3) | Deletion test in CI | ⬜ |
+| T16 | Indexing triggers mass cloud downloads (Denial of service/cost) | n/a | TB1 | Placeholder detection, skip by default | Real OneDrive test | 🔍 SP-7 |
+| T17 | Resource exhaustion from huge/zip-bomb files (Denial of service) | TA1 | TB1 | Size caps, decompression limits, worker time/memory limits | Malformed corpus | 🔍 SP-3 |
+
+## 6. Assumptions to verify
+- Windows low-integrity process + Job Object is enough to contain pdfium (SP-3)
+- Named pipes with current-user ACL are not reachable from browsers (SP-5)
+- OS disk encryption is common among target users; we warn when it's off
+
+## 7. Review log
+| Date | Change | By |
+|---|---|---|
+| 2026-11-27 | v1 draft created in Phase 0 | founder |

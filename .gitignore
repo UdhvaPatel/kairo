@@ -1,0 +1,49 @@
+# Rust
+/target/
+**/target/
+
+# Node / UI
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Python (eval / ml)
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Generated evaluation data & reports (regenerate with eval/harness)
+eval/datasets/synthetic_*/
+eval/reports/*
+!eval/reports/.gitkeep
+
+# Real user evaluation data must NEVER be committed
+eval/datasets/real/*
+!eval/datasets/real/README.md
+
+# Models (downloaded, never committed)
+models/
+*.gguf
+*.onnx
+*.safetensors
+
+# Secrets & local config
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+config.local.toml
+
+# Personal to-do list (private)
+manual_steps.md
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
