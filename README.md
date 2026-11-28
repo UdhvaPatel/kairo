@@ -3,7 +3,7 @@
 > **The right answer, right when you need it.**
 > Kairo is your private memory for AI. Ask anything about your files, emails and notes and get answers with sources. Your data never leaves your computer.
 
-**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 8 done → week 9 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
+**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 9 done → week 10 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
 
 ---
 
@@ -260,7 +260,7 @@ Kairo runs as **several small processes, each with only the permissions it needs
 
 | Process / component | Language | Responsibility | Privileges |
 |---|---|---|---|
-| **kairo-app** | Rust + React | Window, hotkey, tray, UI, viewer, auto-update | No direct network from WebView; talks only to core |
+| **kairo-app** | Rust + HTML/CSS/JS (ADR-0015) | Window, hotkey, tray, UI, viewer, auto-update | No direct network from WebView; talks only to core |
 | **kairo-core** | Rust | Scheduling, file watching, indexes, query engine, policy, egress | Reads user-selected folders; writes only to Kairo data dir |
 | **kairo-parse** (worker pool) | Rust (+ pdfium) | Turns files into text + structure; OCR | **AppContainer sandbox**: no file system, no network, receives bytes over a pipe; 512 MB / timeout limits; recycled every 200 files or on crash |
 | **kairo-llm** | llama.cpp (Rust bindings) | Local generation & extraction | No network, no tools; receives text, returns text |
@@ -683,7 +683,7 @@ kairo/
 ├── apps/
 │   ├── desktop/
 │   │   ├── src-tauri/              # shell: hotkey, tray, IPC commands, updater
-│   │   └── src/                    # React UI
+│   │   └── ui/                     # UI: plain HTML/CSS/JS, no build step (ADR-0015); planned features:
 │   │       ├── features/command-bar/
 │   │       ├── features/instant-results/
 │   │       ├── features/chat/
@@ -934,6 +934,16 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
     - ✅ **Safe renderer** (`render.rs`): the core produces escaped allowlist HTML (no raw HTML, images or anchors; URLs as text; dangerous schemes blocked; bidi stripped); citations are internal ids; strict app **CSP** with no `unsafe-*`; `ask --html` export
     - 📊 New committed **attack set `attacks_v1`** (12 docs, 13 questions): **13/13 pass, 0 leaks** (62% and 1 leak without scrubbing). `synthetic_v1` unchanged at 74%, 0 leaks
 - **Week 9:** Tauri UI: command bar, instant results, chat, **built-in viewer with passage highlight**, folder picker, indexing progress with skip reasons
+  - **Status (2026-11-28):** see [ADR-0015](docs/adr/0015-desktop-app-tauri-ui.md). Run it with `cargo run -p kairo-app`
+    - ✅ **Desktop app** (`apps/desktop`, Tauri 2.12) with the core embedded as a library (`kairo-core/src/lib.rs`, shared with the CLI): no network port, models stay loaded
+    - ✅ **Command bar + instant results:** search as you type (debounced, stale replies dropped), match labels, folded duplicates, keyboard navigation (Ctrl K, arrows, Esc)
+    - ✅ **Chat with checked answers:** Enter asks; the UI shows progress (finding → writing → checking) but **never raw model text**; citations and sources open the passage; optional Cloud AI toggle only when a key is saved
+    - ✅ **Search stays instant while the model writes:** `ask` split into prepare (locked) → generate (unlocked) → finish (locked); embedding runs in 128-chunk steps
+    - ✅ **Built-in viewer** (`view.rs`): the whole document as text, cited passage outlined and scrolled to, question words highlighted (prefix/Devanagari aware), secrets masked, page markers
+    - ✅ **Native folder picker** (in Rust) + **indexing progress** (reading / understanding meaning) and a summary with **every skip reason**; per-folder "not fully indexed" list
+    - ✅ **Webview hardening:** CSP = core CSP (tested); `freezePrototype`; **each command allowed by name**, no plugin permissions for JS (tested); navigation locked to the bundled UI (tested); answer HTML rebuilt from an allowlist; ids, never paths, from the webview; "Open" only for indexed document types (tested)
+    - 📝 UI is plain HTML/CSS/JS with **0 npm dependencies** and no build step (instead of React; ADR-0015 §3)
+    - ⚠️ Search waits while a big folder is being *parsed* (P23); app and CLI can't share the data folder at the same time (X26); no automated UI test yet
 - **Week 10:** Privacy dashboard + ledger + **Offline mode**; disk-encryption check; hardware tier detection; model downloader with hash check; signed installer & updater
 - **Exit:** a non-technical tester installs, indexes 5k files, gets instant results and cited answers. Recall@10 ≥ 85%, faithfulness ≥ 90%, **attack set: 0 failures**, perf budgets met
 
@@ -1166,6 +1176,11 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | X30 | Tier 1 can't judge meaning ("not renewed" vs "renewed") | Tier 2: cloud LLM judge (opt-in) for doubtful sentences; local LLM judge once on GPU | P1 |
 | P21 | Cross-language answers are mostly "Unchecked" (names are transliterated) | Transliteration-aware name matching (Devanagari/Gujarati ↔ Latin) in tier 1 | P2 |
 | P22 | Local model refuses sources whose file names look malicious | Consider passing neutral source labels (`[1]`, page) instead of file names to the model; keep names in the UI | P2 |
+| P23 | Search waits while a large folder is being parsed (one core lock; parsing holds it for the whole pass) | Commit and yield every N files in `index_folder`, or a read-only search handle beside the writer (daemon, ADR-0008) | P1 |
+| P24 | Answers appear only when complete (~25 s on CPU) | Stream sentences to the UI one by one *after* each passes tier 1 (ADR-0014 §5); GPU build (P17) | P1 |
+| X31 | Webview is the largest new attack surface (shows untrusted document and model text) | CSP = core CSP, allowlist rebuild of answers, text nodes only, per-command permissions, navigation guard (ADR-0015); WebDriver UI tests with the attack set (week 10) | P0 (mitigated) |
+| X32 | Tauri 2.13 needs gtk 0.19, which tauri-plugin-dialog 2.8 doesn't support: we pin Tauri 2.12 | Move Tauri, tauri-build and the dialog plugin together when the plugin catches up; track Tauri security releases | P2 |
+| X33 | `cargo deny` (first full run, 2026-11-28) reports 10 advisories in parsing/storage dependencies from weeks 3–5: `zip` 2.6/4.6 (6, patched in 9.x), `quick-xml` 0.37 (2, ≥ 0.41), `calamine` 0.30 (CFB panic/OOM, ≥ 0.38), bundled SQLite (`libsqlite3-sys` ≥ 0.39). Parsers run sandboxed with memory/time caps, which limits impact, and Kairo never calls `zip` extract | Upgrade all four together (API changes in `kairo-parse`, rusqlite/SQLCipher build), rerun fuzzing + malformed corpus; no `ignore` entries. Do this before the first CI push | P0 |
 | X16 | Data folder inherits `%LOCALAPPDATA%` permissions, which third-party software can widen (found in SP-5) | Protected DACL on data dir (user + SYSTEM) before writing anything | P0 |
 
 ### 30.3 Product & reach
@@ -1204,7 +1219,6 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 
 ### Prerequisites
 - Rust (stable) + Tauri 2 prerequisites (WebView2 on Windows)
-- Node.js 20+ and `pnpm`
 - (Optional) Python 3.12+ and [`uv`](https://github.com/astral-sh/uv) for `ml/` and evaluation tooling
 - (Optional) NVIDIA API key from [build.nvidia.com](https://build.nvidia.com)
 
@@ -1218,10 +1232,9 @@ cargo run -p kairo-core -- ask "What is the notice period in the Acme contract?"
 
 ### Desktop app
 ```bash
-cd apps/desktop
-pnpm install
-pnpm tauri dev
+cargo run -p kairo-app            # no Node/pnpm needed: the UI is plain HTML/CSS/JS (ADR-0015)
 ```
+Set `KAIRO_DATA_DIR` to try it on a separate index (default: the CLI's data folder).
 
 ### Quality, security & performance checks
 ```bash

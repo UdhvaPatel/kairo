@@ -54,7 +54,6 @@ pub enum Backend {
 pub struct Source {
     pub n: usize,
     pub chunk_id: String,
-    #[allow(dead_code)] // kept for the daemon API / UI (open document)
     pub doc_id: String,
     pub path: String,
     pub header: String,
@@ -265,6 +264,25 @@ fn worker_candidates() -> Vec<PathBuf> {
     v
 }
 
+/// Is the local AI installed (model downloaded and an engine-enabled worker built)? The
+/// model hash is checked when it is loaded, not here (2 GB). `Err` says what is missing.
+pub fn local_ai_status() -> Result<(), String> {
+    kairo_embed::find_model_dir(LOCAL_MODEL_KEY)
+        .map_err(|_| "local AI model not downloaded".to_string())?;
+    if worker_candidates().is_empty() {
+        return Err("local AI engine not built".into());
+    }
+    Ok(())
+}
+
+/// Is an NVIDIA API key saved for cloud answers?
+pub fn cloud_key_saved(data_dir: &std::path::Path) -> bool {
+    matches!(
+        kairo_keys::load_secret(data_dir, nvidia::KEY_NAME),
+        Ok(Some(_))
+    )
+}
+
 impl App {
     /// Retrieve candidates, rerank them, and pick the sources for the prompt.
     fn gather_sources(
@@ -349,12 +367,24 @@ impl App {
         Ok((out, top))
     }
 
+    /// Retrieve, check, generate and verify in one call (CLI, eval harness).
     pub fn ask(
         &self,
         question: &str,
         backend: Backend,
         on_token: &mut dyn FnMut(&str),
     ) -> Result<Answer, String> {
+        match self.prepare_answer(question, backend)? {
+            Prepared::Done(ans) => Ok(ans),
+            Prepared::Generate(job) => {
+                let generated = job.generate(on_token)?;
+                Ok(self.finish(generated))
+            }
+        }
+    }
+
+    /// Step 1 of [`App::ask`]: retrieve and pick sources (needs the index, ~100 ms).
+    pub fn prepare_answer(&self, question: &str, backend: Backend) -> Result<Prepared, String> {
         let t0 = Instant::now();
         let budget = match backend {
             Backend::Local => LOCAL_SOURCE_CHARS,
@@ -371,9 +401,9 @@ impl App {
             ans.abstained = true;
             ans.engine = "none (no relevant source)".into();
             ans.sources = sources.into_iter().map(|(s, _)| s).collect();
-            return Ok(ans);
+            return Ok(Prepared::Done(ans));
         }
-        let messages = [
+        let messages = vec![
             ChatMessage::new("system", SYSTEM_PROMPT),
             ChatMessage::new("user", build_prompt(question, &sources)),
         ];
@@ -386,19 +416,25 @@ impl App {
                 messages[1].content
             );
         }
-        let t1 = Instant::now();
-        let raw = match backend {
-            Backend::Local => self.generate_local(&messages, on_token, &mut ans)?,
-            Backend::Cloud => {
-                let ids: Vec<String> = sources.iter().map(|(s, _)| s.chunk_id.clone()).collect();
-                let text = self.generate_cloud(&messages, &ids, &mut ans)?;
-                on_token(&text);
-                text
-            }
-        };
-        ans.generate_ms = t1.elapsed().as_millis() as u64;
+        Ok(Prepared::Generate(GenerateJob {
+            backend,
+            messages,
+            sources,
+            ans,
+            data_dir: self.data_dir.clone(),
+            master_key: self.master_key,
+        }))
+    }
+
+    /// Step 3 of [`App::ask`]: verify and finish a generated reply (needs the store, ~1 ms).
+    pub fn finish(&self, g: Generated) -> Answer {
+        let Generated {
+            raw,
+            sources,
+            mut ans,
+        } = g;
         self.finish_answer(&raw, sources, &mut ans);
-        Ok(ans)
+        ans
     }
 
     /// Sanitise, check citations (tier 1), mask secrets, abstain if mostly unsupported, and
@@ -467,68 +503,68 @@ impl App {
         ans.sentences = sentences;
         ans.sources = sources.into_iter().map(|(s, _)| s).collect();
     }
+}
 
-    fn generate_local(
-        &self,
-        messages: &[ChatMessage],
-        on_token: &mut dyn FnMut(&str),
-        ans: &mut Answer,
-    ) -> Result<String, String> {
-        let dir = kairo_embed::find_model_dir(LOCAL_MODEL_KEY).map_err(|_| {
-            format!("local model not found; run: python scripts/fetch_models.py --model {LOCAL_MODEL_KEY}")
-        })?;
-        // Verify the GGUF against its pinned SHA-256 before llama.cpp parses it.
-        let model = kairo_embed::verify_model_file(LOCAL_MODEL_KEY, &dir, LOCAL_MODEL_FILE)
-            .map_err(|e| e.to_string())?;
-        let info = kairo_llm::ModelInfo {
-            file_bytes: model.metadata().map_err(|e| e.to_string())?.len(),
-            layers: 28,
-        };
-        let mut last_err =
-            "no LLM worker found (build: cargo build -p kairo-llm --features engine --release)"
-                .to_string();
-        for worker in worker_candidates() {
-            let mut llm = match kairo_llm::LocalLlm::start(
-                &worker,
-                &dir,
-                kairo_llm::worker_memory_limit(info),
-            ) {
-                Ok(l) => l,
-                Err(e) => {
-                    last_err = format!("start worker: {e}");
-                    continue;
-                }
-            };
-            let (engine, devices) = llm.devices().map_err(|e| e.to_string())?;
-            if !engine {
-                last_err = "worker built without the llama.cpp engine".into();
-                continue;
-            }
-            let threads = kairo_ingest::walk::usable_cpus().clamp(1, 8) as u32;
-            let p = kairo_llm::auto_config(&model.to_string_lossy(), info, &devices, 4096, threads);
-            let (load_ms, _) = llm.load(&p).map_err(|e| e.to_string())?;
-            let g = llm
-                .generate(messages, 384, 0.1, on_token)
-                .map_err(|e| e.to_string())?;
-            ans.engine = format!(
-                "local Llama 3.2 3B ({})",
-                if p.n_gpu_layers > 0 { "GPU" } else { "CPU" }
-            );
-            ans.detail = format!(
-                "load {load_ms} ms · prompt {} tokens in {} ms · {} tokens in {} ms",
-                g.prompt_tokens, g.prompt_ms, g.gen_tokens, g.gen_ms
-            );
-            return Ok(g.text);
-        }
-        Err(last_err)
+/// Result of [`App::prepare_answer`].
+pub enum Prepared {
+    /// Nothing to generate (no relevant source): the answer is final.
+    Done(Answer),
+    /// Sources are ready; run [`GenerateJob::generate`] (no [`App`] needed), then
+    /// [`App::finish`].
+    Generate(GenerateJob),
+}
+
+/// Step 2 of [`App::ask`]: the model call. Holds no reference to the [`App`], so a caller
+/// can release its lock while the model writes (seconds on CPU) and keep search instant.
+pub struct GenerateJob {
+    backend: Backend,
+    messages: Vec<ChatMessage>,
+    sources: Vec<SourceText>,
+    ans: Answer,
+    data_dir: PathBuf,
+    /// For the privacy-ledger writer only. Never logged (no `Debug` on this type).
+    master_key: [u8; 32],
+}
+
+/// A raw (unverified) reply. Only [`App::finish`] turns it into something shown to people.
+pub struct Generated {
+    raw: String,
+    sources: Vec<SourceText>,
+    ans: Answer,
+}
+
+impl GenerateJob {
+    pub fn backend(&self) -> Backend {
+        self.backend
     }
 
-    fn generate_cloud(
-        &self,
-        messages: &[ChatMessage],
-        chunk_ids: &[String],
-        ans: &mut Answer,
-    ) -> Result<String, String> {
+    /// Run the model. `on_token` receives raw text: callers must not display it.
+    pub fn generate(mut self, on_token: &mut dyn FnMut(&str)) -> Result<Generated, String> {
+        let t1 = Instant::now();
+        let mut ans = std::mem::take(&mut self.ans);
+        let raw = match self.backend {
+            Backend::Local => generate_local(&self.messages, on_token, &mut ans)?,
+            Backend::Cloud => {
+                let ids: Vec<String> = self
+                    .sources
+                    .iter()
+                    .map(|(s, _)| s.chunk_id.clone())
+                    .collect();
+                let text = self.generate_cloud(&ids, &mut ans)?;
+                on_token(&text);
+                text
+            }
+        };
+        ans.generate_ms = t1.elapsed().as_millis() as u64;
+        Ok(Generated {
+            raw,
+            sources: self.sources,
+            ans,
+        })
+    }
+
+    fn generate_cloud(&self, chunk_ids: &[String], ans: &mut Answer) -> Result<String, String> {
+        let messages = &self.messages;
         let key = kairo_keys::load_secret(&self.data_dir, nvidia::KEY_NAME)
             .map_err(|e| e.to_string())?
             .ok_or("no NVIDIA API key saved; run: kairo-core key set nvidia")?;
@@ -575,6 +611,59 @@ impl App {
         );
         Ok(r.text)
     }
+}
+
+fn generate_local(
+    messages: &[ChatMessage],
+    on_token: &mut dyn FnMut(&str),
+    ans: &mut Answer,
+) -> Result<String, String> {
+    let dir = kairo_embed::find_model_dir(LOCAL_MODEL_KEY).map_err(|_| {
+        format!(
+            "local model not found; run: python scripts/fetch_models.py --model {LOCAL_MODEL_KEY}"
+        )
+    })?;
+    // Verify the GGUF against its pinned SHA-256 before llama.cpp parses it.
+    let model = kairo_embed::verify_model_file(LOCAL_MODEL_KEY, &dir, LOCAL_MODEL_FILE)
+        .map_err(|e| e.to_string())?;
+    let info = kairo_llm::ModelInfo {
+        file_bytes: model.metadata().map_err(|e| e.to_string())?.len(),
+        layers: 28,
+    };
+    let mut last_err =
+        "no LLM worker found (build: cargo build -p kairo-llm --features engine --release)"
+            .to_string();
+    for worker in worker_candidates() {
+        let mut llm =
+            match kairo_llm::LocalLlm::start(&worker, &dir, kairo_llm::worker_memory_limit(info)) {
+                Ok(l) => l,
+                Err(e) => {
+                    last_err = format!("start worker: {e}");
+                    continue;
+                }
+            };
+        let (engine, devices) = llm.devices().map_err(|e| e.to_string())?;
+        if !engine {
+            last_err = "worker built without the llama.cpp engine".into();
+            continue;
+        }
+        let threads = kairo_ingest::walk::usable_cpus().clamp(1, 8) as u32;
+        let p = kairo_llm::auto_config(&model.to_string_lossy(), info, &devices, 4096, threads);
+        let (load_ms, _) = llm.load(&p).map_err(|e| e.to_string())?;
+        let g = llm
+            .generate(messages, 384, 0.1, on_token)
+            .map_err(|e| e.to_string())?;
+        ans.engine = format!(
+            "local Llama 3.2 3B ({})",
+            if p.n_gpu_layers > 0 { "GPU" } else { "CPU" }
+        );
+        ans.detail = format!(
+            "load {load_ms} ms · prompt {} tokens in {} ms · {} tokens in {} ms",
+            g.prompt_tokens, g.prompt_ms, g.gen_tokens, g.gen_ms
+        );
+        return Ok(g.text);
+    }
+    Err(last_err)
 }
 
 #[cfg(test)]

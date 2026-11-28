@@ -58,9 +58,9 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | ID | Threat (STRIDE) | Actor | Boundary | Control (README ref) | Test | Status |
 |---|---|---|---|---|---|---|
 | T1 | Prompt injection makes Kairo act or leak (Elevation/Info disclosure) | TA1 | TB2 | LLM has no tools/network; action layer with confirmation (§14.6) | Attack set in eval | 🟨 LLM worker sandboxed (AppContainer, no network); sources fenced + declared untrusted + **injection scrubbing**; `attacks_v1` 13/13 pass, 0 leaks (ADR-0013, -0014) |
-| T2 | Exfiltration via rendered markdown images/links (Info disclosure) | TA1 | TB2 | Sanitized renderer, no remote images, CSP (§14.4) | Attack set + UI test | 🟨 answers sanitised; core renders escaped allowlist HTML (no images/anchors, dangerous schemes blocked); strict CSP defined; Tauri wiring in week 9 (ADR-0014) |
+| T2 | Exfiltration via rendered markdown images/links (Info disclosure) | TA1 | TB2 | Sanitized renderer, no remote images, CSP (§14.4) | Attack set + UI test | 🟨 answers sanitised; core renders escaped allowlist HTML (no images/anchors, dangerous schemes blocked); **Tauri webview uses the same CSP (tested), rebuilds answers from an allowlist, never opens URLs, can't navigate away (tested)** (ADR-0014, -0015); WebDriver attack test pending |
 | T3 | Malicious file exploits parser (Elevation) | TA1 | TB1 | Sandboxed workers, limits, safe XML (§14.5) | Fuzzing + malformed corpus | 🟨 `kairo-parse`: AppContainer broker in product code; mutation fuzzing 0 panics / 40k inputs; cargo-fuzz in CI; 2 calamine bugs found and guarded (X22) |
-| T4 | Website attacks local service (Spoofing/Elevation) | TA2 | TB4 | No TCP ports; pipes with user ACL (ADR-0002) | Port scan test in CI | 🟨 SP-5: 0 sockets verified; CI test pending |
+| T4 | Website attacks local service (Spoofing/Elevation) | TA2 | TB4 | No TCP ports; pipes with user ACL (ADR-0002) | Port scan test in CI | 🟨 SP-5: 0 sockets verified; desktop app embeds the core over in-process Tauri IPC (no port, ADR-0015); CI test pending |
 | T5 | MCP client dumps knowledge base (Info disclosure) | TA3 | TB3 | Consent, scopes, rate limits, dump detection (§14.7) | MCP attack tests | ⬜ (Phase 4) |
 | T6 | Stolen laptop reveals index (Info disclosure) | TA5 | n/a | SQLCipher; encrypted indexes; disk-encryption check (§14.8) | Disk inspection test | 🟨 SP-6: encrypted Directory + vector segments + DPAPI key verified (entropy 8.0, tamper/wrong-key rejected); SQLCipher build pending |
 | T7 | Accidental cloud leak (Info disclosure) | n/a | TB5 | Single egress gateway, allowlist, ledger, Offline mode (ADR-0003) | Network-deny test | 🟨 `kairo-egress`: allowlist (bypass tests), redaction, fail-closed secret check, ledger-before-send; network-deny test pending |
@@ -69,7 +69,7 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | T10 | Compromised dependency (Tampering) | TA7 | n/a | Lockfiles, cargo-deny, audit, SBOM | CI | 🟨 (CI configured) |
 | T11 | Other local user/process reads Kairo data or pipes (Info disclosure) | TA4 | TB4 | Pipe DACL user-only + anti-squatting; **protected data-dir DACL** (user + SYSTEM); session token (ADR-0008) | ACL test; 2nd-user test pending | 🟨 verified in SP-5 |
 | T12 | Poisoned corrections (Tampering) | TA1/Teams | n/a | Author-scoped facts, review (Teams) | Phase 6 | ⬜ |
-| T13 | Cited file opens malware (Elevation) | TA1 | TB4 | Built-in viewer; never launch executables | UI test | ⬜ |
+| T13 | Cited file opens malware (Elevation) | TA1 | TB4 | Built-in viewer; never launch executables | UI test | 🟨 built-in text viewer; "Open" only for indexed document types, never name-only entries (exe/bat/lnk/html/docm); webview passes ids, not paths (unit-tested, ADR-0015); UI test pending |
 | T14 | Cloud proxy breach (Info disclosure) | TA6/TA7 | TB5 | No content stored; zero-retention logs; TLS pinning | Pen test (Phase 5) | ⬜ |
 | T15 | Deleted file survives in derived data (Info disclosure) | n/a | n/a | Lineage cascade + crypto-shredding (§15.3) | Deletion test in CI | ⬜ |
 | T16 | Indexing triggers mass cloud downloads (Denial of service/cost) | n/a | TB1 | Placeholder detection, skip by default | Real OneDrive test | 🟨 SP-7: detection verified, 0 downloads from scanning; guarded open helper needed (ADR-0010) |
@@ -86,6 +86,7 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 |---|---|---|
 | 2026-11-27 | v1 draft created in Phase 0 | founder |
 | 2026-11-27 | SP-5 results: T4/T11 verified; data-dir DACL control added | founder |
+| 2026-11-28 | Week 9 desktop app: T2/T4/T13 controls in the webview (ADR-0015) | founder |
 | 2026-11-27 | SP-3 results: AppContainer chosen; low-IL rejected; T3/T17 verified in prototype | founder |
 | 2026-11-27 | SP-7 results: T16 detection verified; open-for-read and NO_RECALL both hydrate | founder |
 | 2026-11-27 | SP-6 results: T6 controls verified in prototype; DPAPI key-loss risk noted | founder |

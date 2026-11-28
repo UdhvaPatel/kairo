@@ -1,0 +1,568 @@
+// Kairo desktop UI. Plain ES module, no dependencies, no build step (ADR-0015).
+//
+// Safety rules for this file:
+// - Document text, file names and snippets are only ever inserted as text nodes.
+// - The one HTML input is the checked answer rendered by the core (render.rs). It is parsed
+//   inertly with DOMParser and rebuilt from a tag/attribute allowlist (defense in depth on
+//   top of the core's escaping and the CSP).
+// - Files are referred to by ids the core gave us; the UI never sends a path.
+// - Links in answers are shown as text and never opened.
+
+const tauri = window.__TAURI__;
+const invoke = tauri.core.invoke;
+const listen = tauri.event.listen;
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  query: "",
+  searchSeq: 0,
+  hits: [],
+  active: -1,
+  status: null,
+  asking: false,
+  answers: 0,
+  view: null,
+};
+
+// ------------------------------------------------------------------ helpers
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = String(text);
+  return n;
+}
+
+function clear(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+function plural(n, one, many) {
+  return `${n.toLocaleString()} ${n === 1 ? one : many || one + "s"}`;
+}
+
+function errText(e) {
+  return typeof e === "string" ? e : (e && e.message) || String(e);
+}
+
+// Words worth highlighting (mirrors the core's view::query_terms closely enough for snippets).
+const STOP = new Set("the and for what who whom did was were with from that this are how when where which does have has had about into your you our their they can will there been any all not but its his her per out why may should would could".split(" "));
+function queryTerms(q) {
+  const out = [];
+  for (const m of q.toLowerCase().matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+    const w = m[0];
+    const numeric = /^\d+$/.test(w);
+    if ((w.length >= 3 || (numeric && w.length >= 2)) && !STOP.has(w) && !out.includes(w)) out.push(w);
+  }
+  return out;
+}
+
+// Append `text` to `parent`, wrapping words that match `terms` in <mark>.
+function appendHighlighted(parent, text, terms) {
+  if (!terms.length) {
+    parent.appendChild(document.createTextNode(text));
+    return;
+  }
+  let last = 0;
+  for (const m of text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+    const w = m[0].toLowerCase();
+    if (terms.some((t) => w === t || (t.length >= 4 && w.startsWith(t)))) {
+      if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+      parent.appendChild(el("mark", null, m[0]));
+      last = m.index + m[0].length;
+    }
+  }
+  if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
+
+// The core's answer HTML, rebuilt from an allowlist. Anything else becomes plain text.
+const ALLOWED_TAGS = new Set(["ARTICLE", "P", "BR", "STRONG", "EM", "CODE", "UL", "OL", "LI", "SUP", "SPAN", "H4"]);
+const ALLOWED_ATTRS = new Set(["class", "title", "data-source", "data-chunk", "data-url"]);
+function safeAnswer(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const copy = (src, dst) => {
+    for (const child of src.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        dst.appendChild(document.createTextNode(child.nodeValue));
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        if (ALLOWED_TAGS.has(child.tagName)) {
+          const n = document.createElement(child.tagName.toLowerCase());
+          for (const a of child.attributes) {
+            if (ALLOWED_ATTRS.has(a.name)) n.setAttribute(a.name, a.value);
+          }
+          copy(child, n);
+          dst.appendChild(n);
+        } else {
+          dst.appendChild(document.createTextNode(child.textContent || ""));
+        }
+      }
+    }
+  };
+  const frag = document.createDocumentFragment();
+  copy(doc.body, frag);
+  return frag;
+}
+
+// ------------------------------------------------------------------ status & folders
+
+async function refreshStatus() {
+  try {
+    const s = await invoke("status");
+    state.status = s;
+    $("fatal").hidden = true;
+    renderStatus(s);
+  } catch (e) {
+    showFatal(`Kairo could not open its data folder: ${errText(e)}`);
+  }
+}
+
+function showFatal(msg) {
+  const f = $("fatal");
+  f.textContent = msg;
+  f.hidden = false;
+}
+
+function renderStatus(s) {
+  const list = $("folders");
+  clear(list);
+  for (const f of s.folders) {
+    const li = el("li");
+    const name = f.path.split(/[\\/]/).filter(Boolean).pop() || f.path;
+    const p = el("div", "fpath ellipsis", name);
+    p.title = f.path;
+    li.appendChild(p);
+    li.appendChild(el("div", "small muted", `${plural(Number(f.indexed), "file")} indexed`));
+    const row = el("div", "frow small");
+    const notFull = Number(f.name_only) + Number(f.errors);
+    if (notFull > 0) {
+      const b = el("button", "link", `${notFull.toLocaleString()} not fully indexed`);
+      b.type = "button";
+      b.addEventListener("click", () => showNotIndexed(f));
+      row.appendChild(b);
+    } else {
+      row.appendChild(el("span", "muted", "all files readable"));
+    }
+    const re = el("button", null, "Re-index");
+    re.type = "button";
+    re.disabled = s.indexing;
+    re.addEventListener("click", () => reindex(f.id));
+    row.appendChild(re);
+    li.appendChild(row);
+    list.appendChild(li);
+  }
+  $("addFolder").disabled = s.indexing;
+  $("empty").querySelector("h1").textContent = s.folders.length ? "Find anything in your files" : "Add a folder to get started";
+
+  const line = $("statusLine");
+  clear(line);
+  line.appendChild(el("span", null, `${plural(Number(s.documents), "document")} · ${plural(Number(s.chunks), "passage")}`));
+  line.appendChild(el("span", null, s.pending_vectors > 0 ? `Meaning search: ${s.pending_vectors.toLocaleString()} passages pending` : `Meaning search: ${s.vectors.toLocaleString()} passages`));
+  line.appendChild(el("span", s.local_ai ? "bad" : "good", s.local_ai ? `Local AI: ${s.local_ai}` : "Local AI: ready"));
+  line.appendChild(el("span", s.cloud_key ? "good" : null, s.cloud_key ? "Cloud AI: key saved (off until you tick it)" : "Cloud AI: no key"));
+  line.appendChild(el("span", s.database_encrypted ? "good" : "bad", s.database_encrypted ? "Database: encrypted" : "Database: not encrypted (dev build)"));
+  const cloud = $("cloud");
+  cloud.disabled = !s.cloud_key;
+  if (!s.cloud_key) cloud.checked = false;
+  $("cloudLabel").title = s.cloud_key
+    ? "Send the question and the relevant passages (secrets removed) to NVIDIA for this answer. Logged in the privacy ledger."
+    : "Add an NVIDIA key first: kairo-core key set nvidia";
+}
+
+async function showNotIndexed(folder) {
+  const box = $("skipped");
+  const list = $("skippedList");
+  clear(list);
+  $("skippedTitle").textContent = `Not fully indexed · ${folder.path.split(/[\\/]/).filter(Boolean).pop()}`;
+  box.hidden = false;
+  try {
+    const rows = await invoke("not_indexed", { folderId: folder.id });
+    for (const r of rows) {
+      const li = el("li", r.status === "error" ? "error" : null);
+      li.appendChild(el("div", null, r.path));
+      li.appendChild(el("div", "muted", r.status === "error" ? `Could not read: ${r.reason}` : `Name only: ${r.reason}`));
+      list.appendChild(li);
+    }
+    if (!rows.length) list.appendChild(el("li", "muted", "Nothing to show."));
+  } catch (e) {
+    list.appendChild(el("li", "error", errText(e)));
+  }
+}
+
+async function addFolder() {
+  try {
+    await invoke("add_folder");
+  } catch (e) {
+    showFatal(errText(e));
+  }
+}
+
+async function reindex(id) {
+  try {
+    await invoke("reindex", { folderId: id });
+  } catch (e) {
+    showFatal(errText(e));
+  }
+}
+
+function onIndexProgress(ev) {
+  const p = ev.payload;
+  $("progress").hidden = false;
+  $("progFolder").textContent = p.folder;
+  $("progFolder").title = p.folder;
+  const bar = $("progBar");
+  const text = $("progText");
+  const report = $("progReport");
+  if (p.phase === "discovering") {
+    bar.removeAttribute("value");
+    text.textContent = "Looking for files…";
+    clear(report);
+    disableFolderButtons();
+  } else if (p.phase === "parsing") {
+    bar.max = Math.max(1, p.total);
+    bar.value = p.done;
+    text.textContent = p.total ? `Reading files: ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` : "No new or changed files.";
+  } else if (p.phase === "embedding") {
+    bar.max = Math.max(1, p.total);
+    bar.value = p.done;
+    text.textContent = `Understanding meaning: ${p.done.toLocaleString()} of ${plural(p.total, "passage")} (search works meanwhile)`;
+    if (p.report && !report.firstChild) renderReport(p.report);
+  } else if (p.phase === "done") {
+    bar.max = 1;
+    bar.value = 1;
+    text.textContent = p.message || `Done in ${p.report ? p.report.secs.toFixed(1) : "?"} s.`;
+    if (p.report) renderReport(p.report);
+    refreshStatus();
+    if (state.query) runSearch(state.query);
+  } else if (p.phase === "error") {
+    bar.max = 1;
+    bar.value = 0;
+    text.textContent = `Indexing stopped: ${p.message}`;
+    refreshStatus();
+  }
+}
+
+function disableFolderButtons() {
+  $("addFolder").disabled = true;
+  for (const b of $("folders").querySelectorAll("button:not(.link)")) b.disabled = true;
+}
+
+function renderReport(r) {
+  const box = $("progReport");
+  clear(box);
+  box.appendChild(el("p", null, `${plural(r.files_seen, "file")} found · ${r.parsed.toLocaleString()} read · ${r.unchanged.toLocaleString()} unchanged · ${r.deleted.toLocaleString()} removed`));
+  if (r.secret_chunks) box.appendChild(el("p", "muted", `${plural(r.secret_chunks, "passage")} with secrets (masked everywhere)`));
+  const group = (title, rows) => {
+    if (!rows.length) return;
+    box.appendChild(el("p", null, title));
+    const ul = el("ul");
+    for (const [reason, n] of rows) ul.appendChild(el("li", null, `${n.toLocaleString()} · ${reason}`));
+    box.appendChild(ul);
+  };
+  group(`Searchable by name only (${r.name_only.toLocaleString()}):`, r.name_only_reasons);
+  group("Skipped:", r.skipped);
+  if (r.failed) {
+    box.appendChild(el("p", null, `Could not read (${r.failed.toLocaleString()}):`));
+    const ul = el("ul");
+    for (const [path, why] of r.failures) ul.appendChild(el("li", null, `${path}: ${why}`));
+    box.appendChild(ul);
+  }
+}
+
+// ------------------------------------------------------------------ instant search
+
+let searchTimer = 0;
+function onInput() {
+  const q = $("q").value;
+  state.query = q.trim();
+  clearTimeout(searchTimer);
+  selectTab("results");
+  if (!state.query) {
+    renderHits({ hits: [], busy: false, ms: 0, note: null });
+    return;
+  }
+  searchTimer = setTimeout(() => runSearch(state.query), 110);
+}
+
+async function runSearch(q) {
+  const seq = ++state.searchSeq;
+  try {
+    const out = await invoke("search", { query: q });
+    if (seq !== state.searchSeq) return; // a newer search started
+    renderHits(out);
+  } catch (e) {
+    if (seq !== state.searchSeq) return;
+    $("resultsInfo").textContent = errText(e);
+  }
+}
+
+function renderHits(out) {
+  state.hits = out.hits;
+  state.active = -1;
+  const list = $("hits");
+  clear(list);
+  $("empty").hidden = Boolean(state.query);
+  const info = $("resultsInfo");
+  if (!state.query) {
+    info.textContent = "";
+    return;
+  }
+  if (out.busy) {
+    info.textContent = "Kairo is reading new files; results will appear in a moment…";
+    setTimeout(() => state.query && runSearch(state.query), 1200);
+    return;
+  }
+  info.textContent = out.hits.length
+    ? `${plural(out.hits.length, "result")} · ${out.ms} ms${out.note ? " · " + out.note : ""} · Enter asks a question`
+    : `No matching files.${out.note ? " " + out.note : ""} Press Enter to ask anyway.`;
+  const terms = queryTerms(state.query);
+  out.hits.forEach((h, i) => {
+    const li = el("li");
+    const b = el("button", "hit");
+    b.type = "button";
+    const title = el("div", "hit-title");
+    title.appendChild(el("span", "name", h.title));
+    title.appendChild(el("span", `badge ${h.kind}`, h.matched));
+    b.appendChild(title);
+    b.appendChild(el("div", "hit-path", h.header && h.header !== h.title ? `${h.path} · ${h.header}` : h.path));
+    const snip = el("div", "hit-snippet");
+    appendHighlighted(snip, h.snippet, terms);
+    b.appendChild(snip);
+    if (h.copies.length) b.appendChild(el("div", "copies", `Same content also in: ${h.copies.join(", ")}`));
+    b.addEventListener("click", () => {
+      setActive(i);
+      openPassage(h.chunk_id, state.query);
+    });
+    b.addEventListener("keydown", (e) => onHitKey(e, i));
+    li.appendChild(b);
+    list.appendChild(li);
+  });
+}
+
+function setActive(i) {
+  const buttons = $("hits").querySelectorAll(".hit");
+  buttons.forEach((b, j) => b.classList.toggle("active", j === i));
+  state.active = i;
+  if (buttons[i]) buttons[i].focus();
+}
+
+function onHitKey(e, i) {
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    setActive(Math.min(i + 1, state.hits.length - 1));
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    if (i === 0) $("q").focus();
+    else setActive(i - 1);
+  }
+}
+
+// ------------------------------------------------------------------ answers
+
+const STAGES = {
+  searching: "Finding the right passages…",
+  writing: "Writing the answer…",
+  checking: "Checking every sentence against your files…",
+};
+let thinking = null; // { node, started, timer }
+
+function onAskProgress(ev) {
+  if (!thinking) return;
+  const { stage, tokens } = ev.payload;
+  thinking.stage = STAGES[stage] || stage;
+  thinking.tokens = tokens;
+  paintThinking();
+}
+
+function paintThinking() {
+  if (!thinking) return;
+  const secs = Math.round((Date.now() - thinking.started) / 1000);
+  const words = thinking.tokens ? ` (${thinking.tokens} tokens)` : "";
+  thinking.label.textContent = `${thinking.stage}${words} · ${secs} s`;
+}
+
+async function ask(question) {
+  if (state.asking || !question) return;
+  state.asking = true;
+  $("askBtn").disabled = true;
+  selectTab("chat");
+  $("chatEmpty").hidden = true;
+  state.answers += 1;
+  $("chatCount").textContent = String(state.answers);
+
+  const cloud = $("cloud").checked;
+  const qa = el("div", "qa");
+  qa.appendChild(el("div", "question", question));
+  const card = el("div", "card");
+  const th = el("div", "thinking");
+  th.appendChild(el("span", "spinner"));
+  const label = el("span");
+  th.appendChild(label);
+  card.appendChild(th);
+  qa.appendChild(card);
+  $("thread").prepend(qa);
+
+  thinking = { label, started: Date.now(), stage: STAGES.searching, tokens: 0 };
+  thinking.timer = setInterval(paintThinking, 1000);
+  paintThinking();
+  try {
+    const ans = await invoke("ask", { question, cloud });
+    renderAnswer(card, ans, question);
+  } catch (e) {
+    clear(card);
+    card.classList.add("error");
+    card.textContent = errText(e);
+  } finally {
+    clearInterval(thinking.timer);
+    thinking = null;
+    state.asking = false;
+    $("askBtn").disabled = false;
+  }
+}
+
+function renderAnswer(card, ans, question) {
+  clear(card);
+  card.appendChild(safeAnswer(ans.html));
+  const byN = new Map(ans.sources.map((s) => [String(s.n), s]));
+  card.addEventListener("click", (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+    const cite = t.closest("sup.cite");
+    const li = t.closest("li[data-source]");
+    const n = cite ? cite.dataset.source : li ? li.dataset.source : null;
+    const src = n ? byN.get(n) : null;
+    if (src) openPassage(src.chunk_id, question);
+  });
+  for (const c of card.querySelectorAll("sup.cite")) {
+    const src = byN.get(c.dataset.source);
+    if (src) c.title = `${src.title}${src.header ? " · " + src.header : ""}`;
+  }
+  const meta = el("div", "engine");
+  const parts = [];
+  if (ans.engine) parts.push(ans.engine);
+  if (ans.generate_ms) parts.push(`${(ans.generate_ms / 1000).toFixed(1)} s`);
+  meta.textContent = parts.join(" · ");
+  if (ans.detail) meta.title = ans.detail;
+  card.appendChild(meta);
+  // Colour the confidence word the core wrote ("Confidence: High · as of …").
+  for (const p of card.querySelectorAll("p.meta")) {
+    if (ans.confidence) p.classList.add("conf", ans.confidence);
+  }
+}
+
+// ------------------------------------------------------------------ viewer
+
+async function openPassage(chunkId, query) {
+  try {
+    const v = await invoke("open_passage", { chunkId, query: query || "" });
+    renderView(v);
+  } catch (e) {
+    const viewer = $("viewer");
+    viewer.hidden = false;
+    $("vTitle").textContent = "Can't show this passage";
+    $("vMeta").textContent = "";
+    clear($("vBody"));
+    const note = $("vNote");
+    note.textContent = errText(e);
+    note.hidden = false;
+    $("vOpen").hidden = true;
+    $("vShow").hidden = true;
+  }
+}
+
+function renderView(v) {
+  state.view = v;
+  $("viewer").hidden = false;
+  $("vTitle").textContent = v.title;
+  $("vTitle").title = v.path;
+  $("vMeta").textContent = `${v.path} · modified ${v.modified}`;
+  $("vOpen").hidden = !v.openable;
+  $("vShow").hidden = false;
+  const notes = [];
+  if (v.status === "name_only") notes.push(`Only the file name is searchable: ${v.skip_reason || "content not read"}.`);
+  if (v.status === "error") notes.push(`Kairo could not read this file: ${v.skip_reason || "unknown error"}.`);
+  if (v.masked) notes.push(`Secrets in ${plural(v.masked, "passage")} are masked.`);
+  if (v.truncated) notes.push("This document is long; the viewer shows the first part.");
+  const note = $("vNote");
+  note.textContent = notes.join(" ");
+  note.hidden = notes.length === 0;
+
+  const body = $("vBody");
+  clear(body);
+  let page = null;
+  let target = null;
+  for (const p of v.passages) {
+    if (p.page != null && p.page !== page) {
+      page = p.page;
+      body.appendChild(el("div", "page", `Page ${page}`));
+    }
+    const div = el("div", p.target ? "passage target" : "passage");
+    const pt = el("p", "ptext");
+    for (const s of p.spans) {
+      pt.appendChild(s.m ? el("mark", null, s.t) : document.createTextNode(s.t));
+    }
+    div.appendChild(pt);
+    body.appendChild(div);
+    if (p.target) target = div;
+  }
+  if (!v.passages.length) body.appendChild(el("p", "muted", "No text to show."));
+  requestAnimationFrame(() => {
+    if (target) target.scrollIntoView({ block: "center" });
+    else body.scrollTop = 0;
+  });
+}
+
+function closeViewer() {
+  $("viewer").hidden = true;
+  state.view = null;
+}
+
+// ------------------------------------------------------------------ tabs & keys
+
+function selectTab(which) {
+  const results = which === "results";
+  $("results").hidden = !results;
+  $("chat").hidden = results;
+  $("tabResults").setAttribute("aria-selected", String(results));
+  $("tabChat").setAttribute("aria-selected", String(!results));
+}
+
+function onKey(e) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    $("q").focus();
+    $("q").select();
+  } else if (e.key === "Escape") {
+    if (!$("viewer").hidden) closeViewer();
+    else if (document.activeElement === $("q")) {
+      $("q").value = "";
+      onInput();
+    }
+  } else if (e.key === "ArrowDown" && document.activeElement === $("q") && state.hits.length) {
+    e.preventDefault();
+    selectTab("results");
+    setActive(0);
+  }
+}
+
+// ------------------------------------------------------------------ start
+
+function start() {
+  $("q").addEventListener("input", onInput);
+  $("cmd").addEventListener("submit", (e) => {
+    e.preventDefault();
+    ask($("q").value.trim());
+  });
+  $("addFolder").addEventListener("click", addFolder);
+  $("tabResults").addEventListener("click", () => selectTab("results"));
+  $("tabChat").addEventListener("click", () => selectTab("chat"));
+  $("vClose").addEventListener("click", closeViewer);
+  $("vOpen").addEventListener("click", () => state.view && invoke("open_file", { docId: state.view.doc_id }).catch((e) => showFatal(errText(e))));
+  $("vShow").addEventListener("click", () => state.view && invoke("show_in_folder", { docId: state.view.doc_id }).catch((e) => showFatal(errText(e))));
+  document.addEventListener("keydown", onKey);
+  listen("index-progress", onIndexProgress);
+  listen("ask-progress", onAskProgress);
+  refreshStatus();
+  $("q").focus();
+}
+
+start();

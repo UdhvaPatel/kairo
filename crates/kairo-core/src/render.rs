@@ -14,8 +14,8 @@
 use crate::answer::Answer;
 use crate::verify::Status;
 
-/// For the Tauri webview (week 9). No inline scripts or styles, nothing remote.
-#[allow(dead_code)] // consumed by the Tauri app config in week 9
+/// For the Tauri webview. No inline scripts or styles, nothing remote. The desktop app's
+/// `tauri.conf.json` must use exactly this policy (a test in `kairo-app` checks it).
 pub const CSP: &str = "default-src 'self'; img-src 'self' data: kairo:; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'";
 
 /// Standalone export page (`ask --html`): no scripts at all; only its own inline styles.

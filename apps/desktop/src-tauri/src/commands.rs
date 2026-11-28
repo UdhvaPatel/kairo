@@ -1,0 +1,708 @@
+//! Commands the webview may call (each allowed by name in `capabilities/default.json`).
+//! Everything heavy runs on a blocking thread; results are plain data, never file contents
+//! as HTML (answers excepted: those are checked and rendered by the core).
+
+use crate::{Core, Shared};
+use kairo_core::answer::{self, Backend, Prepared};
+use kairo_core::pipeline::{IndexReport, Progress};
+use kairo_core::search::Matched;
+use kairo_core::{render, view};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+const MAX_QUERY_CHARS: usize = 500;
+/// How long instant search waits for the core before reporting "busy" (indexing).
+const SEARCH_WAIT: Duration = Duration::from_millis(400);
+/// Chunks embedded per step; searches can run between steps.
+const EMBED_STEP: usize = 128;
+/// File types "Open" hands to the default app. Name-only entries (programs, scripts,
+/// shortcuts, …) are never opened from Kairo, only shown in their folder.
+const OPENABLE: &[&str] = &[
+    "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "txt", "md", "markdown", "csv",
+    "tsv", "json", "log", "eml",
+];
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("internal error: {e}"))?
+}
+
+fn check_query(q: &str) -> Result<String, String> {
+    let q = q.trim();
+    if q.chars().count() > MAX_QUERY_CHARS {
+        return Err(format!(
+            "Please keep it under {MAX_QUERY_CHARS} characters."
+        ));
+    }
+    Ok(q.to_string())
+}
+
+fn file_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string())
+}
+
+// ---------------------------------------------------------------- status
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Folder {
+    id: String,
+    path: String,
+    documents: u64,
+    indexed: u64,
+    name_only: u64,
+    errors: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Status {
+    version: String,
+    data_dir: String,
+    documents: u64,
+    chunks: u64,
+    vectors: usize,
+    pending_vectors: usize,
+    folders: Vec<Folder>,
+    indexing: bool,
+    database_encrypted: bool,
+    local_ai: Option<String>,
+    cloud_key: bool,
+}
+
+fn read_status(s: &Shared) -> Result<Status, String> {
+    let busy = s.indexing.load(Ordering::SeqCst);
+    let Some(app) = s.lock_within(Duration::from_millis(300))? else {
+        let cached = s.last_status.lock().ok().and_then(|c| c.clone());
+        return cached
+            .map(|mut c| {
+                c.indexing = busy;
+                c
+            })
+            .ok_or_else(|| "Kairo is busy indexing; try again in a moment".to_string());
+    };
+    let (documents, chunks) = app.store.counts().map_err(|e| e.to_string())?;
+    let folders = app
+        .store
+        .sources()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|f| Folder {
+            id: f.id,
+            path: f.path,
+            documents: f.documents,
+            indexed: f.indexed,
+            name_only: f.name_only,
+            errors: f.errors,
+        })
+        .collect();
+    let st = Status {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        data_dir: s.data_dir.display().to_string(),
+        documents,
+        chunks,
+        vectors: app.vectors.len(),
+        pending_vectors: app.pending_vectors().unwrap_or(0),
+        folders,
+        indexing: busy,
+        database_encrypted: kairo_store::encryption_available(),
+        local_ai: answer::local_ai_status().err(),
+        cloud_key: answer::cloud_key_saved(&s.data_dir),
+    };
+    drop(app);
+    if let Ok(mut c) = s.last_status.lock() {
+        *c = Some(st.clone());
+    }
+    Ok(st)
+}
+
+#[tauri::command]
+pub async fn status(core: State<'_, Core>) -> Result<Status, String> {
+    let s = core.get()?;
+    blocking(move || read_status(&s)).await
+}
+
+// ---------------------------------------------------------------- instant search
+
+#[derive(Debug, Serialize)]
+pub struct Hit {
+    doc_id: String,
+    chunk_id: String,
+    title: String,
+    path: String,
+    matched: &'static str,
+    kind: &'static str,
+    header: String,
+    snippet: String,
+    copies: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchOut {
+    hits: Vec<Hit>,
+    busy: bool,
+    ms: u64,
+    /// Set when meaning-based search failed and keyword results are shown instead.
+    note: Option<String>,
+}
+
+#[tauri::command]
+pub async fn search(core: State<'_, Core>, query: String) -> Result<SearchOut, String> {
+    let s = core.get()?;
+    let q = check_query(&query)?;
+    blocking(move || {
+        let t0 = Instant::now();
+        if q.is_empty() {
+            return Ok(SearchOut {
+                hits: vec![],
+                busy: false,
+                ms: 0,
+                note: None,
+            });
+        }
+        let Some(app) = s.lock_within(SEARCH_WAIT)? else {
+            return Ok(SearchOut {
+                hits: vec![],
+                busy: true,
+                ms: 0,
+                note: None,
+            });
+        };
+        let mode = app.default_mode();
+        let (results, note) = match app.search_mode(&q, 10, mode) {
+            Ok(r) => (r, None),
+            Err(e) => {
+                let r = app.search_mode(&q, 10, kairo_core::search::Mode::Keyword)?;
+                (r, Some(format!("Showing keyword matches only ({e}).")))
+            }
+        };
+        let hits = results
+            .into_iter()
+            .map(|r| Hit {
+                title: file_name(&r.path),
+                path: app.relative_path(&r.path),
+                kind: match r.matched {
+                    Matched::WordsAndMeaning => "both",
+                    Matched::Words => "words",
+                    Matched::Meaning => "meaning",
+                    Matched::Weak => "weak",
+                },
+                matched: r.matched.label(),
+                copies: r
+                    .duplicates
+                    .iter()
+                    .map(|d| app.relative_path(&d.path))
+                    .collect(),
+                doc_id: r.doc_id,
+                chunk_id: r.chunk_id,
+                header: r.header,
+                snippet: r.snippet,
+            })
+            .collect();
+        Ok(SearchOut {
+            hits,
+            busy: false,
+            ms: t0.elapsed().as_millis() as u64,
+            note,
+        })
+    })
+    .await
+}
+
+// ---------------------------------------------------------------- answers
+
+#[derive(Debug, Serialize)]
+pub struct SourceOut {
+    n: usize,
+    chunk_id: String,
+    title: String,
+    path: String,
+    header: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AnswerOut {
+    /// Checked answer rendered by the core's allowlist renderer (render.rs).
+    html: String,
+    abstained: bool,
+    confidence: Option<&'static str>,
+    as_of: Option<String>,
+    engine: String,
+    detail: String,
+    retrieve_ms: u64,
+    generate_ms: u64,
+    sources: Vec<SourceOut>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct AskProgress {
+    stage: &'static str,
+    /// Tokens written so far (the text itself is never sent before it is checked).
+    tokens: usize,
+}
+
+fn answer_out(app: &kairo_core::App, ans: &answer::Answer) -> AnswerOut {
+    AnswerOut {
+        html: render::answer_html(ans, |p| app.relative_path(p)),
+        abstained: ans.abstained,
+        confidence: ans.confidence.map(|c| c.label()),
+        as_of: ans.as_of.clone(),
+        engine: ans.engine.clone(),
+        detail: ans.detail.clone(),
+        retrieve_ms: ans.retrieve_ms,
+        generate_ms: ans.generate_ms,
+        sources: ans
+            .sources
+            .iter()
+            .map(|s| SourceOut {
+                n: s.n,
+                chunk_id: s.chunk_id.clone(),
+                title: file_name(&s.path),
+                path: app.relative_path(&s.path),
+                header: s.header.clone(),
+            })
+            .collect(),
+    }
+}
+
+struct AskGuard(Arc<Shared>);
+impl Drop for AskGuard {
+    fn drop(&mut self) {
+        self.0.asking.store(false, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+pub async fn ask(
+    core: State<'_, Core>,
+    handle: AppHandle,
+    question: String,
+    cloud: bool,
+) -> Result<AnswerOut, String> {
+    let s = core.get()?;
+    let q = check_query(&question)?;
+    if q.is_empty() {
+        return Err("Type a question first.".into());
+    }
+    if s.asking.swap(true, Ordering::SeqCst) {
+        return Err("Kairo is still answering the previous question.".into());
+    }
+    blocking(move || {
+        let _guard = AskGuard(s.clone());
+        let emit = |stage: &'static str, tokens: usize| {
+            let _ = handle.emit("ask-progress", AskProgress { stage, tokens });
+        };
+        emit("searching", 0);
+        let backend = if cloud {
+            Backend::Cloud
+        } else {
+            Backend::Local
+        };
+        // 1. Retrieve (holds the core ~100 ms).
+        let prepared = s.lock()?.prepare_answer(&q, backend)?;
+        let job = match prepared {
+            Prepared::Done(ans) => {
+                let app = s.lock()?;
+                return Ok(answer_out(&app, &ans));
+            }
+            Prepared::Generate(job) => job,
+        };
+        // 2. Generate without holding the core: search keeps working meanwhile.
+        emit("writing", 0);
+        let mut tokens = 0usize;
+        let generated = job.generate(&mut |_| {
+            tokens += 1;
+            if tokens % 8 == 0 {
+                emit("writing", tokens);
+            }
+        })?;
+        // 3. Verify and render (holds the core ~1 ms).
+        emit("checking", tokens);
+        let app = s.lock()?;
+        let ans = app.finish(generated);
+        Ok(answer_out(&app, &ans))
+    })
+    .await
+}
+
+// ---------------------------------------------------------------- viewer
+
+#[derive(Debug, Serialize)]
+pub struct SpanOut {
+    t: String,
+    m: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PassageOut {
+    chunk_id: String,
+    page: Option<u32>,
+    header: String,
+    spans: Vec<SpanOut>,
+    target: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ViewOut {
+    doc_id: String,
+    title: String,
+    path: String,
+    status: String,
+    skip_reason: Option<String>,
+    modified: String,
+    passages: Vec<PassageOut>,
+    masked: usize,
+    truncated: bool,
+    openable: bool,
+}
+
+fn openable(path: &str, status: &str) -> bool {
+    status == "indexed"
+        && Path::new(path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| OPENABLE.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+#[tauri::command]
+pub async fn open_passage(
+    core: State<'_, Core>,
+    chunk_id: String,
+    query: String,
+) -> Result<ViewOut, String> {
+    let s = core.get()?;
+    let q = check_query(&query)?;
+    blocking(move || {
+        let app = s
+            .lock_within(Duration::from_secs(3))?
+            .ok_or("Kairo is busy indexing; try again in a moment")?;
+        let v: view::DocView = app.view_chunk(&chunk_id, &q)?;
+        Ok(ViewOut {
+            openable: openable(&v.path, &v.status),
+            path: app.relative_path(&v.path),
+            doc_id: v.doc_id,
+            title: v.title,
+            status: v.status,
+            skip_reason: v.skip_reason,
+            modified: v.modified,
+            masked: v.masked,
+            truncated: v.truncated,
+            passages: v
+                .passages
+                .into_iter()
+                .map(|p| PassageOut {
+                    chunk_id: p.chunk_id,
+                    page: p.page,
+                    header: p.header,
+                    target: p.target,
+                    spans: p
+                        .spans
+                        .into_iter()
+                        .map(|x| SpanOut {
+                            t: x.text,
+                            m: x.mark,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
+    })
+    .await
+}
+
+/// The path of an indexed document, looked up by id (the webview never supplies paths).
+fn document_path(s: &Shared, doc_id: &str) -> Result<(PathBuf, String), String> {
+    let app = s
+        .lock_within(Duration::from_secs(3))?
+        .ok_or("Kairo is busy indexing; try again in a moment")?;
+    let info = app
+        .store
+        .document_info(doc_id)
+        .map_err(|e| e.to_string())?
+        .ok_or("this document is no longer in the index")?;
+    let path = PathBuf::from(&info.path);
+    if !path.is_file() {
+        return Err("the file has moved or been deleted since it was indexed".into());
+    }
+    Ok((path, info.status))
+}
+
+#[tauri::command]
+pub async fn open_file(
+    core: State<'_, Core>,
+    handle: AppHandle,
+    doc_id: String,
+) -> Result<(), String> {
+    let s = core.get()?;
+    blocking(move || {
+        let (path, status) = document_path(&s, &doc_id)?;
+        let p = path.to_string_lossy().to_string();
+        if !openable(&p, &status) {
+            return Err("Kairo only opens document files; use \"Show in folder\".".into());
+        }
+        handle
+            .opener()
+            .open_path(p, None::<&str>)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn show_in_folder(
+    core: State<'_, Core>,
+    handle: AppHandle,
+    doc_id: String,
+) -> Result<(), String> {
+    let s = core.get()?;
+    blocking(move || {
+        let (path, _) = document_path(&s, &doc_id)?;
+        handle
+            .opener()
+            .reveal_item_in_dir(path)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+// ---------------------------------------------------------------- folders & indexing
+
+#[derive(Debug, Clone, Serialize)]
+struct ReportOut {
+    files_seen: usize,
+    parsed: usize,
+    unchanged: usize,
+    name_only: usize,
+    failed: usize,
+    deleted: usize,
+    chunks: usize,
+    secret_chunks: usize,
+    secs: f64,
+    skipped: Vec<(String, usize)>,
+    name_only_reasons: Vec<(String, usize)>,
+    /// First failures (relative path, reason); the full list is in `not_indexed`.
+    failures: Vec<(String, String)>,
+}
+
+impl From<&IndexReport> for ReportOut {
+    fn from(r: &IndexReport) -> Self {
+        Self {
+            files_seen: r.files_seen,
+            parsed: r.parsed,
+            unchanged: r.unchanged,
+            name_only: r.name_only,
+            failed: r.rejected.len(),
+            deleted: r.deleted,
+            chunks: r.chunks_written,
+            secret_chunks: r.secret_chunks,
+            secs: r.secs,
+            skipped: r.skipped.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+            name_only_reasons: r
+                .name_only_reasons
+                .iter()
+                .map(|(k, v)| (k.clone(), *v))
+                .collect(),
+            failures: r.rejected.iter().take(20).cloned().collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct IndexEvent {
+    folder: String,
+    /// discovering | parsing | embedding | done | error
+    phase: &'static str,
+    done: usize,
+    total: usize,
+    message: Option<String>,
+    report: Option<ReportOut>,
+}
+
+/// Index `folder` on a background thread, reporting progress as `index-progress` events.
+fn start_indexing(handle: AppHandle, s: Arc<Shared>, folder: PathBuf) -> Result<(), String> {
+    if s.indexing.swap(true, Ordering::SeqCst) {
+        return Err("Kairo is already indexing a folder.".into());
+    }
+    std::thread::spawn(move || {
+        let name = folder.display().to_string();
+        let emit = |phase, done, total, message: Option<String>, report: Option<ReportOut>| {
+            let _ = handle.emit(
+                "index-progress",
+                IndexEvent {
+                    folder: name.clone(),
+                    phase,
+                    done,
+                    total,
+                    message,
+                    report,
+                },
+            );
+        };
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            .min(4);
+        let run = || -> Result<(), String> {
+            emit("discovering", 0, 0, None, None);
+            let mut last = Instant::now();
+            let rep = s
+                .lock()?
+                .index_folder_with(&folder, workers, &mut |p| match p {
+                    Progress::Discovered { to_parse, .. } => {
+                        emit("parsing", 0, to_parse, None, None)
+                    }
+                    Progress::Parsed { done, total } => {
+                        if done == total || last.elapsed() >= Duration::from_millis(150) {
+                            last = Instant::now();
+                            emit("parsing", done, total, None, None);
+                        }
+                    }
+                    Progress::Embedded { .. } => {}
+                })?;
+            let report = ReportOut::from(&rep);
+            // Deep lane in small steps, so instant search can run in between.
+            let total = s.lock()?.pending_vectors()?;
+            let mut done = 0usize;
+            let mut warning = None;
+            while done < total {
+                emit("embedding", done, total, None, Some(report.clone()));
+                match s.lock()?.embed_pending_with(EMBED_STEP, &mut |_| {}) {
+                    Ok(r) if r.embedded == 0 => break,
+                    Ok(r) => done += r.embedded,
+                    Err(e) => {
+                        warning = Some(format!(
+                            "Meaning-based search is unavailable ({e}); keyword search works."
+                        ));
+                        break;
+                    }
+                }
+            }
+            emit("done", done, total, warning, Some(report));
+            Ok(())
+        };
+        if let Err(e) = run() {
+            emit("error", 0, 0, Some(e), None);
+        }
+        s.indexing.store(false, Ordering::SeqCst);
+    });
+    Ok(())
+}
+
+/// Native folder picker (runs in Rust; the webview has no dialog permission), then indexing.
+#[tauri::command]
+pub async fn add_folder(
+    core: State<'_, Core>,
+    handle: AppHandle,
+) -> Result<Option<String>, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let picked = handle
+            .dialog()
+            .file()
+            .set_title("Choose a folder for Kairo to index")
+            .blocking_pick_folder();
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+        start_indexing(handle, s, path.clone())?;
+        Ok(Some(path.display().to_string()))
+    })
+    .await
+}
+
+/// Re-index a folder Kairo already knows, by id.
+#[tauri::command]
+pub async fn reindex(
+    core: State<'_, Core>,
+    handle: AppHandle,
+    folder_id: String,
+) -> Result<(), String> {
+    let s = core.get()?;
+    blocking(move || {
+        let path = s
+            .lock_within(Duration::from_secs(3))?
+            .ok_or("Kairo is busy; try again in a moment")?
+            .store
+            .source_path(&folder_id)
+            .map_err(|e| e.to_string())?
+            .ok_or("unknown folder")?;
+        start_indexing(handle, s, PathBuf::from(path))
+    })
+    .await
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotIndexed {
+    path: String,
+    status: String,
+    reason: String,
+}
+
+/// Files in a folder that are searchable by name only or failed, with the reason.
+#[tauri::command]
+pub async fn not_indexed(
+    core: State<'_, Core>,
+    folder_id: String,
+) -> Result<Vec<NotIndexed>, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let app = s
+            .lock_within(Duration::from_secs(3))?
+            .ok_or("Kairo is busy indexing; try again in a moment")?;
+        Ok(app
+            .store
+            .not_fully_indexed(&folder_id, 500)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|d| NotIndexed {
+                path: app.relative_path(&d.path),
+                status: d.status,
+                reason: d.skip_reason.unwrap_or_default(),
+            })
+            .collect())
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_document_files_open() {
+        assert!(openable(r"C:\d\Offer Letter.PDF", "indexed"));
+        assert!(openable(r"C:\d\notes.md", "indexed"));
+        for bad in [
+            r"C:\d\setup.exe",
+            r"C:\d\run.bat",
+            r"C:\d\link.lnk",
+            r"C:\d\page.html",
+            r"C:\d\macro.docm",
+            r"C:\d\noext",
+        ] {
+            assert!(!openable(bad, "indexed"), "{bad}");
+        }
+        assert!(
+            !openable(r"C:\d\report.pdf", "name_only"),
+            "name-only entries never open"
+        );
+        assert!(!openable(r"C:\d\report.pdf", "error"));
+    }
+
+    #[test]
+    fn long_queries_are_refused() {
+        assert_eq!(check_query("  hi  ").unwrap(), "hi");
+        assert!(check_query(&"x".repeat(MAX_QUERY_CHARS + 1)).is_err());
+    }
+}

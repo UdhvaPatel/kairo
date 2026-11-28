@@ -349,6 +349,76 @@ impl Store {
         Ok(out)
     }
 
+    /// Every content chunk of a document in reading order, for the built-in viewer. The
+    /// file-name chunk (`<doc>:name`) is left out.
+    pub fn document_chunks(&self, doc_id: &str) -> Result<Vec<ChunkDetail>> {
+        let mut st = self.conn.prepare(
+            "SELECT c.id, c.text, c.context_header, c.sensitivity, d.id, d.path, c.page
+             FROM chunks c JOIN documents d ON d.id = c.document_id
+             WHERE c.document_id = ?1 AND c.id <> ?1 || ':name' ORDER BY c.ord",
+        )?;
+        let rows = st.query_map(params![doc_id], |r| {
+            Ok(ChunkDetail {
+                chunk_id: r.get(0)?,
+                text: r.get(1)?,
+                context_header: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                sensitivity: r.get(3)?,
+                doc_id: r.get(4)?,
+                path: r.get(5)?,
+                page: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Path, title, status and skip reason of one document.
+    pub fn document_info(&self, doc_id: &str) -> Result<Option<DocumentInfo>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, path, title, status, skip_reason, mtime_ms FROM documents WHERE id = ?1",
+                params![doc_id],
+                DocumentInfo::from_row,
+            )
+            .optional()?)
+    }
+
+    /// Folders added to Kairo, with how many documents are indexed, name-only or failed.
+    pub fn sources(&self) -> Result<Vec<SourceInfo>> {
+        let mut st = self.conn.prepare(
+            "SELECT s.id, s.path,
+                    count(d.id),
+                    coalesce(sum(d.status = 'indexed'), 0),
+                    coalesce(sum(d.status = 'name_only'), 0),
+                    coalesce(sum(d.status = 'error'), 0)
+             FROM sources s LEFT JOIN documents d ON d.source_id = s.id
+             GROUP BY s.id ORDER BY s.added_at",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(SourceInfo {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                documents: r.get::<_, i64>(2)? as u64,
+                indexed: r.get::<_, i64>(3)? as u64,
+                name_only: r.get::<_, i64>(4)? as u64,
+                errors: r.get::<_, i64>(5)? as u64,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Documents that are not fully indexed (name only or failed), with the reason; errors
+    /// first, then by path. Shown in the app so nothing is skipped silently.
+    pub fn not_fully_indexed(&self, source_id: &str, limit: usize) -> Result<Vec<DocumentInfo>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, path, title, status, skip_reason, mtime_ms FROM documents
+             WHERE source_id = ?1 AND status <> 'indexed'
+             ORDER BY status = 'name_only', path LIMIT ?2",
+        )?;
+        let rows = st.query_map(params![source_id, limit as i64], DocumentInfo::from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn counts(&self) -> Result<(u64, u64)> {
         let d: i64 = self
             .conn
@@ -425,6 +495,40 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceInfo {
+    pub id: String,
+    pub path: String,
+    pub documents: u64,
+    pub indexed: u64,
+    pub name_only: u64,
+    pub errors: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentInfo {
+    pub id: String,
+    pub path: String,
+    pub title: String,
+    /// indexed | name_only | error
+    pub status: String,
+    pub skip_reason: Option<String>,
+    pub mtime_ms: i64,
+}
+
+impl DocumentInfo {
+    fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: r.get(0)?,
+            path: r.get(1)?,
+            title: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            status: r.get(3)?,
+            skip_reason: r.get(4)?,
+            mtime_ms: r.get::<_, Option<i64>>(5)?.unwrap_or(0),
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -581,6 +685,45 @@ mod tests {
             .query_row("SELECT count(*) FROM facts WHERE id='f2'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(user_fact, 1);
+    }
+
+    #[test]
+    fn viewer_and_folder_queries() {
+        let s = Store::open_in_memory(&KEY).unwrap();
+        seed(&s);
+        s.conn()
+            .execute_batch(
+                "INSERT INTO chunks (id, document_id, ord, text) VALUES ('d1:name','d1',99,'acme.pdf');
+                 INSERT INTO documents (id, source_id, path, status, skip_reason) VALUES
+                   ('d3','s1','C:/docs/big.zip','name_only','file too large'),
+                   ('d4','s1','C:/docs/bad.pdf','error','parser crashed');",
+            )
+            .unwrap();
+        let chunks = s.document_chunks("d1").unwrap();
+        let ids: Vec<&str> = chunks.iter().map(|c| c.chunk_id.as_str()).collect();
+        assert_eq!(ids, ["c1", "c2"], "reading order, no name chunk");
+        assert_eq!(s.document_info("d3").unwrap().unwrap().status, "name_only");
+        assert!(s.document_info("nope").unwrap().is_none());
+
+        let src = s.sources().unwrap();
+        assert_eq!(src.len(), 1);
+        assert_eq!(
+            (
+                src[0].documents,
+                src[0].indexed,
+                src[0].name_only,
+                src[0].errors
+            ),
+            (4, 2, 1, 1)
+        );
+        let skipped = s.not_fully_indexed("s1", 10).unwrap();
+        let paths: Vec<&str> = skipped.iter().map(|d| d.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            ["C:/docs/bad.pdf", "C:/docs/big.zip"],
+            "errors first"
+        );
+        assert_eq!(skipped[1].skip_reason.as_deref(), Some("file too large"));
     }
 
     #[test]

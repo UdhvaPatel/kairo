@@ -13,7 +13,7 @@ use kairo_parse::broker::{Broker, BrokerConfig, ParseError};
 use kairo_parse::{Kind, ParsedDoc};
 use kairo_secrets::{Sensitivity, mask};
 use kairo_store::{NewChunk, NewDocument};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -31,6 +31,17 @@ pub struct EmbedReport {
     pub secs: f64,
 }
 
+/// Progress of an indexing run, reported to the desktop app (and printed by the CLI).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Progress {
+    /// Discovery finished: files found, and how many of them need (re)parsing.
+    Discovered { files: usize, to_parse: usize },
+    /// Files parsed so far (successfully or not) out of `total`.
+    Parsed { done: usize, total: usize },
+    /// Chunks embedded so far (deep lane) out of `total`.
+    Embedded { done: usize, total: usize },
+}
+
 #[derive(Debug, Default)]
 pub struct IndexReport {
     pub files_seen: usize,
@@ -38,6 +49,10 @@ pub struct IndexReport {
     pub unchanged: usize,
     pub name_only: usize,
     pub rejected: Vec<(String, String)>,
+    /// Files skipped entirely, by reason (system files, build folders, cloud placeholders, …).
+    pub skipped: BTreeMap<String, usize>,
+    /// Files searchable by name only, by reason (too large, unsupported type, …).
+    pub name_only_reasons: BTreeMap<String, usize>,
     pub deleted: usize,
     pub chunks_written: usize,
     pub secret_chunks: usize,
@@ -159,6 +174,22 @@ impl App {
     }
 
     pub fn index_folder(&mut self, root: &Path, workers: usize) -> Result<IndexReport, String> {
+        self.index_folder_with(root, workers, &mut |p| {
+            if let Progress::Parsed { done, total } = p {
+                if done % COMMIT_EVERY == 0 {
+                    eprintln!("  … {done}/{total} parsed");
+                }
+            }
+        })
+    }
+
+    /// [`App::index_folder`] with a progress callback (the desktop app shows a progress bar).
+    pub fn index_folder_with(
+        &mut self,
+        root: &Path,
+        workers: usize,
+        on_progress: &mut dyn FnMut(Progress),
+    ) -> Result<IndexReport, String> {
         let t0 = Instant::now();
         let root = clean_path(root)?;
         let root_s = root.to_string_lossy().to_string();
@@ -178,6 +209,11 @@ impl App {
             .collect();
         let mut rep = IndexReport {
             files_seen: walked.files.len(),
+            skipped: walked
+                .skipped
+                .iter()
+                .map(|(r, n)| (r.describe().to_string(), *n))
+                .collect(),
             ..Default::default()
         };
         let mut jobs: Vec<Job> = Vec::new();
@@ -222,6 +258,7 @@ impl App {
             };
             if let Some(reason) = name_only_reason {
                 rep.name_only += 1;
+                *rep.name_only_reasons.entry(reason.clone()).or_default() += 1;
                 if unchanged_meta && state.as_ref().is_some_and(|s| s.status == "name_only") {
                     continue;
                 }
@@ -288,13 +325,18 @@ impl App {
         }
         drop(out_tx);
         let total = jobs.len();
+        on_progress(Progress::Discovered {
+            files: rep.files_seen,
+            to_parse: total,
+        });
         for j in jobs {
             let _ = job_tx.send(j);
         }
         drop(job_tx);
 
         let cfg = ChunkerConfig::default();
-        for (done, (job, outcome)) in out_rx.into_iter().enumerate() {
+        for (i, (job, outcome)) in out_rx.into_iter().enumerate() {
+            on_progress(Progress::Parsed { done: i + 1, total });
             let title = job
                 .path
                 .file_name()
@@ -362,7 +404,6 @@ impl App {
             if since_commit >= COMMIT_EVERY {
                 self.index.commit().map_err(|e| e.to_string())?;
                 since_commit = 0;
-                eprintln!("  … {}/{total} parsed", done + 1);
             }
         }
         for h in handles {
@@ -453,7 +494,31 @@ impl App {
     /// Secret chunks are embedded with secrets masked, so no vector encodes a secret.
     pub fn embed_pending(&mut self, progress: bool) -> Result<EmbedReport, String> {
         let t0 = Instant::now();
-        let todo = self.chunks_needing_vectors()?;
+        self.embed_pending_with(usize::MAX, &mut |p| {
+            if let (true, Progress::Embedded { done, total }) = (progress, p) {
+                eprintln!(
+                    "  … {done}/{total} chunks embedded ({:.1}/s)",
+                    done as f64 / t0.elapsed().as_secs_f64().max(1e-9)
+                );
+            }
+        })
+    }
+
+    /// Chunks that still need a vector (deep lane backlog).
+    pub fn pending_vectors(&self) -> Result<usize, String> {
+        Ok(self.chunks_needing_vectors()?.len())
+    }
+
+    /// [`App::embed_pending`] for at most `max` chunks, with a progress callback (after each
+    /// vector commit). The desktop app embeds in small steps so searches can run in between.
+    pub fn embed_pending_with(
+        &mut self,
+        max: usize,
+        on_progress: &mut dyn FnMut(Progress),
+    ) -> Result<EmbedReport, String> {
+        let t0 = Instant::now();
+        let mut todo = self.chunks_needing_vectors()?;
+        todo.truncate(max);
         let mut rep = EmbedReport::default();
         if todo.is_empty() {
             return Ok(rep);
@@ -488,18 +553,18 @@ impl App {
                 self.vectors.commit().map_err(|e| e.to_string())?;
                 self.mark_embedded(&uncommitted)?;
                 uncommitted.clear();
-                if progress {
-                    eprintln!(
-                        "  … {}/{} chunks embedded ({:.1}/s)",
-                        rep.embedded,
-                        todo.len(),
-                        rep.embedded as f64 / t0.elapsed().as_secs_f64()
-                    );
-                }
+                on_progress(Progress::Embedded {
+                    done: rep.embedded,
+                    total: todo.len(),
+                });
             }
         }
         self.vectors.commit().map_err(|e| e.to_string())?;
         self.mark_embedded(&uncommitted)?;
+        on_progress(Progress::Embedded {
+            done: rep.embedded,
+            total: todo.len(),
+        });
         rep.secs = t0.elapsed().as_secs_f64();
         Ok(rep)
     }

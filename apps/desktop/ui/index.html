@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kairo</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" aria-hidden="true"><span class="logo">K</span>Kairo</div>
+    <form id="cmd" class="cmd" autocomplete="off">
+      <input id="q" type="search" maxlength="500" spellcheck="false"
+             placeholder="Search your files, or press Enter to ask a question"
+             aria-label="Search your files or ask a question">
+      <label class="cloud" id="cloudLabel" title="Add an NVIDIA key first: kairo-core key set nvidia">
+        <input id="cloud" type="checkbox" disabled> Cloud AI
+      </label>
+      <button id="askBtn" type="submit" class="primary">Ask</button>
+    </form>
+    <kbd class="hint" title="Focus the search bar">Ctrl K</kbd>
+  </header>
+
+  <div id="fatal" class="fatal" role="alert" hidden></div>
+
+  <main class="layout">
+    <aside class="side" aria-label="Folders and indexing">
+      <section>
+        <h2>Folders</h2>
+        <ul id="folders" class="folders"></ul>
+        <button id="addFolder" type="button" class="wide">Add folder…</button>
+      </section>
+
+      <section id="progress" hidden aria-live="polite">
+        <h2>Indexing</h2>
+        <p id="progFolder" class="muted small ellipsis"></p>
+        <progress id="progBar" max="1" value="0"></progress>
+        <p id="progText" class="small"></p>
+        <div id="progReport" class="report small"></div>
+      </section>
+
+      <section id="skipped" hidden>
+        <h2 id="skippedTitle">Not fully indexed</h2>
+        <ul id="skippedList" class="skipped small"></ul>
+      </section>
+
+      <footer id="statusLine" class="status small muted"></footer>
+    </aside>
+
+    <section class="center">
+      <nav class="tabs" role="tablist">
+        <button id="tabResults" type="button" role="tab" aria-selected="true" aria-controls="results">Results</button>
+        <button id="tabChat" type="button" role="tab" aria-selected="false" aria-controls="chat">Answers <span id="chatCount" class="count"></span></button>
+      </nav>
+
+      <div id="results" class="pane" role="tabpanel">
+        <p id="resultsInfo" class="muted small"></p>
+        <ol id="hits" class="hits"></ol>
+        <div id="empty" class="empty">
+          <h1>Find anything in your files</h1>
+          <p>Type to search instantly. Press <kbd>Enter</kbd> to get an answer with citations, checked against your documents.</p>
+          <p class="muted small">Everything stays on this computer unless you turn on Cloud AI.</p>
+        </div>
+      </div>
+
+      <div id="chat" class="pane" role="tabpanel" hidden>
+        <div id="thread" class="thread"></div>
+        <p id="chatEmpty" class="muted">Ask a question in the bar above. Answers cite their sources; click a citation to see the passage.</p>
+      </div>
+    </section>
+
+    <aside id="viewer" class="viewer" hidden aria-label="Document viewer">
+      <header class="vhead">
+        <div class="vtitle">
+          <h2 id="vTitle" class="ellipsis"></h2>
+          <p id="vMeta" class="muted small ellipsis"></p>
+        </div>
+        <div class="vactions">
+          <button id="vOpen" type="button">Open</button>
+          <button id="vShow" type="button">Show in folder</button>
+          <button id="vClose" type="button" aria-label="Close viewer" title="Close (Esc)">✕</button>
+        </div>
+      </header>
+      <p id="vNote" class="note small" hidden></p>
+      <article id="vBody" class="vbody"></article>
+    </aside>
+  </main>
+</body>
+</html>

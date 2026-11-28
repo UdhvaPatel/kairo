@@ -144,7 +144,7 @@ fn floor(s: &str, mut i: usize) -> usize {
     i
 }
 
-fn is_term_char(c: char) -> bool {
+pub(crate) fn is_term_char(c: char) -> bool {
     c.is_alphanumeric() || ('\u{0900}'..='\u{0DFF}').contains(&c)
 }
 

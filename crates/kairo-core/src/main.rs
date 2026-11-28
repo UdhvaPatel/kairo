@@ -13,15 +13,8 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-mod answer;
-mod app;
-mod pipeline;
-mod render;
-mod scrub;
-mod search;
-mod verify;
-
-use app::{App, default_data_dir};
+use kairo_core::app::{App, default_data_dir};
+use kairo_core::{answer, render, search, verify};
 use kairo_ingest::filters::Filters;
 use kairo_ingest::walk::{default_threads, usable_cpus, walk};
 use kairo_ingest::{Decision, Reason};
