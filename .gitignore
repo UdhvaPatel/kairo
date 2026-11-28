@@ -55,3 +55,7 @@ spikes/sp3-sandbox/corpus/
 # SP-2 spike: downloaded models
 spikes/sp2-embeddings/models/
 spikes/sp2-embeddings/.venv/
+
+# SP-1 spike: downloaded llama.cpp builds and GGUF models
+spikes/sp1-llm/vendor/
+spikes/sp1-llm/models/

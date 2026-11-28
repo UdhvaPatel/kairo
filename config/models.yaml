@@ -44,14 +44,22 @@ local:
     sha256: null
 
   llm:
-    status: pending-spike-SP-1
-    runtime: llama.cpp
+    status: decided-SP-1 (docs/adr/0004-llm-backend.md); model choice per tier pending quality eval
+    runtime: llama.cpp (tested build b12823)
     backend_default: vulkan
-    backend_optional: [cuda]        # optional download, not in installer
+    backend_fallback: cpu
+    backend_optional: []            # CUDA dropped from MVP: +751 MB for 0-30% gain (SP-1)
+    gpu_settings:                    # VRAM-aware auto-config (SP-1)
+      flash_attention: true
+      ubatch_small_vram: 256         # GPUs with <= 6 GB VRAM
+      vram_safety_margin_mb: 1024
     tiers:
-      lite:     { id: null, size_class: "1-3B", quant: Q4_K_M }
-      standard: { id: null, size_class: "7-8B", quant: Q4_K_M }
-      pro:      { id: null, size_class: "7-8B", quant: Q5_K_M }
+      lite:     { id: null, size_class: "1-1.5B (opt-in)", quant: Q4_K_M, note: "local answers off by default" }
+      standard: { id: null, size_class: "3B", quant: Q4_K_M, note: "fully on 4-6 GB GPU" }
+      pro:      { id: null, size_class: "7-8B", quant: Q4_K_M, note: ">= 8 GB VRAM" }
+    tested:
+      - { file: Llama-3.2-3B-Instruct-Q4_K_M.gguf, sha256: 6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff }
+      - { file: Qwen2.5-7B-Instruct-Q4_K_M.gguf, sha256: 65b8fcd92af6b4fefa935c625d1ac27ea29dcb6ee14589c55a8f115ceaaa1423 }
     candidates: [nemotron-nano, llama-3.x-8b-instruct, qwen-7b-instruct]
     sha256: {}
 

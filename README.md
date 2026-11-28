@@ -489,9 +489,9 @@ The UI states honestly that **redaction is best-effort**. For truly sensitive wo
 ### 13.3 Hardware tiers
 | Tier | Hardware | Experience |
 |---|---|---|
-| **Lite** | 8 GB RAM, no GPU | Instant search + cited passages; AI answers via cloud (Balanced) or 1–3B model |
-| **Standard** | 16 GB RAM or Apple Silicon | Fully offline with 7–8B quantized model |
-| **Pro** | NVIDIA RTX GPU (8 GB+ VRAM) | Fast offline, local L2 graph extraction |
+| **Lite** | No discrete GPU (CPU / integrated GPU) | Instant search + cited passages; AI answers via cloud (Balanced) or an opt-in 1–1.5B model. SP-1: a 3B model needs 12–28 s to first token here |
+| **Standard** | Discrete GPU with 4–6 GB VRAM | **3B Q4 fully on GPU**: ~0.8 s to first token, ~50 tokens/s (SP-1, RTX 3050 4 GB) |
+| **Pro** | Discrete GPU with 8 GB+ VRAM (any vendor via Vulkan) | 7–8B Q4 fully on GPU, local L2 graph extraction (to be measured) |
 | **Enterprise** | Company GPU server | Self-hosted NIM, large models, shared knowledge |
 
 Hardware is detected on first run and a tier is recommended. **Models download after install, resumable, with SHA-256 verification**, so the installer stays small.
@@ -650,7 +650,7 @@ fact ← {chunk | user} · cached_answer ← {chunks}
 | Vector search | **LanceDB** (Rust) | Embedded, disk-based, fast |
 | Metadata / graph / facts | **SQLite + SQLCipher** (`rusqlite`) | Reliable, encrypted, single file |
 | Embeddings / rerank / small models | **ONNX Runtime** via `ort` (DirectML / CUDA / CoreML) + `tokenizers` | Fast on CPU & GPU, no Python |
-| Local LLM | **llama.cpp** via Rust bindings, **Vulkan backend by default**, CUDA optional download (Ollama optional) | Any GPU vendor, small installer, prompt caching, no network port |
+| Local LLM | **llama.cpp** via Rust bindings, **Vulkan backend by default** + CPU fallback; no CUDA in MVP (SP-1: Vulkan 76–107% of CUDA, +18 MB vs 751 MB); VRAM-aware auto-config (flash attention, ubatch 256, layers from free VRAM) | Any GPU vendor, small installer, prompt caching, no network port |
 | Parsing | pdfium (`pdfium-render`), `calamine`, zip + `quick-xml`, `mail-parser` | Rust-native, sandboxable |
 | OCR | Tesseract / PaddleOCR (ONNX) local; NVIDIA OCR cloud | |
 | File watching | `notify` | Cross-platform |
@@ -792,7 +792,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 | Embedding throughput (SP-2) | **CPU ≥ 30 chunks/s** (4 threads, int8) · **GPU ≥ 80 chunks/s** (DirectML) | Was 200/s, revised after measurement (ADR-0005) |
 | Query embedding latency | **< 10 ms** (CPU) | SP-2: 3.6 ms p50 |
 | Full search, answer lane retrieval (p95) | **< 300 ms** | |
-| First answer token, local warm (Standard) | **< 1.5 s** | Warm-up on hotkey |
+| First answer token, local warm (Standard) | **< 1.5 s** | SP-1: ~0.8 s derived for a 1,850-token prompt (3B, Vulkan, RTX 3050 4 GB) |
 | First answer token, cloud | **< 1.5 s** | |
 | Index size on disk | **≤ 30% of extracted text size** | int8/binary vectors |
 | Battery impact (idle, indexed) | Negligible | No polling; event-based watcher |
@@ -867,7 +867,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 
 | # | Spike | Question it answers | Pass criteria |
 |---|---|---|---|
-| SP-1 | GPU backend & installer size | Can local AI run on NVIDIA/AMD/Intel without a huge installer? | Vulkan llama.cpp ≥ 70% of CUDA speed on RTX; installer < 50 MB; CUDA as optional download |
+| SP-1 ✅ | GPU backend & installer size | Can local AI run on NVIDIA/AMD/Intel without a huge installer? | **Passed:** Vulkan 76–107% of CUDA speed (after tuning), +18 MB compressed vs CUDA 751 MB; no CUDA add-on in MVP ([ADR-0004](docs/adr/0004-llm-backend.md)) |
 | SP-2 ✅ | Multilingual embedding model | Which small model is fast enough on CPU and good in English + Hindi/Gujarati? | **multilingual-e5-small int8:** 92% R@1 / 98% R@5 multilingual (BM25 ~35%), 3.6 ms queries. **200 chunks/s target was unrealistic:** 33/s CPU, 95/s GPU (DirectML) ([ADR-0005](docs/adr/0005-embedding-model.md)) |
 | SP-3 ✅ | Windows parser sandbox | Does pdfium run sandboxed with no file/network access? | **Passed with AppContainer** (low integrity alone leaks files + network); all malicious files contained; overhead ~0.1 ms/file ([ADR-0006](docs/adr/0006-parser-sandbox.md)) |
 | SP-4 ✅ | Windows Search bootstrap | Can Rust read file names from the Windows Search index quickly? | **Index rejected:** parallel walk listed 227k files in 0.4–2.0 s vs index 15.7 s with 89% coverage and no D:\ ([ADR-0007](docs/adr/0007-file-discovery-bootstrap.md)) |
@@ -1068,7 +1068,10 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | S9 | Repeated questions recomputed | Semantic cache with lineage-based invalidation | P1 |
 | S10 | Indexing drains battery | Resource governor, pause on battery | P1 |
 | S11 | Changing embedding model forces full rebuild | Versioned embeddings, dual-index migration | P2 |
-| S12 | llama.cpp CUDA build needs several hundred MB of NVIDIA libraries, which breaks the installer target | Vulkan backend by default (NVIDIA/AMD/Intel); CUDA as optional download (SP-1) | P0 |
+| S12 | llama.cpp CUDA build needs several hundred MB of NVIDIA libraries, which breaks the installer target | ✅ SP-1: Vulkan default (+18 MB compressed vs CUDA 751 MB), 76–107% of CUDA speed; no CUDA in MVP | done |
+| S16 | Vulkan on small-VRAM GPUs collapses with default settings (SP-1: 1,500-token prompt 419 t/s; 7B 4.9 t/s, slower than CPU) | VRAM-aware auto-config: flash attention on, ubatch 256 on ≤ 6 GB, layers from free VRAM minus ≥ 1 GB margin; one-time self-benchmark | P0 |
+| S17 | Lite-tier machines (no discrete GPU) give slow local answers (3B: 12–28 s to first token) | Lead with instant search + cited passages; cloud or opt-in 1–1.5B model; test small models | P1 |
+| S18 | SP-1 measured speed only, not answer quality | Eval 3B vs 7B vs cloud answers (correctness, faithfulness, citations) in Phase 1 | P1 |
 | S13 | bge-m3 is not "small" (~570M params), too slow on laptop CPUs | ✅ SP-2: e5-small int8 chosen (92% R@1 multilingual, 8× faster than bge-m3) | done |
 | S15 | Embedding is the slowest indexing step (33 chunks/s CPU; ~55 min per 100k chunks) | Keyword-first indexing, priority queue, GPU (DirectML) when available, skip unchanged chunks; evaluate static embeddings as a fast first pass | P1 |
 | P13 | Hindi/Gujarati eval text written by Claude; set is small (60 questions) | Native-speaker review + real multilingual questions from volunteers | P1 |
