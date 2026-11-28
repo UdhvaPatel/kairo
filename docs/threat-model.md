@@ -59,7 +59,7 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 |---|---|---|---|---|---|---|
 | T1 | Prompt injection makes Kairo act or leak (Elevation/Info disclosure) | TA1 | TB2 | LLM has no tools/network; action layer with confirmation (§14.6) | Attack set in eval | ⬜ |
 | T2 | Exfiltration via rendered markdown images/links (Info disclosure) | TA1 | TB2 | Sanitized renderer, no remote images, CSP (§14.4) | Attack set + UI test | ⬜ |
-| T3 | Malicious file exploits parser (Elevation) | TA1 | TB1 | Sandboxed workers, limits, safe XML (§14.5) | Fuzzing + malformed corpus | 🔍 SP-3 |
+| T3 | Malicious file exploits parser (Elevation) | TA1 | TB1 | Sandboxed workers, limits, safe XML (§14.5) | Fuzzing + malformed corpus | 🟨 SP-3: AppContainer + job verified; fuzzing pending (ADR-0006) |
 | T4 | Website attacks local service (Spoofing/Elevation) | TA2 | TB4 | No TCP ports; pipes with user ACL (ADR-0002) | Port scan test in CI | 🟨 SP-5: 0 sockets verified; CI test pending |
 | T5 | MCP client dumps knowledge base (Info disclosure) | TA3 | TB3 | Consent, scopes, rate limits, dump detection (§14.7) | MCP attack tests | ⬜ (Phase 4) |
 | T6 | Stolen laptop reveals index (Info disclosure) | TA5 | n/a | SQLCipher; encrypted indexes; disk-encryption check (§14.8) | Disk inspection test | 🔍 SP-6 |
@@ -73,10 +73,10 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | T14 | Cloud proxy breach (Info disclosure) | TA6/TA7 | TB5 | No content stored; zero-retention logs; TLS pinning | Pen test (Phase 5) | ⬜ |
 | T15 | Deleted file survives in derived data (Info disclosure) | n/a | n/a | Lineage cascade + crypto-shredding (§15.3) | Deletion test in CI | ⬜ |
 | T16 | Indexing triggers mass cloud downloads (Denial of service/cost) | n/a | TB1 | Placeholder detection, skip by default | Real OneDrive test | 🔍 SP-7 |
-| T17 | Resource exhaustion from huge/zip-bomb files (Denial of service) | TA1 | TB1 | Size caps, decompression limits, worker time/memory limits | Malformed corpus | 🔍 SP-3 |
+| T17 | Resource exhaustion from huge/zip-bomb files (Denial of service) | TA1 | TB1 | Size caps, decompression limits, worker time/memory limits | Malformed corpus | 🟨 SP-3: 512 MB cap, timeout kill, zip-bomb & entity-bomb rejection verified |
 
 ## 6. Assumptions to verify
-- Windows low-integrity process + Job Object is enough to contain pdfium (SP-3)
+- ~~Windows low-integrity process + Job Object is enough to contain pdfium (SP-3)~~ ❌ **disproved**: low integrity still allows reading user files and network access. AppContainer + Job Object required (ADR-0006)
 - ~~Named pipes with current-user ACL are not reachable from browsers (SP-5)~~ ✅ confirmed (no TCP port; browsers can't open pipes)
 - **New (SP-5):** inherited `%LOCALAPPDATA%` permissions can be widened by third-party software. Kairo must set a protected DACL on its data dir
 - OS disk encryption is common among target users; we warn when it's off
@@ -86,3 +86,4 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 |---|---|---|
 | 2026-11-27 | v1 draft created in Phase 0 | founder |
 | 2026-11-27 | SP-5 results: T4/T11 verified; data-dir DACL control added | founder |
+| 2026-11-27 | SP-3 results: AppContainer chosen; low-IL rejected; T3/T17 verified in prototype | founder |

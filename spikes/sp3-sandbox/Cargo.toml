@@ -1,0 +1,30 @@
+# SP-3 spike: sandboxed document parser on Windows.
+# Throwaway prototype. See docs/spikes/README.md and docs/adr/0006-*.md.
+[package]
+name = "sp3-sandbox"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+serde_json = "1"
+pdfium-render = "0.8"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.37"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Isolation",
+  "Win32_System_Threading",
+  "Win32_System_JobObjects",
+  "Win32_System_Pipes",
+  "Win32_System_Diagnostics_Debug",
+] }
+
+[profile.release]
+opt-level = 3

@@ -262,7 +262,7 @@ Kairo runs as **several small processes, each with only the permissions it needs
 |---|---|---|---|
 | **kairo-app** | Rust + React | Window, hotkey, tray, UI, viewer, auto-update | No direct network from WebView; talks only to core |
 | **kairo-core** | Rust | Scheduling, file watching, indexes, query engine, policy, egress | Reads user-selected folders; writes only to Kairo data dir |
-| **kairo-parse** (worker pool) | Rust (+ pdfium) | Turns files into text + structure; OCR | **Sandboxed**: no network, read-only access to one file handle, memory/time limits; killed and restarted on crash |
+| **kairo-parse** (worker pool) | Rust (+ pdfium) | Turns files into text + structure; OCR | **AppContainer sandbox**: no file system, no network, receives bytes over a pipe; 512 MB / timeout limits; recycled every 200 files or on crash |
 | **kairo-llm** | llama.cpp (Rust bindings) | Local generation & extraction | No network, no tools; receives text, returns text |
 | **kairo-mcp** | Rust | MCP server for external AI agents | stdio transport; scoped, read-only, rate-limited token |
 | **Egress gateway** (module in core) | Rust | The **only** code allowed to open network connections | Host allowlist; privacy-level check; redaction; logs to privacy ledger |
@@ -558,7 +558,7 @@ Rule: **data crossing into the trusted zone is validated; data leaving is checke
 ### 14.5 Parser sandbox
 | Platform | Mechanism |
 |---|---|
-| Windows | Separate low-integrity process / AppContainer; Job Object (memory, CPU, no child processes); network blocked; one file handle passed in |
+| Windows | **AppContainer with zero capabilities** (low integrity alone is NOT enough: it can still read files and use the network, per SP-3) + Job Object (512 MB, no child processes, kill-on-close, UI limits); worker never opens files: bytes streamed over a pipe ([ADR-0006](docs/adr/0006-parser-sandbox.md)) |
 | macOS | Separate process with App Sandbox entitlements (no network), resource limits |
 | Linux | seccomp + namespaces (bubblewrap/landlock), rlimits |
 
@@ -867,7 +867,7 @@ Keyword index lives in Tantivy and vectors in LanceDB, both keyed by `chunk_id`.
 |---|---|---|---|
 | SP-1 | GPU backend & installer size | Can local AI run on NVIDIA/AMD/Intel without a huge installer? | Vulkan llama.cpp ≥ 70% of CUDA speed on RTX; installer < 50 MB; CUDA as optional download |
 | SP-2 | Multilingual embedding model | Which small model is fast enough on CPU and good in English + Hindi/Gujarati? | ≥ 200 chunks/s on a 4-core laptop CPU (int8); Recall@10 within 5 pts of the best model tested |
-| SP-3 | Windows parser sandbox | Does pdfium run in a low-integrity process with Job Object limits and no network? | Parses test PDFs; malformed/zip-bomb files killed by limits; network calls fail |
+| SP-3 ✅ | Windows parser sandbox | Does pdfium run sandboxed with no file/network access? | **Passed with AppContainer** (low integrity alone leaks files + network); all malicious files contained; overhead ~0.1 ms/file ([ADR-0006](docs/adr/0006-parser-sandbox.md)) |
 | SP-4 | Windows Search bootstrap | Can Rust read file names from the Windows Search index quickly? | 100k file names in < 10 s; fallback fast scan if service disabled |
 | SP-5 ✅ | Core process model | Separate background daemon vs core inside the app | **Passed:** separate daemon; p50 19 µs round trip; 6.8 MB; 0 sockets ([ADR-0008](docs/adr/0008-core-process-model-ipc.md)) |
 | SP-6 | Index encryption | Encrypted Tantivy `Directory` vs encrypted container | Overhead < 20% on search latency; key only in OS keychain |
@@ -1086,6 +1086,9 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | X13 | Redaction can miss personal data | Honest UI; Private as default for sensitive workspaces | P1 |
 | X14 | Team knowledge poisoning via corrections | Author-scoped corrections + review | P2 |
 | X15 | Stale permissions in Teams leak documents | Freshness checks; fail closed | P2 |
+| X17 | Low-integrity sandbox still allows reading user files and network access (found in SP-3) | AppContainer + Job Object for all parsers (ADR-0006) | P0 |
+| X18 | AppContainer worker can write its private container temp (data could persist between files) | Wipe container `AC` folder on each worker start; core never reads it | P1 |
+| X19 | Prebuilt PDFium binary is a supply-chain dependency | Pin sha256; track upstream security fixes; evaluate building PDFium in CI | P1 |
 | X16 | Data folder inherits `%LOCALAPPDATA%` permissions, which third-party software can widen (found in SP-5) | Protected DACL on data dir (user + SYSTEM) before writing anything | P0 |
 
 ### 30.3 Product & reach

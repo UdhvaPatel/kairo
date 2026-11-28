@@ -47,3 +47,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# SP-3 spike: downloaded binaries and generated test corpus
+spikes/sp3-sandbox/vendor/
+spikes/sp3-sandbox/corpus/

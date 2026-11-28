@@ -13,7 +13,7 @@ A **spike** is a small, time-boxed prototype that answers one risky question bef
 |---|---|---|---|---|
 | SP-1 | GPU backend & installer size | 2 | ADR-0004 | ⬜ |
 | SP-2 | Multilingual embedding model | 2 | ADR-0005 | ⬜ |
-| SP-3 | Windows parser sandbox | 3 | ADR-0006 | ⬜ |
+| SP-3 | Windows parser sandbox | 3 | [ADR-0006](../adr/0006-parser-sandbox.md) | ✅ passed (AppContainer required) |
 | SP-4 | Windows Search bootstrap | 1 | ADR-0007 | ⬜ |
 | SP-5 | Core process model & IPC | 2 | [ADR-0008](../adr/0008-core-process-model-ipc.md) | ✅ passed |
 | SP-6 | Index encryption | 2 | ADR-0009 | ⬜ |
