@@ -102,6 +102,28 @@ jobs:
           name: perf-report
           path: perf.md
 
+  fuzz:
+    name: Coverage-guided fuzzing (cargo-fuzz, 60 s per target)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo install cargo-fuzz --locked
+      - name: Fuzz each target
+        working-directory: fuzz
+        run: |
+          for t in fuzz_docx fuzz_pptx fuzz_xlsx fuzz_text; do
+            cargo +nightly fuzz run "$t" -- -max_total_time=60 -rss_limit_mb=1024 -timeout=5
+          done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: fuzz/artifacts/
+
   supply-chain:
     name: Dependency audit (cargo-deny)
     runs-on: ubuntu-latest

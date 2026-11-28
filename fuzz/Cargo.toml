@@ -1,0 +1,45 @@
+# Coverage-guided fuzzing (cargo-fuzz / libFuzzer). Needs the nightly toolchain:
+#   cargo +nightly fuzz run fuzz_docx -- -max_total_time=60
+# Runs in CI (job "fuzz"). Not part of the main workspace.
+[package]
+name = "kairo-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+kairo-parse = { path = "../crates/kairo-parse" }
+
+[[bin]]
+name = "fuzz_docx"
+path = "fuzz_targets/fuzz_docx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_pptx"
+path = "fuzz_targets/fuzz_pptx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_xlsx"
+path = "fuzz_targets/fuzz_xlsx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_text"
+path = "fuzz_targets/fuzz_text.rs"
+test = false
+doc = false
+bench = false

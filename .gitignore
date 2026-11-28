@@ -59,3 +59,8 @@ spikes/sp2-embeddings/.venv/
 # SP-1 spike: downloaded llama.cpp builds and GGUF models
 spikes/sp1-llm/vendor/
 spikes/sp1-llm/models/
+
+# cargo-fuzz outputs
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/

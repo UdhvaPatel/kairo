@@ -3,7 +3,7 @@
 > **The right answer, right when you need it.**
 > Kairo is your private memory for AI. Ask anything about your files, emails and notes and get answers with sources. Your data never leaves your computer.
 
-**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 3** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
+**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 4** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
 
 ---
 
@@ -889,6 +889,12 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
     - ⏳ SQLCipher build: CI job added; local build waits for Strawberry Perl (manual step 2b)
     - ⏳ Encrypted Tantivy Directory (port from SP-6): moved to start of week 4
 - **Week 4:** Sandboxed parse worker (design from SP-3); PDF (pdfium), DOCX, TXT/MD, XLSX/CSV, PPTX; fuzzing targets
+  - **Status (2026-11-28):**
+    - ✅ `kairo-index`: encrypted Tantivy directory (XChaCha20-Poly1305, 64 KiB blocks, shared 64 MB LRU cache), HKDF-derived index key, multilingual tokenizer (Hindi/Gujarati words kept whole), lenient query parsing, **delete + purge physically removes chunks** (7 tests)
+    - ✅ `kairo-parse`: pure parsers for DOCX (with headings), PPTX (per slide), XLSX (per sheet), text (UTF-8/UTF-16), plus PDF via PDFium in the worker; zip-bomb guard, DOCTYPE rejection, text cap; AppContainer + Job Object broker with timeouts, crash/hang recovery, recycling and the cloud-placeholder guard (7 unit + 6 sandbox tests)
+    - ✅ Fuzzing: stable mutation fuzzer in `cargo test` (raw + structure-aware; **0 panics in 40,000 inputs**), `cargo-fuzz` targets + nightly CI job
+    - 🔎 Fuzzing found **2 bugs in calamine 0.30.1** (XLSX): integer overflow on huge cell references and an unchecked shared-string index. Blocked by a new `xlsx_guard` validation pass (backlog X22)
+    - ⏳ PDF tests need `pdfium.dll` (skipped in CI until a download step is added)
 - **Week 5:** Tantivy keyword index + **instant lane**; parallel-walk discovery (SP-4); structure-aware chunker + context headers
 - **Week 6:** ONNX multilingual embeddings (model from SP-2) + encrypted int8 vector store (SP-6); hybrid retrieval + RRF; reranker
 - **Week 7:** llama.cpp runner (backend from SP-1; no network, warm-up on hotkey, prompt caching); egress gateway + NVIDIA BYO key; grounded generation with citations
@@ -1108,6 +1114,8 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | X17 | Low-integrity sandbox still allows reading user files and network access (found in SP-3) | AppContainer + Job Object for all parsers (ADR-0006) | P0 |
 | X18 | AppContainer worker can write its private container temp (data could persist between files) | Wipe container `AC` folder on each worker start; core never reads it | P1 |
 | X19 | Prebuilt PDFium binary is a supply-chain dependency | Pin sha256; track upstream security fixes; evaluate building PDFium in CI | P1 |
+| X22 | calamine 0.30.1 panics/overflows on crafted XLSX (found by Kairo's fuzzer: cell-reference integer overflow, unchecked shared-string index) | `xlsx_guard` validates references, row/column limits, shared-string indexes and dense sheet area before calamine; report upstream; keep fuzzing | P0 (mitigated) |
+| X23 | PDF parsing untested in CI (no pdfium.dll on runners) | CI step to download the pinned PDFium build and verify its sha256 | P1 |
 | X16 | Data folder inherits `%LOCALAPPDATA%` permissions, which third-party software can widen (found in SP-5) | Protected DACL on data dir (user + SYSTEM) before writing anything | P0 |
 
 ### 30.3 Product & reach
