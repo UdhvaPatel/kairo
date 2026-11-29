@@ -136,7 +136,7 @@ Kairo is a **downloadable desktop app** that:
 - [ ] **Hybrid search**: keyword + meaning-based search, with reranking
 - [ ] **Cited answers** (press Enter): every sentence links to file + page; **built-in viewer highlights the exact passage**
 - [ ] **"I don't know"** when there isn't enough evidence
-- [ ] **Model choice**: local model (offline) or NVIDIA cloud (bring your own key, stored in Windows Credential Manager)
+- [ ] **Model choice**: local model (offline) or a cloud model with your own key: NVIDIA, Anthropic, OpenAI, Google Gemini, Mistral, Groq or OpenRouter (ADR-0018; DPAPI-encrypted, one allowlisted host per request)
 - [ ] **File watcher** with incremental re-indexing
 - [ ] **Privacy dashboard + "Offline mode" switch** (blocks all network access, so users can prove it works offline)
 - [ ] **Multilingual search** (English + Indian languages) via a multilingual embedding model

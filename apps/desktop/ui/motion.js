@@ -1,91 +1,170 @@
-// Kairo UI motion: intro, tab ink, staggered entrances, scroll reveals.
-// Pure presentation. Every effect is skipped when the user prefers reduced motion, and
-// nothing here touches document content (CSP: no inline styles; CSSOM only).
+// Kairo UI motion and display preferences. Presentation only: nothing here touches document
+// content. CSP allows no inline styles, so dynamic values go through the CSSOM
+// (style.setProperty), which the policy permits.
 
-export const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const PREFS = { theme: "kairo-theme", motion: "kairo-motion", intro: "kairo-intro", seen: "kairo-intro-seen" };
+
+function read(key, fallback) {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function write(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage unavailable: the choice lasts for this session only.
+  }
+}
+
+export const prefs = {
+  get theme() { return read(PREFS.theme, "system"); },
+  get motion() { return read(PREFS.motion, "full"); },
+  get intro() { return read(PREFS.intro, "on"); },
+  set(name, value) {
+    write(PREFS[name], value);
+    applyPrefs();
+  },
+};
+
+/** Apply theme and motion preferences to <html>. */
+export function applyPrefs() {
+  const root = document.documentElement;
+  const theme = prefs.theme;
+  if (theme === "light" || theme === "dark") root.dataset.theme = theme;
+  else delete root.dataset.theme;
+  if (prefs.motion === "reduced") root.dataset.motion = "reduced";
+  else delete root.dataset.motion;
+}
+
+export const reduced = () =>
+  prefs.motion === "reduced" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ------------------------------------------------------------------ intro
 
-/** Play the launch intro (logo draws, spark ignites, wordmark rises), then reveal the app. */
-export function intro() {
+/**
+ * Launch intro: a page of text appears, one line is highlighted, the highlight becomes the
+ * bookmark, the K's arms point at it, the word "Kairo" rises, then the mark and the word fly
+ * into the sidebar. `onDone` runs when the app is interactive.
+ */
+export function intro(onDone) {
   const node = document.getElementById("intro");
-  if (!node) return;
-  const done = () => {
-    if (node.dataset.done) return;
-    node.dataset.done = "1";
-    node.classList.add("leaving");
-    document.body.classList.add("ready");
-    setTimeout(() => node.remove(), 650);
+  const body = document.body;
+  const finish = () => {
+    body.classList.remove("intro-on");
+    body.classList.add("ready");
+    onDone?.();
   };
-  if (reduced()) {
+  if (!node) return finish();
+  if (reduced() || prefs.intro === "off") {
     node.remove();
-    document.body.classList.add("ready");
-    return;
+    return finish();
   }
-  node.classList.add("play");
-  node.addEventListener("click", done, { once: true });
-  setTimeout(done, 1900);
+
+  body.classList.add("intro-on");
+  // The full intro plays the first time; afterwards a short one (mark settles, word rises).
+  const quick = read(PREFS.seen, "") === "1";
+  write(PREFS.seen, "1");
+  node.querySelectorAll(".intro-word span").forEach((sp, i) => sp.style.setProperty("--i", String(i)));
+  const lines = [...node.querySelectorAll(".intro-page i")];
+  const hit = lines.findIndex((l) => l.classList.contains("hit"));
+  lines.forEach((l, i) => {
+    l.style.setProperty("--i", String(i));
+    // Lines drift away from the highlighted one as it is lifted out of the page.
+    l.style.setProperty("--dy", `${(i - hit) * 9}px`);
+  });
+  node.classList.add(quick ? "quick" : "play");
+
+  let leaving = false;
+  const leave = (skipped) => {
+    if (leaving) return;
+    leaving = true;
+    if (skipped) node.classList.add("skip");
+    flyToSidebar(node);
+    body.classList.add("ready", "entering");
+    node.classList.add("out");
+    setTimeout(() => {
+      node.remove();
+      finish();
+      setTimeout(() => body.classList.remove("entering"), 900);
+    }, 800);
+  };
+  const timer = setTimeout(() => leave(false), quick ? 1250 : 3150);
+  const skip = () => {
+    clearTimeout(timer);
+    leave(true);
+  };
+  node.addEventListener("click", skip, { once: true });
+  window.addEventListener("keydown", skip, { once: true });
 }
 
-// ------------------------------------------------------------------ tabs
-
-/** Slide the tab underline to `tab`. */
-export function moveInk(tab) {
-  const ink = document.getElementById("tabInk");
-  if (!ink || !tab) return;
-  const nav = tab.parentElement.getBoundingClientRect();
-  const r = tab.getBoundingClientRect();
-  ink.style.setProperty("--x", `${r.left - nav.left}px`);
-  ink.style.setProperty("--w", `${r.width}px`);
+/** Set the transforms that carry the intro mark and word onto the sidebar brand. */
+function flyToSidebar(node) {
+  const logo = node.querySelector("#introLogo");
+  const word = node.querySelector("#introWord");
+  const mark = document.getElementById("brandMark");
+  const brandWord = document.getElementById("brandWord");
+  if (!logo || !mark) return;
+  // The sidebar mark shows the 64-unit grid's region x 10..56, y 8..56 (viewBox "10 8 46 48").
+  // In the 112 px intro box that region starts at (17.5, 14) px and is 80.5 px wide.
+  const unit = logo.offsetWidth / 64;
+  const l = logo.getBoundingClientRect();
+  const m = mark.getBoundingClientRect();
+  const s = m.width / (46 * unit);
+  logo.style.setProperty("--s", String(s));
+  logo.style.setProperty("--tx", `${m.left - l.left - s * 10 * unit}px`);
+  logo.style.setProperty("--ty", `${m.top - l.top - s * 8 * unit}px`);
+  if (word && brandWord) {
+    const w = word.getBoundingClientRect();
+    const b = brandWord.getBoundingClientRect();
+    if (!b.height || !w.height) {
+      // Collapsed sidebar: no word to land on, so it just fades.
+      word.style.setProperty("opacity", "0");
+      return;
+    }
+    const ws = b.height / w.height;
+    word.style.setProperty("--s", String(ws));
+    word.style.setProperty("--tx", `${b.left - w.left}px`);
+    word.style.setProperty("--ty", `${b.top - w.top}px`);
+  }
 }
 
-// ------------------------------------------------------------------ entrances
+// ------------------------------------------------------------------ navigation
 
-/** Give each child an index so CSS can stagger its entrance animation. */
-export function stagger(children, step = 1) {
+/** Slide the sidebar's active pill to `item`. */
+export function moveNavInk(item) {
+  const ink = document.getElementById("navInk");
+  if (!ink || !item) return;
+  ink.style.setProperty("--y", `${item.offsetTop}px`);
+  ink.classList.add("on");
+}
+
+/** Give children an index so CSS can stagger their entrance. */
+export function stagger(children, cap = 14) {
   let i = 0;
-  for (const c of children) c.style.setProperty("--i", String(Math.min(i++ * step, 14)));
+  for (const c of children) c.style.setProperty("--i", String(Math.min(i++, cap)));
 }
 
-const io =
-  "IntersectionObserver" in window
-    ? new IntersectionObserver(
-        (entries) => {
-          for (const e of entries) {
-            if (e.isIntersecting) {
-              e.target.classList.add("in");
-              io.unobserve(e.target);
-            }
-          }
-        },
-        { threshold: 0.08 },
-      )
-    : null;
-
-/** Fade elements up as they scroll into view (once). */
-export function reveal(nodes) {
-  for (const n of nodes) {
-    if (n.classList.contains("in")) continue;
-    n.classList.add("reveal");
-    if (!io || reduced()) n.classList.add("in");
-    else io.observe(n);
-  }
-}
-
-/** Shadow under the header once a pane is scrolled. */
-export function watchScroll(pane, target) {
-  const update = () => target.classList.toggle("scrolled", pane.scrollTop > 4);
-  pane.addEventListener("scroll", update, { passive: true });
-  update();
-}
-
-/** Thin progress line for the viewer's scroll position. */
+/** A thin progress line tracking a scroller's position. Returns an update function. */
 export function scrollProgress(scroller, bar) {
   const update = () => {
     const max = scroller.scrollHeight - scroller.clientHeight;
-    bar.style.setProperty("--p", String(max > 0 ? scroller.scrollTop / max : 0));
+    bar.style.setProperty("--p", String(max > 0 ? Math.min(1, scroller.scrollTop / max) : 0));
   };
   scroller.addEventListener("scroll", update, { passive: true });
-  new ResizeObserver(update).observe(scroller);
+  if ("ResizeObserver" in window) new ResizeObserver(update).observe(scroller);
   return update;
+}
+
+/** Set a progress bar's fill (0..1), or make it indeterminate with `null`. */
+export function setBar(wrap, fill, p) {
+  if (p == null) {
+    wrap.classList.add("indeterminate");
+  } else {
+    wrap.classList.remove("indeterminate");
+    fill.style.setProperty("--p", String(Math.max(0, Math.min(1, p))));
+  }
 }

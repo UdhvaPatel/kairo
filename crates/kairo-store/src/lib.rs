@@ -244,6 +244,14 @@ impl Store {
         Ok(())
     }
 
+    /// Forget a folder. Its documents must already be deleted ([`Store::delete_document`]).
+    pub fn delete_source(&self, source_id: &str) -> Result<bool> {
+        let n = self
+            .conn
+            .execute("DELETE FROM sources WHERE id = ?1", params![source_id])?;
+        Ok(n > 0)
+    }
+
     pub fn source_path(&self, source_id: &str) -> Result<Option<String>> {
         Ok(self
             .conn

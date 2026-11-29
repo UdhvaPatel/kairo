@@ -69,7 +69,10 @@ pub struct PrivacyOut {
     data_dir: String,
     models_dir: String,
     database_encrypted: bool,
-    cloud_key: bool,
+    /// The chosen cloud provider has a key (Cloud AI can be ticked).
+    cloud_ready: bool,
+    /// Name of the chosen cloud provider.
+    cloud_provider: String,
     /// None while detection is still running; Err text if it failed.
     system: Option<Result<SystemOut, String>>,
     ledger: Vec<LedgerRow>,
@@ -98,6 +101,8 @@ pub async fn privacy(core: State<'_, Core>) -> Result<PrivacyOut, String> {
             })
             .collect();
         let offline = app.offline()?;
+        let cloud_ready = app.cloud_ready();
+        let cloud_provider = app.cloud_provider().name.to_string();
         drop(app);
         let system = s.system.lock().ok().and_then(|g| {
             g.as_ref().map(|r| {
@@ -131,7 +136,8 @@ pub async fn privacy(core: State<'_, Core>) -> Result<PrivacyOut, String> {
             data_dir: s.data_dir.display().to_string(),
             models_dir: kairo_embed::default_models_dir().display().to_string(),
             database_encrypted: kairo_store::encryption_available(),
-            cloud_key: answer::cloud_key_saved(&s.data_dir),
+            cloud_ready,
+            cloud_provider,
             system,
             ledger,
             updates_configured: update::config().is_some(),
@@ -152,16 +158,80 @@ pub async fn set_offline(core: State<'_, Core>, on: bool) -> Result<bool, String
     .await
 }
 
+// ---------------------------------------------------------------- cloud AI providers
+
+#[derive(Debug, Serialize)]
+pub struct ProviderOut {
+    id: &'static str,
+    name: &'static str,
+    host: &'static str,
+    key_page: &'static str,
+    key_prefix: Option<&'static str>,
+    default_model: &'static str,
+    model: String,
+    has_key: bool,
+    selected: bool,
+}
+
+/// Settings → Cloud AI: every provider, whether a key is saved (never the key), its model.
 #[tauri::command]
-pub async fn set_cloud_key(core: State<'_, Core>, key: String) -> Result<(), String> {
+pub async fn cloud_providers(core: State<'_, Core>) -> Result<Vec<ProviderOut>, String> {
     let s = core.get()?;
-    blocking(move || answer::save_cloud_key(&s.data_dir, &key)).await
+    blocking(move || {
+        Ok(lock(&s)?
+            .cloud_providers()
+            .into_iter()
+            .map(|p| ProviderOut {
+                id: p.id,
+                name: p.name,
+                host: p.host,
+                key_page: p.key_page,
+                key_prefix: p.key_prefix,
+                default_model: p.default_model,
+                model: p.model,
+                has_key: p.has_key,
+                selected: p.selected,
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Save a provider's key (DPAPI) and make it the provider for cloud answers.
+#[tauri::command]
+pub async fn set_cloud_key(
+    core: State<'_, Core>,
+    provider: String,
+    key: String,
+) -> Result<(), String> {
+    let s = core.get()?;
+    blocking(move || {
+        answer::save_cloud_key(&s.data_dir, &provider, &key)?;
+        lock(&s)?.set_cloud_provider(&provider, None)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn remove_cloud_key(core: State<'_, Core>) -> Result<bool, String> {
+pub async fn remove_cloud_key(core: State<'_, Core>, provider: String) -> Result<bool, String> {
     let s = core.get()?;
-    blocking(move || answer::remove_cloud_key(&s.data_dir)).await
+    blocking(move || answer::remove_cloud_key(&s.data_dir, &provider)).await
+}
+
+/// Set a provider's model (empty = default) and, unless `select` is false, make it the
+/// provider for cloud answers.
+#[tauri::command]
+pub async fn set_cloud_provider(
+    core: State<'_, Core>,
+    provider: String,
+    model: Option<String>,
+    select: Option<bool>,
+) -> Result<(), String> {
+    let s = core.get()?;
+    blocking(move || {
+        lock(&s)?.set_cloud_provider_with(&provider, model.as_deref(), select.unwrap_or(true))
+    })
+    .await
 }
 
 // ---------------------------------------------------------------- models

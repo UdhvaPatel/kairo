@@ -24,7 +24,7 @@ Detailed controls live in [README §14](../README.md#14-security-design). This d
 | A1 | Source documents & emails (read, never modified) | Critical |
 | A2 | Derived data: chunk text, keyword index, vectors, graph, summaries, caches | Critical (equivalent to A1; vectors are partly invertible) |
 | A3 | Question history & privacy ledger | High |
-| A4 | Credentials: NVIDIA key, OAuth tokens, Kairo account token, DB encryption key | High |
+| A4 | Credentials: cloud AI keys (NVIDIA, Anthropic, OpenAI, Gemini, Mistral, Groq, OpenRouter; one DPAPI secret each, ADR-0018), OAuth tokens, Kairo account token, DB encryption key | High |
 | A5 | Update channel, signing keys, model files | Critical (compromise = code execution on all users) |
 | A6 | User corrections / facts | Medium (integrity matters most) |
 

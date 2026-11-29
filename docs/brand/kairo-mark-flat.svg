@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 8 46 48" width="460" height="480" role="img" aria-label="Kairo">
+  <!-- Mark without the tile, for light backgrounds: amber bookmark, ink chevron. -->
+  <path d="M13 11H25V53L19 47.5L13 53Z" fill="#F2B33D"/>
+  <path d="M28 32L40 11H52L40.5 32L52 53H40Z" fill="#111113"/>
+</svg>

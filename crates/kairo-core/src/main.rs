@@ -7,7 +7,7 @@
 //!   kairo-core search "<query>" [--data DIR] [--k N] [--mode keyword|vector|hybrid] [--rerank]
 //!   kairo-core search --json [--data DIR]             eval-harness mode: stdin {"query","k"} → stdout JSON
 //!   kairo-core ask "<question>" [--cloud] [--html FILE] [--data DIR]   checked, cited answer
-//!   kairo-core key set|remove nvidia                  store / delete the NVIDIA API key (DPAPI)
+//!   kairo-core key set|remove <provider>              store / delete a cloud AI key (DPAPI): nvidia, anthropic, openai, …
 //!   kairo-core ledger [--data DIR]                    what left this machine, when and why
 //!   kairo-core stats [--data DIR]
 //!   kairo-core offline on|off|status [--data DIR]    Offline mode: no network at all
@@ -299,7 +299,7 @@ fn ask(a: &Args) -> Result<(), String> {
     let app = App::open(&a.data)?;
     if a.cloud {
         eprintln!(
-            "(cloud: up to 5 short passages go to NVIDIA with secrets and personal data redacted; see `kairo-core ledger`)"
+            "(cloud: up to 5 short passages go to your chosen provider with secrets and personal data redacted; see `kairo-core ledger`)"
         );
     }
     let t = Instant::now();
@@ -406,32 +406,35 @@ fn ask(a: &Args) -> Result<(), String> {
 }
 
 fn key(a: &Args) -> Result<(), String> {
+    use kairo_egress::providers;
+    let ids: Vec<&str> = providers::PROVIDERS.iter().map(|p| p.id).collect();
+    let usage = format!("usage: kairo-core key set|remove <{}>", ids.join("|"));
     let action = a.positional.get(1).map(String::as_str);
-    let provider = a.positional.get(2).map(String::as_str);
-    if provider != Some("nvidia") {
-        return Err("usage: kairo-core key set|remove nvidia".into());
-    }
+    let p = a
+        .positional
+        .get(2)
+        .and_then(|id| providers::find(id))
+        .ok_or(usage.clone())?;
     let dir = &a.data;
     kairo_keys::secure_dir(dir).map_err(|e| e.to_string())?;
     match action {
         Some("set") => {
             eprintln!(
-                "Paste your NVIDIA API key (from build.nvidia.com) and press Enter. It won't be shown:"
+                "Paste your {} API key (from {}) and press Enter. It won't be shown:",
+                p.name, p.key_page
             );
             let k = kairo_keys::read_hidden_line().map_err(|e| e.to_string())?;
-            if !k.starts_with("nvapi-") || k.len() < 20 {
-                return Err("that doesn't look like an NVIDIA key (they start with nvapi-)".into());
-            }
-            kairo_keys::store_secret(dir, kairo_egress::nvidia::KEY_NAME, k.as_bytes())
-                .map_err(|e| e.to_string())?;
+            answer::save_cloud_key(dir, p.id, &k)?;
+            let app = App::open(dir)?;
+            app.set_cloud_provider(p.id, None)?;
             println!(
-                "Saved, encrypted for your Windows account only (DPAPI). Try: kairo-core ask \"...\" --cloud"
+                "Saved, encrypted for your Windows account only (DPAPI). {} now answers cloud questions. Try: kairo-core ask \"...\" --cloud",
+                p.name
             );
             Ok(())
         }
         Some("remove") => {
-            let existed = kairo_keys::delete_secret(dir, kairo_egress::nvidia::KEY_NAME)
-                .map_err(|e| e.to_string())?;
+            let existed = answer::remove_cloud_key(dir, p.id)?;
             println!(
                 "{}",
                 if existed {
@@ -442,7 +445,7 @@ fn key(a: &Args) -> Result<(), String> {
             );
             Ok(())
         }
-        _ => Err("usage: kairo-core key set|remove nvidia".into()),
+        _ => Err(usage),
     }
 }
 

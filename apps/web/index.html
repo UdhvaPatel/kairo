@@ -7,82 +7,64 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="referrer" content="no-referrer">
   <title>Kairo · The right answer, right when you need it</title>
-  <meta name="description" content="Kairo is your private memory for AI. Search your files instantly and get answers with sources. Your data never leaves your computer.">
-  <meta name="theme-color" content="#07080c">
+  <meta name="description" content="Kairo is your private memory for AI. Search your files as you type and get answers with sources, checked sentence by sentence. Your files stay on your computer unless you turn on Cloud AI.">
+  <meta name="theme-color" content="#f7f5f0">
   <meta property="og:title" content="Kairo · The right answer, right when you need it">
   <meta property="og:description" content="Private, instant search and cited answers over your own files. Works offline.">
-  <meta property="og:image" content="assets/icon-512.png">
   <link rel="icon" type="image/svg+xml" href="assets/kairo-mark.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
+  <script src="js.js"></script>
   <script defer src="main.js"></script>
 </head>
 <body>
   <svg class="defs" aria-hidden="true" focusable="false">
     <defs>
-      <linearGradient id="gTile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1D2132"/><stop offset="1" stop-color="#07080C"/></linearGradient>
-      <linearGradient id="gSpark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9AA8FF"/><stop offset="1" stop-color="#C38BFF"/></linearGradient>
-      <radialGradient id="gHalo" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#A99BFF" stop-opacity=".55"/><stop offset="1" stop-color="#A99BFF" stop-opacity="0"/></radialGradient>
       <symbol id="kmark" viewBox="0 0 64 64">
-        <rect width="64" height="64" rx="15" fill="url(#gTile)"/>
-        <rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#fff" stroke-opacity=".1"/>
-        <circle cx="43" cy="16.5" r="10" fill="url(#gHalo)"/>
-        <g fill="none" stroke="#F4F5F8" stroke-width="5.6" stroke-linecap="round"><path d="M22 16.5V47.5"/><path d="M23 34L35 23"/><path d="M29.2 28.4L42 47.5"/></g>
-        <circle cx="43" cy="16.5" r="4.3" fill="url(#gSpark)"/>
+        <rect width="64" height="64" rx="14" fill="#111113"/>
+        <path d="M13 11H25V53L19 47.5L13 53Z" fill="#F2B33D"/>
+        <path d="M28 32L40 11H52L40.5 32L52 53H40Z" fill="#F7F4EC"/>
       </symbol>
-      <symbol id="iSearch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></g></symbol>
-      <symbol id="iArrow" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></g></symbol>
-      <symbol id="iUp" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></g></symbol>
-      <symbol id="iBolt" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></symbol>
-      <symbol id="iQuote" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v10H9l-4 4z"/><path d="M9 9h6M9 12h4"/></g></symbol>
-      <symbol id="iCheck" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
-      <symbol id="iEye" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></g></symbol>
-      <symbol id="iGlobe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5S9.5 6.1 12 3.5z"/></g></symbol>
-      <symbol id="iWifiOff" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M8.5 16.2a5 5 0 0 1 7 0M5 12.6a10 10 0 0 1 4-2.4M19 12.6a10 10 0 0 0-3-2M2 9a15 15 0 0 1 4.5-2.8M22 9a15 15 0 0 0-9.5-3.9"/><circle cx="12" cy="19.5" r=".6" fill="currentColor"/></g></symbol>
-      <symbol id="iList" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.5" cy="6.5" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="17.5" r="1"/></g></symbol>
-      <symbol id="iLock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></g></symbol>
-      <symbol id="iBox" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></g></symbol>
-      <symbol id="iKey" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></g></symbol>
-      <symbol id="iShield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3l7 3v5.5c0 4.4-3 8-7 9.5-4-1.5-7-5.1-7-9.5V6z"/></symbol>
-      <symbol id="iSign" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.4-3 8-7 9.5-4-1.5-7-5.1-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></g></symbol>
-      <symbol id="iChip" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/></g></symbol>
-      <symbol id="iCloud" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.2 9.5 4.3 4.3 0 0 0 7 18z"/></symbol>
-      <symbol id="iFile" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></g></symbol>
-      <symbol id="iFolder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
-      <symbol id="iSpark" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></symbol>
-      <symbol id="iMask" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 12h.01M11 12h.01M15 12h.01"/></g></symbol>
-      <symbol id="iPlus" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></g></symbol>
+      <symbol id="kflat" viewBox="10 8 46 48">
+        <path d="M13 11H25V53L19 47.5L13 53Z" fill="#F2B33D"/>
+        <path d="M28 32L40 11H52L40.5 32L52 53H40Z" fill="currentColor"/>
+      </symbol>
+      <symbol id="iSearch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M19.5 19.5l-4.6-4.6"/></g></symbol>
+      <symbol id="iArrow" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></g></symbol>
+      <symbol id="iUp" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.5v-13"/><path d="M6.5 11L12 5.5 17.5 11"/></g></symbol>
+      <symbol id="iAsk" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4 3.5v-3.5h0a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M8.5 9h7M8.5 12h4.5"/></g></symbol>
+      <symbol id="iFolder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="iShield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M12 3.5l6.5 2.6v5.2c0 4.2-2.8 7.6-6.5 9.2-3.7-1.6-6.5-5-6.5-9.2V6.1z"/></symbol>
+      <symbol id="iGear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="2.8"/><path stroke-linejoin="round" d="M12 3.5l1.4 2.1 2.5-.5.5 2.5 2.1 1.4-1.1 2.3 1.1 2.3-2.1 1.4-.5 2.5-2.5-.5L12 20.5l-1.4-2.1-2.5.5-.5-2.5-2.1-1.4 1.1-2.3-1.1-2.3 2.1-1.4.5-2.5 2.5.5z"/></g></symbol>
+      <symbol id="iLock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></g></symbol>
+      <symbol id="iBox" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></g></symbol>
+      <symbol id="iSign" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l6.5 2.6v5.2c0 4.2-2.8 7.6-6.5 9.2-3.7-1.6-6.5-5-6.5-9.2V6.1z"/><path d="M9 12l2 2 4-4"/></g></symbol>
+      <symbol id="iGate" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6"/></g></symbol>
+      <symbol id="iFile" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/></g></symbol>
+      <symbol id="iWifiOff" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M8.5 16.2a5 5 0 0 1 7 0M5 12.6a10 10 0 0 1 4-2.4M19 12.6a10 10 0 0 0-3-2M2 9a15 15 0 0 1 4.5-2.8M22 9a15 15 0 0 0-9.5-3.9"/></g></symbol>
+      <symbol id="iList" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.5" cy="6.5" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="17.5" r="1"/></g></symbol>
+      <symbol id="iMask" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 12h.01M11 12h.01M15 12h.01"/></g></symbol>
     </defs>
   </svg>
 
-  <!-- Intro: once per visit; click or scroll to skip; off with reduced motion. -->
+  <!-- Intro, once per visit: a page of text, one line highlighted, the highlight becomes the
+       bookmark, the K's arms point at it. Click, scroll or press a key to skip. -->
   <div id="intro" class="intro" aria-hidden="true">
-    <div class="intro-glow"></div>
-    <div class="intro-stage">
-      <svg class="intro-mark" viewBox="0 0 64 64">
-        <rect class="i-tile" width="64" height="64" rx="15" fill="url(#gTile)"/>
-        <rect class="i-tile" x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#fff" stroke-opacity=".1"/>
-        <circle class="i-halo" cx="43" cy="16.5" r="10" fill="url(#gHalo)"/>
-        <g fill="none" stroke="#F4F5F8" stroke-width="5.6" stroke-linecap="round">
-          <path class="i-stroke s1" pathLength="1" d="M22 16.5V47.5"/>
-          <path class="i-stroke s2" pathLength="1" d="M23 34L35 23"/>
-          <path class="i-stroke s3" pathLength="1" d="M29.2 28.4L42 47.5"/>
-        </g>
-        <circle class="i-ring" cx="43" cy="16.5" r="4.3" fill="none" stroke="#B9A6FF" stroke-width="1"/>
-        <circle class="i-spark" cx="43" cy="16.5" r="4.3" fill="url(#gSpark)"/>
-      </svg>
-      <div class="intro-word"><span>k</span><span>a</span><span>i</span><span>r</span><span>o</span></div>
+    <div class="intro-center">
+      <div class="intro-logo">
+        <div class="intro-page"><i></i><i></i><i></i><i></i><i class="hit"><b class="hl"></b></i><i></i><i></i><i></i><i></i></div>
+        <span class="il-stem"></span>
+        <svg class="il-chev" viewBox="0 0 64 64"><path d="M28 32L40 11H52L40.5 32L52 53H40Z"/></svg>
+      </div>
+      <div class="intro-word"><span>K</span><span>a</span><span>i</span><span>r</span><span>o</span></div>
     </div>
   </div>
 
   <div class="progress" aria-hidden="true"><span id="scrollBar"></span></div>
-  <div class="bg" aria-hidden="true"><i class="orb o1"></i><i class="orb o2"></i><i class="grid"></i></div>
 
   <header class="nav" id="nav">
-    <a class="logo" href="#top" aria-label="Kairo home">
-      <svg class="mark"><use href="#kmark"/></svg><span>kairo</span>
-    </a>
+    <a class="logo" href="#top" aria-label="Kairo home"><svg class="mark" aria-hidden="true"><use href="#kflat"/></svg><span>Kairo</span></a>
     <nav class="links" id="links" aria-label="Main">
       <a href="#features">Features</a>
       <a href="#how">How it works</a>
@@ -91,168 +73,149 @@
       <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
     </nav>
-    <a class="btn btn-sm btn-light" href="#beta">Join the beta</a>
+    <a class="btn btn-sm btn-ink" href="#beta">Join the beta</a>
     <button class="menu" id="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="links"><span></span><span></span></button>
   </header>
 
   <main id="top">
     <!-- ========================================================= hero -->
     <section class="hero">
-      <a class="pill hero-in" href="#roadmap"><span class="dot"></span>Private beta for Windows<svg><use href="#iArrow"/></svg></a>
+      <p class="kicker hero-in"><span class="dot"></span>Private beta · Windows</p>
       <h1 class="hero-title" aria-label="The right answer, right when you need it.">
-        <span class="w">The</span> <span class="w">right</span> <span class="w">answer,</span><br>
-        <span class="w grad">right</span> <span class="w grad">when</span> <span class="w grad">you</span> <span class="w grad">need</span> <span class="w grad">it.</span>
+        <span class="line" aria-hidden="true"><span class="w">The</span> <span class="w hl-word"><span>right answer,</span></span></span>
+        <span class="line" aria-hidden="true"><span class="w">right</span> <span class="w">when</span> <span class="w">you</span> <span class="w">need</span> <span class="w">it.</span></span>
       </h1>
-      <p class="hero-sub hero-in">Kairo is your private memory for AI. Search every file on your computer as you type, and get answers with sources, checked sentence by sentence. Your data never leaves your machine.</p>
+      <p class="hero-sub hero-in">Kairo is your private memory for AI. Search every file in the folders you choose as you type, and get answers that cite the exact passage, checked sentence by sentence. Your files stay on your machine unless you turn on Cloud AI.</p>
       <div class="cta hero-in">
-        <a class="btn btn-primary" href="#beta">Join the private beta<svg><use href="#iArrow"/></svg></a>
-        <a class="btn btn-ghost" href="#how">See how it works</a>
+        <a class="btn btn-ink" href="#beta">Join the private beta<svg aria-hidden="true"><use href="#iArrow"/></svg></a>
+        <a class="btn btn-line" href="#how">See how it works</a>
       </div>
-      <p class="hero-note hero-in"><svg><use href="#iShield"/></svg>Works offline · No account needed · Free during beta</p>
+      <p class="hero-note hero-in">Works offline · No account · Free during the beta</p>
 
-      <!-- Live product demo (main.js types queries and plays the answer flow) -->
+      <!-- Live product demo: main.js types a search, shows results, then plays a cited answer. -->
       <div class="stage" id="stage">
-        <div class="window" id="demo" aria-label="Kairo app preview" role="img">
-          <div class="win-bar">
-            <span class="lights"><i></i><i></i><i></i></span>
-            <span class="win-title"><svg><use href="#kmark"/></svg>Kairo</span>
-          </div>
-          <div class="win-top">
-            <div class="d-brand"><svg><use href="#kmark"/></svg><span>kairo</span></div>
-            <div class="d-bar" id="dBar">
-              <svg class="d-ico"><use href="#iSearch"/></svg>
-              <span class="d-q" id="dQ"></span><span class="caret"></span>
-              <span class="d-kbd">Ctrl K</span>
-              <span class="d-ask">Ask<svg><use href="#iUp"/></svg></span>
-              <span class="d-scan"></span>
-            </div>
-          </div>
+        <div class="window" id="demo" role="img" aria-label="The Kairo app: searching files and answering with citations">
+          <div class="win-bar"><span class="win-title"><svg aria-hidden="true"><use href="#kmark"/></svg>Kairo</span><span class="win-ctrl"><i class="min"></i><i class="max"></i><i class="cls"></i></span></div>
           <div class="win-body">
             <aside class="d-side">
-              <div class="d-h">Folders</div>
-              <div class="d-folder"><svg><use href="#iFolder"/></svg><div><b>Client contracts</b><small>4,212 files indexed</small></div></div>
-              <div class="d-folder"><svg><use href="#iFolder"/></svg><div><b>Invoices FY25</b><small>868 files indexed</small></div></div>
-              <div class="d-status">
-                <span class="ok">Local AI: ready</span>
-                <span class="ok">Database: encrypted</span>
-                <span>Nothing has left this PC</span>
+              <div class="d-brand"><svg aria-hidden="true"><use href="#kflat"/></svg><span>Kairo</span></div>
+              <div class="d-nav">
+                <span class="d-item on" id="dNavS"><svg aria-hidden="true"><use href="#iSearch"/></svg>Search</span>
+                <span class="d-item" id="dNavA"><svg aria-hidden="true"><use href="#iAsk"/></svg>Ask</span>
+                <span class="d-item"><svg aria-hidden="true"><use href="#iFolder"/></svg>Library</span>
+                <span class="d-item"><svg aria-hidden="true"><use href="#iShield"/></svg>Privacy</span>
+                <span class="d-item"><svg aria-hidden="true"><use href="#iGear"/></svg>Settings</span>
               </div>
+              <ul class="d-health"><li class="ok">Local AI ready</li><li>Cloud AI not set up</li><li class="ok">Encrypted on disk</li></ul>
             </aside>
             <div class="d-main">
-              <div class="d-tabs"><span class="on" id="dTabR">Results</span><span id="dTabA">Answers</span><span>Privacy &amp; models</span><i id="dInk"></i></div>
-              <div class="d-pane" id="dResults">
+              <div class="d-pane" id="dSearch">
+                <div class="d-bar" id="dBar"><svg aria-hidden="true"><use href="#iSearch"/></svg><span class="d-q" id="dQ"></span><span class="caret"></span><span class="d-hint">Enter asks</span><span class="d-scan"></span></div>
                 <p class="d-info" id="dInfo"></p>
                 <ol class="d-hits" id="dHits"></ol>
-                <div class="d-empty" id="dEmpty"><svg><use href="#kmark"/></svg><b>Find anything in your files</b><small>Type to search. Press Enter for a cited answer.</small></div>
+                <div class="d-empty" id="dEmpty"><svg aria-hidden="true"><use href="#kflat"/></svg><b>What are you looking for?</b><small>Search 5,080 documents by words and by meaning.</small></div>
               </div>
-              <div class="d-pane" id="dAnswer" hidden>
-                <div class="d-q-bubble" id="dBubble"></div>
-                <div class="d-card" id="dCard"></div>
+              <div class="d-pane" id="dAsk" hidden>
+                <div class="d-thread" id="dThread"></div>
+                <div class="d-composer"><span class="d-compose-text">Ask a question about your files</span><span class="d-compose-bar"><span class="d-switch"><i></i></span><span class="d-engine">Cloud AI</span><span class="d-note">Answers are written on this computer.</span><span class="d-ask-btn" id="dAskBtn">Ask<svg aria-hidden="true"><use href="#iUp"/></svg></span></span></div>
               </div>
             </div>
           </div>
         </div>
-        <div class="stage-glow"></div>
       </div>
     </section>
 
-    <!-- ========================================================= formats marquee -->
-    <section class="marquee" aria-label="Supported file types">
+    <!-- ========================================================= formats -->
+    <section class="marquee" aria-label="Supported file types and languages">
       <div class="track">
-        <span>PDF</span><span>Word</span><span>Excel</span><span>PowerPoint</span><span>CSV</span><span>Markdown</span><span>Text</span><span>Email (.eml)</span><span>English</span><span>हिन्दी</span><span>ગુજરાતી</span>
-        <span aria-hidden="true">PDF</span><span aria-hidden="true">Word</span><span aria-hidden="true">Excel</span><span aria-hidden="true">PowerPoint</span><span aria-hidden="true">CSV</span><span aria-hidden="true">Markdown</span><span aria-hidden="true">Text</span><span aria-hidden="true">Email (.eml)</span><span aria-hidden="true">English</span><span aria-hidden="true">हिन्दी</span><span aria-hidden="true">ગુજરાતી</span>
+        <span>PDF</span><span>Word</span><span>Excel</span><span>PowerPoint</span><span>CSV</span><span>Markdown</span><span>Text</span><span>Email</span><span>English</span><span>हिन्दी</span><span>ગુજરાતી</span>
+        <span aria-hidden="true">PDF</span><span aria-hidden="true">Word</span><span aria-hidden="true">Excel</span><span aria-hidden="true">PowerPoint</span><span aria-hidden="true">CSV</span><span aria-hidden="true">Markdown</span><span aria-hidden="true">Text</span><span aria-hidden="true">Email</span><span aria-hidden="true">English</span><span aria-hidden="true">हिन्दी</span><span aria-hidden="true">ગુજરાતી</span>
       </div>
     </section>
 
     <!-- ========================================================= numbers -->
     <section class="numbers" aria-label="Measured results">
-      <div class="num reveal"><b data-count="7" data-suffix=" ms">7 ms</b><span>per keystroke across 5,000 files (p95)</span></div>
+      <div class="num reveal"><b data-count="7" data-suffix=" ms">7 ms</b><span>per keystroke across 5,000 files</span></div>
       <div class="num reveal"><b data-count="0">0</b><span>failures on our prompt-injection attack set</span></div>
-      <div class="num reveal"><b data-count="100" data-suffix="%">100%</b><span>recall on Hindi, Gujarati &amp; English search</span></div>
-      <div class="num reveal"><b data-count="14" data-suffix=" MB">14 MB</b><span>installer. Models download separately, verified</span></div>
-      <p class="foot reveal">Measured on Kairo's evaluation sets, on a 2022 laptop (Intel i7-12650H, no GPU in use).</p>
+      <div class="num reveal"><b data-count="100" data-suffix="%">100%</b><span>recall@10 on our Hindi, Gujarati and English search set</span></div>
+      <div class="num reveal"><b data-count="14" data-suffix=" MB">14 MB</b><span>installer; models download separately, verified</span></div>
+      <p class="foot reveal">Measured on Kairo's evaluation sets on a 2022 laptop (Intel i7-12650H). Keystroke time is the 95th percentile.</p>
     </section>
 
     <!-- ========================================================= features -->
     <section class="section" id="features">
       <header class="head reveal">
-        <span class="eyebrow">Features</span>
-        <h2>Everything you need to find,<br><span class="dim">and nothing you don't.</span></h2>
+        <p class="eyebrow">Features</p>
+        <h2>Everything you need to find, <em>and nothing you don't.</em></h2>
       </header>
-      <div class="bento">
-        <article class="tile t-wide reveal">
-          <div class="ico"><svg><use href="#iBolt"/></svg></div>
-          <h3>Instant results as you type</h3>
-          <p>File names and the passages inside them, ranked by words and by meaning. Faster than you can finish the sentence.</p>
-          <div class="viz viz-type" aria-hidden="true"><span class="vt-q">termination notice<i></i></span><span class="vt-r">acme_msa_2025.pdf <em>words + meaning</em></span><span class="vt-r">sharma_msa_2023.docx <em>words</em></span><span class="vt-r">northstar_msa.pdf <em>meaning</em></span></div>
-        </article>
-        <article class="tile reveal">
-          <div class="ico"><svg><use href="#iQuote"/></svg></div>
-          <h3>Answers with citations</h3>
-          <p>Press Enter for an answer where every sentence links to the exact passage it came from.</p>
-          <div class="viz viz-cite" aria-hidden="true">Either party may terminate with 30 days' notice <sup>1</sup> under the 2025 agreement <sup>2</sup>.</div>
-        </article>
-        <article class="tile reveal">
-          <div class="ico"><svg><use href="#iCheck"/></svg></div>
-          <h3>Checked, then shown</h3>
-          <p>Numbers and names are verified against the cited source. Wrong citations are corrected, unsupported sentences removed.</p>
-        </article>
-        <article class="tile reveal">
-          <div class="ico"><svg><use href="#iSpark"/></svg></div>
-          <h3>Says "I don't know"</h3>
-          <p>When your files don't contain the answer, Kairo tells you, instead of making one up.</p>
-        </article>
-        <article class="tile reveal">
-          <div class="ico"><svg><use href="#iEye"/></svg></div>
-          <h3>Built-in viewer</h3>
-          <p>Open any result and land on the passage, highlighted, without leaving the app.</p>
-        </article>
-        <article class="tile reveal">
-          <div class="ico"><svg><use href="#iGlobe"/></svg></div>
-          <h3>Speaks your languages</h3>
-          <p>English, हिन्दी and ગુજરાતી, including mixed-language documents and questions.</p>
-        </article>
-        <article class="tile t-wide reveal">
-          <div class="ico"><svg><use href="#iChip"/></svg></div>
-          <h3>Runs on the laptop you have</h3>
-          <p>Kairo checks your hardware and picks the right setup. A graphics card makes local answers fast; without one, search is still instant.</p>
-          <div class="tiers" aria-label="Hardware tiers">
-            <div><b>Lite</b><span>No GPU or &lt; 7 GB RAM · instant search, local answers on CPU</span></div>
-            <div><b>Standard</b><span>3.5–7.5 GB graphics memory · local answers in seconds</span></div>
-            <div><b>Pro</b><span>7.5 GB+ graphics memory · larger local models</span></div>
+      <div class="feature-grid">
+        <article class="feature big reveal">
+          <span class="f-num">01</span>
+          <h3>Results as you type</h3>
+          <p>File names and the passages inside them, ranked by your words and by what you mean. The matching words are marked, like a highlighter on the page.</p>
+          <div class="f-demo f-type" aria-hidden="true">
+            <span class="ft-q">termination notice<i></i></span>
+            <span class="ft-r"><b>acme_msa_2025.pdf</b> Either party may <mark>terminate</mark> with 30 days' written <mark>notice</mark>…</span>
+            <span class="ft-r"><b>sharma_msa_2023.docx</b> <mark>Termination</mark> for convenience requires 45 days' <mark>notice</mark>…</span>
           </div>
         </article>
-        <article class="tile reveal">
-          <div class="ico"><svg><use href="#iCloud"/></svg></div>
-          <h3>Cloud AI, only if you want it</h3>
-          <p>Bring your own NVIDIA key for harder questions. Only the question and a few passages are sent, secrets and personal data replaced first.</p>
+        <article class="feature reveal">
+          <span class="f-num">02</span>
+          <h3>Answers with citations</h3>
+          <p>Press Enter and every claim links to the exact passage it came from. Anything Kairo can't verify is removed or flagged.</p>
+          <div class="f-demo f-cite" aria-hidden="true">Either party may end the agreement with 30 days' notice<sup>1</sup>, replacing the 60 days in 2023<sup>2</sup>.</div>
         </article>
-        <article class="tile t-wide reveal">
-          <div class="ico"><svg><use href="#iFile"/></svg></div>
-          <h3>Reads the files you already have</h3>
-          <p>No importing, no reorganising. Re-indexing reads only what changed, and Kairo tells you exactly which files it couldn't read, and why.</p>
-          <div class="formats" aria-label="Supported formats"><span>PDF</span><span>DOCX</span><span>XLSX</span><span>PPTX</span><span>CSV</span><span>MD</span><span>TXT</span><span>EML</span></div>
+        <article class="feature reveal">
+          <span class="f-num">03</span>
+          <h3>Checked before you see it</h3>
+          <p>Numbers and names are verified against the cited source. Wrong citations are corrected; unsupported sentences are removed.</p>
+        </article>
+        <article class="feature reveal">
+          <span class="f-num">04</span>
+          <h3>Says "I don't know"</h3>
+          <p>When your files don't contain the answer, Kairo says so instead of making one up.</p>
+        </article>
+        <article class="feature reveal">
+          <span class="f-num">05</span>
+          <h3>Opens at the passage</h3>
+          <p>Click a result or a citation and the document opens beside it, scrolled to the highlighted passage.</p>
+        </article>
+        <article class="feature reveal">
+          <span class="f-num">06</span>
+          <h3>Speaks your languages</h3>
+          <p>English, हिन्दी and ગુજરાતી, including documents and questions that mix them.</p>
+        </article>
+        <article class="feature wide reveal">
+          <span class="f-num">07</span>
+          <h3>Bring your own cloud AI, only when you want it</h3>
+          <p>Answers are written on your computer. For harder questions, add your own key and turn on Cloud AI for that question: only the question and a few passages are sent, with secrets and personal data replaced first.</p>
+          <ul class="providers-list" aria-label="Supported providers"><li>NVIDIA</li><li>Anthropic</li><li>OpenAI</li><li>Google Gemini</li><li>Mistral</li><li>Groq</li><li>OpenRouter</li></ul>
+        </article>
+        <article class="feature reveal">
+          <span class="f-num">08</span>
+          <h3>Runs on the laptop you have</h3>
+          <p>Kairo checks your hardware and picks the right setup. Search is instant on any recent laptop; with a supported graphics card and Kairo's GPU engine, local answers take seconds.</p>
         </article>
       </div>
     </section>
 
-    <!-- ========================================================= how it works (sticky scroll story) -->
+    <!-- ========================================================= how it works -->
     <section class="section how" id="how">
       <header class="head reveal">
-        <span class="eyebrow">How it works</span>
-        <h2>Three steps. <span class="dim">All on your computer.</span></h2>
+        <p class="eyebrow">How it works</p>
+        <h2>Three steps, <em>all on your computer.</em></h2>
       </header>
       <div class="story">
         <ol class="steps">
           <li class="step" data-step="0">
             <span class="n">01</span>
             <h3>Add a folder</h3>
-            <p>Point Kairo at your contracts, invoices or research. File names are searchable within seconds; Kairo skips system folders, huge files and anything that looks like a secret.</p>
+            <p>Point Kairo at your contracts, invoices or research. File names are searchable within seconds. Kairo skips system folders, very large files and anything that looks like a secret, and tells you what it skipped.</p>
           </li>
           <li class="step" data-step="1">
             <span class="n">02</span>
             <h3>Kairo reads it, locally</h3>
-            <p>Each file is opened in a locked-down sandbox with no network and no access to your other files. The text is split into passages, understood by a small on-device model, and stored encrypted.</p>
+            <p>Each file is opened in a locked-down sandbox with no network and no access to your other files. Its text is split into passages, understood by a small on-device model and stored encrypted.</p>
           </li>
           <li class="step" data-step="2">
             <span class="n">03</span>
@@ -263,46 +226,43 @@
         <div class="visual" aria-hidden="true">
           <div class="vis" data-vis="0">
             <div class="v-folder"><svg><use href="#iFolder"/></svg><b>Client contracts</b><small>D:\Work\Clients</small></div>
-            <div class="v-files"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            <div class="v-count"><b>4,212</b> files found</div>
+            <div class="v-files"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <p class="v-cap"><b>4,212</b> files found · names searchable now</p>
           </div>
           <div class="vis" data-vis="1">
-            <div class="v-sandbox"><span class="v-lock"><svg><use href="#iLock"/></svg></span><div class="v-doc"><i></i><i></i><i></i><i></i></div><span class="v-tag">sandboxed · no network</span></div>
+            <div class="v-sandbox"><span class="v-lock"><svg><use href="#iLock"/></svg></span><div class="v-doc"><i></i><i></i><i></i><i></i><i></i></div><span class="v-tag">sandbox · no network</span></div>
             <div class="v-bar"><span></span></div>
-            <div class="v-count">Understanding meaning… <b>encrypted</b> on disk</div>
+            <p class="v-cap">Understanding meaning · stored <b>encrypted</b></p>
           </div>
           <div class="vis" data-vis="2">
-            <div class="v-ask"><svg><use href="#iSearch"/></svg>What notice period applies now?</div>
-            <div class="v-ans">30 days, under the 2025 agreement <sup>1</sup>, replacing the earlier 60 days <sup>2</sup>.<small><span class="ok">Confidence: High</span> · 2 sources</small></div>
+            <div class="v-q">What notice period applies now?</div>
+            <div class="v-ans">30 days, under the 2025 agreement<sup>1</sup>, which replaced the earlier 60 days<sup>2</sup>.<small><span class="ok">Confidence: High</span> · 2 sources</small></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ========================================================= privacy -->
-    <section class="section privacy" id="privacy">
-      <div class="privacy-grid">
+    <!-- ========================================================= privacy (ink band) -->
+    <section class="privacy" id="privacy">
+      <div class="privacy-in">
         <div class="reveal">
-          <span class="eyebrow">Privacy</span>
-          <h2>Nothing leaves<br><span class="dim">unless you say so.</span></h2>
+          <p class="eyebrow">Privacy</p>
+          <h2>Nothing leaves <em>unless you say so.</em></h2>
           <p class="lede">Kairo is built for people who can't send client files to the cloud. Search and local answers run entirely on your PC, and you can prove it.</p>
           <ul class="checks">
-            <li><svg><use href="#iWifiOff"/></svg><div><b>Offline mode</b><span>One switch blocks every network connection: no cloud answers, downloads or update checks.</span></div></li>
-            <li><svg><use href="#iList"/></svg><div><b>Privacy ledger</b><span>Every request that ever left your computer: when, where, how much and why. Never the content.</span></div></li>
-            <li><svg><use href="#iMask"/></svg><div><b>Secrets stay hidden</b><span>API keys, passwords, card, PAN and Aadhaar numbers are detected, masked in results and never sent anywhere.</span></div></li>
+            <li><svg aria-hidden="true"><use href="#iWifiOff"/></svg><div><b>Offline mode</b><span>One switch blocks every network connection: no cloud answers, downloads or update checks.</span></div></li>
+            <li><svg aria-hidden="true"><use href="#iList"/></svg><div><b>Privacy ledger</b><span>Every request that ever left your computer: when, where, how much and why. Never the content.</span></div></li>
+            <li><svg aria-hidden="true"><use href="#iMask"/></svg><div><b>Secrets stay hidden</b><span>Passwords, API keys and card numbers are masked everywhere and never sent. Aadhaar, PAN, phone numbers and emails are replaced before anything goes to a cloud model.</span></div></li>
           </ul>
         </div>
-        <div class="panel reveal" aria-hidden="true">
-          <div class="p-row">
-            <div><b>Offline mode</b><small>No network connections at all</small></div>
-            <span class="toggle" id="toggle"><i></i></span>
-          </div>
+        <div class="panel reveal" id="panel" aria-hidden="true">
+          <div class="p-row"><div><b>Offline mode</b><small>No network connections at all</small></div><span class="toggle" id="toggle"><i></i></span></div>
           <div class="p-ledger">
             <div class="p-h"><span>When</span><span>Where</span><span>Why</span><span>Sent</span></div>
-            <div class="p-r"><span>10:42</span><span>huggingface.co</span><span>model download</span><span>0.1 MB</span></div>
-            <div class="p-r"><span>10:42</span><span>us.cdn.hf.co</span><span>model download</span><span>0.1 MB</span></div>
-            <div class="p-r"><span>11:05</span><span>integrate.api.nvidia.com</span><span>cloud answer · 3 passages</span><span>4.2 KB</span></div>
-            <div class="p-off" id="pOff"><svg><use href="#iShield"/></svg>Offline: nothing can leave this computer</div>
+            <div class="p-r"><span>10:42</span><span>huggingface.co</span><span>model download</span><span>0.1 KB</span></div>
+            <div class="p-r"><span>10:42</span><span>us.cdn.hf.co</span><span>model download</span><span>0.1 KB</span></div>
+            <div class="p-r"><span>11:05</span><span>api.anthropic.com</span><span>cloud answer · 3 passages</span><span>4.2 KB</span></div>
+            <div class="p-off"><svg><use href="#iShield"/></svg>Offline: nothing can leave this computer</div>
           </div>
         </div>
       </div>
@@ -311,47 +271,47 @@
     <!-- ========================================================= security -->
     <section class="section" id="security">
       <header class="head reveal">
-        <span class="eyebrow">Security</span>
-        <h2>Engineered like it matters.<br><span class="dim">Because for you, it does.</span></h2>
+        <p class="eyebrow">Security</p>
+        <h2>Engineered like it matters, <em>because for you it does.</em></h2>
       </header>
       <div class="sec-grid">
-        <div class="sec reveal"><svg><use href="#iLock"/></svg><h3>Encrypted at rest</h3><p>Index, vectors and database are encrypted (XChaCha20-Poly1305, SQLCipher) with a key tied to your Windows account.</p></div>
-        <div class="sec reveal"><svg><use href="#iBox"/></svg><h3>Sandboxed file reading</h3><p>Documents are parsed in a Windows AppContainer with no network and no file access, so a malicious PDF goes nowhere.</p></div>
-        <div class="sec reveal"><svg><use href="#iShield"/></svg><h3>Prompt-injection defense</h3><p>Hidden instructions inside documents are removed before any model sees them. Tested against a dedicated attack set: zero leaks.</p></div>
-        <div class="sec reveal"><svg><use href="#iSign"/></svg><h3>Signed updates, pinned models</h3><p>Updates install only if their signature verifies. Every model file is checked against a pinned SHA-256 fingerprint.</p></div>
-        <div class="sec reveal"><svg><use href="#iKey"/></svg><h3>One door to the internet</h3><p>All network traffic goes through a single allowlisted gateway, which logs to the ledger before anything is sent.</p></div>
-        <div class="sec reveal"><svg><use href="#iFile"/></svg><h3>Complete deletion</h3><p>Delete a file and, on the next index, every trace goes with it: passages, vectors and index entries are purged, not just hidden.</p></div>
+        <div class="sec reveal"><svg aria-hidden="true"><use href="#iLock"/></svg><h3>Encrypted at rest</h3><p>Index, vectors and database are encrypted (XChaCha20-Poly1305, SQLCipher) with a key tied to your Windows account.</p></div>
+        <div class="sec reveal"><svg aria-hidden="true"><use href="#iBox"/></svg><h3>Sandboxed reading</h3><p>Documents are parsed in a Windows AppContainer with no network and no file access, so a malicious PDF goes nowhere.</p></div>
+        <div class="sec reveal"><svg aria-hidden="true"><use href="#iShield"/></svg><h3>Prompt-injection defence</h3><p>Instructions hidden inside documents are removed before any model sees them. Tested against a dedicated attack set: zero leaks.</p></div>
+        <div class="sec reveal"><svg aria-hidden="true"><use href="#iSign"/></svg><h3>Signed updates, pinned models</h3><p>Updates install only if their signature verifies. Every model file is checked against a pinned SHA-256 fingerprint.</p></div>
+        <div class="sec reveal"><svg aria-hidden="true"><use href="#iGate"/></svg><h3>One door to the internet</h3><p>All traffic goes through a single allowlisted gateway that writes to the ledger before anything is sent.</p></div>
+        <div class="sec reveal"><svg aria-hidden="true"><use href="#iFile"/></svg><h3>Complete deletion</h3><p>Remove a folder and every passage, vector and index entry from it is purged from disk, not just hidden.</p></div>
       </div>
     </section>
 
     <!-- ========================================================= who -->
     <section class="section" id="who">
       <header class="head reveal">
-        <span class="eyebrow">Who it's for</span>
-        <h2>For people whose files<br><span class="dim">are their work.</span></h2>
+        <p class="eyebrow">Who it's for</p>
+        <h2>For people whose files <em>are their work.</em></h2>
       </header>
       <div class="who">
-        <article class="person reveal"><h3>Lawyers</h3><p>Thousands of contracts and strict confidentiality.</p><q>What notice period applies now to the Sharma Traders contract?</q></article>
-        <article class="person reveal"><h3>Chartered accountants</h3><p>Invoices, GST filings and client emails.</p><q>Which Patel Packaging invoices are dated March 2025?</q></article>
-        <article class="person reveal"><h3>Consultants</h3><p>Years of project history across clients.</p><q>What did we agree with Northstar on liability?</q></article>
-        <article class="person reveal"><h3>Doctors &amp; researchers</h3><p>Records and papers that must stay private.</p><q>Which papers mention the dosage change?</q></article>
+        <article class="person reveal"><h3>Lawyers</h3><p>Thousands of contracts and strict confidentiality.</p><span class="ask-chip"><span>Ask</span>What notice period applies now to a supplier's contract?</span></article>
+        <article class="person reveal"><h3>Chartered accountants</h3><p>Invoices, GST filings and client emails.</p><span class="ask-chip"><span>Ask</span>Which invoices from this vendor are dated March 2025?</span></article>
+        <article class="person reveal"><h3>Consultants</h3><p>Years of project history across clients.</p><span class="ask-chip"><span>Ask</span>What did we agree with this client on liability?</span></article>
+        <article class="person reveal"><h3>Doctors &amp; researchers</h3><p>Records and papers that must stay private.</p><span class="ask-chip"><span>Ask</span>Which papers mention the dosage change?</span></article>
       </div>
     </section>
 
     <!-- ========================================================= roadmap -->
     <section class="section" id="roadmap">
       <header class="head reveal">
-        <span class="eyebrow">Roadmap</span>
+        <p class="eyebrow">Roadmap</p>
         <h2>Shipping in the open.</h2>
       </header>
       <div class="road">
         <div class="phase now reveal">
           <span class="tag">Now · private beta</span>
-          <ul><li>Instant search &amp; cited answers</li><li>PDF, Word, Excel, PowerPoint, text</li><li>Offline mode &amp; privacy ledger</li><li>Local AI + optional NVIDIA cloud</li><li>English, Hindi, Gujarati</li><li>Signed installer &amp; updates</li></ul>
+          <ul><li>Instant search and cited answers</li><li>PDF, Word, Excel, PowerPoint, text</li><li>Offline mode and privacy ledger</li><li>Local AI, or your own cloud key</li><li>English, Hindi, Gujarati</li><li>Windows installer, signature-checked updates</li></ul>
         </div>
         <div class="phase reveal">
           <span class="tag">Next · v1.0</span>
-          <ul><li>macOS</li><li>Email: Outlook, Gmail, mbox</li><li>OCR for scans and images</li><li>Knowledge graph &amp; multi-hop answers</li><li>Exact totals computed in code</li><li>MCP server for other AI tools</li></ul>
+          <ul><li>macOS</li><li>Email: Outlook, Gmail, mbox</li><li>OCR for scans and images</li><li>Knowledge graph and multi-step answers</li><li>Exact totals computed in code</li><li>MCP server for other AI tools</li></ul>
         </div>
         <div class="phase reveal">
           <span class="tag">Later · Teams</span>
@@ -363,53 +323,43 @@
     <!-- ========================================================= pricing -->
     <section class="section" id="pricing">
       <header class="head reveal">
-        <span class="eyebrow">Pricing</span>
-        <h2>Free while in beta.<br><span class="dim">Simple when we launch.</span></h2>
+        <p class="eyebrow">Pricing</p>
+        <h2>Free in beta, <em>simple at launch.</em></h2>
       </header>
       <div class="plans">
-        <article class="plan reveal">
-          <h3>Free</h3><div class="price">₹0</div><p class="who-for">For individuals</p>
-          <ul><li>2,000 files, one workspace</li><li>Instant search &amp; cited answers</li><li>Local models</li><li>Bring your own NVIDIA key</li></ul>
-        </article>
-        <article class="plan featured reveal">
-          <span class="badge">Recommended</span>
-          <h3>Pro</h3><div class="price">₹799<small>/month</small></div><p class="who-for">For professionals · $12 outside India</p>
-          <ul><li>Unlimited files &amp; workspaces</li><li>Email, OCR, knowledge graph</li><li>Cloud credits included</li><li>MCP server, high-stakes mode</li></ul>
-        </article>
-        <article class="plan reveal">
-          <h3>Teams</h3><div class="price">₹1,499<small>/user/mo</small></div><p class="who-for">For firms of 5–100</p>
-          <ul><li>Shared workspaces</li><li>Kairo Server (self-hosted)</li><li>Admin &amp; connectors</li></ul>
-        </article>
-        <article class="plan reveal">
-          <h3>Enterprise</h3><div class="price">Custom</div><p class="who-for">For regulated organisations</p>
-          <ul><li>On-premise GPU</li><li>SSO, SCIM, audit</li><li>MSI / Group Policy, SLA</li></ul>
-        </article>
+        <article class="plan reveal"><h3>Free</h3><div class="price">₹0</div><p class="who-for">For individuals</p><ul><li>2,000 files, one workspace</li><li>Instant search and cited answers</li><li>Local models</li><li>Your own cloud key</li></ul></article>
+        <article class="plan featured reveal"><span class="badge">Recommended</span><h3>Pro</h3><div class="price">₹799<small>/month</small></div><p class="who-for">For professionals · $12 outside India</p><ul><li>Unlimited files and workspaces</li><li>Email, OCR, knowledge graph</li><li>Cloud credits included</li><li>MCP server, high-stakes mode</li></ul></article>
+        <article class="plan reveal"><h3>Teams</h3><div class="price">₹1,499<small>/user/mo</small></div><p class="who-for">For firms of 5–100</p><ul><li>Shared workspaces</li><li>Kairo Server, self-hosted</li><li>Admin and connectors</li></ul></article>
+        <article class="plan reveal"><h3>Enterprise</h3><div class="price">Custom</div><p class="who-for">For regulated organisations</p><ul><li>On-premise GPU</li><li>SSO, SCIM, audit</li><li>MSI / Group Policy, SLA</li></ul></article>
       </div>
       <p class="fine reveal">Planned launch pricing. Yearly plans about 20% off. Everything is free during the private beta.</p>
     </section>
 
     <!-- ========================================================= FAQ -->
     <section class="section faq" id="faq">
-      <header class="head reveal"><span class="eyebrow">FAQ</span><h2>Questions,<br><span class="dim">answered.</span></h2><p class="lede">Something else on your mind? Ask when you join the beta.</p></header>
+      <header class="head reveal"><p class="eyebrow">FAQ</p><h2>Questions, <em>answered.</em></h2></header>
       <div class="qa">
-        <details class="reveal"><summary>Do my files ever leave my computer?</summary><p>No. Indexing, search and local answers run entirely on your PC. The only optional network uses are model downloads, update checks and Cloud AI if you add a key and tick it for a question. Every one of those is listed in the privacy ledger, and Offline mode blocks them all.</p></details>
-        <details class="reveal"><summary>How is this different from ChatGPT or Copilot?</summary><p>Kairo works over your own files, offline, and cites the exact passage behind every sentence. Unsupported sentences are removed before you see them, and when the answer isn't in your files, it says so.</p></details>
+        <details class="reveal"><summary>Do my files ever leave my computer?</summary><p>No. Indexing, search and local answers run entirely on your PC. The only optional network uses are model downloads, update checks and Cloud AI if you add a key and turn it on for a question. Each one is listed in the privacy ledger, and Offline mode blocks them all.</p></details>
+        <details class="reveal"><summary>How is this different from ChatGPT or Copilot?</summary><p>Kairo works over your own files, offline, and cites the exact passage behind each claim. Unsupported sentences are removed before you see them, anything it can't check is flagged, and when the answer isn't in your files, it says so.</p></details>
+        <details class="reveal"><summary>Which cloud AI providers can I use?</summary><p>NVIDIA, Anthropic, OpenAI, Google Gemini, Mistral, Groq and OpenRouter, with your own API key. Cloud AI is off unless you turn it on for a question, and you can choose the model.</p></details>
         <details class="reveal"><summary>Which files and languages does it understand?</summary><p>PDF, Word, Excel, PowerPoint, CSV, Markdown, text and .eml files, in English, Hindi and Gujarati. Scanned documents need OCR, which arrives in v1.0.</p></details>
-        <details class="reveal"><summary>What computer do I need?</summary><p>Windows 10 or 11. Any recent laptop gives instant search. An NVIDIA, AMD or Intel graphics card with 4 GB or more makes local answers fast; without one they take longer, or you can use Cloud AI.</p></details>
+        <details class="reveal"><summary>What computer do I need?</summary><p>Windows 10 or 11. Any recent laptop gives instant search. Local answers take about half a minute on a laptop processor; with a graphics card of 4 GB or more and Kairo's GPU engine they take seconds. Or use Cloud AI with your own key.</p></details>
         <details class="reveal"><summary>Is there a Mac version?</summary><p>Windows comes first because most of the professionals we build for use it. macOS is planned for v1.0.</p></details>
-        <details class="reveal"><summary>What does the beta cost?</summary><p>Nothing. Beta testers get Kairo free and help shape what ships.</p></details>
+        <details class="reveal"><summary>What does the beta cost?</summary><p>Nothing. Beta testers use Kairo free and help shape what ships.</p></details>
       </div>
     </section>
 
     <!-- ========================================================= CTA -->
     <section class="final" id="beta">
       <div class="final-card reveal">
-        <svg class="final-mark"><use href="#kmark"/></svg>
-        <h2>Your files, finally answerable.</h2>
-        <p>Join the private beta for Windows. We'll send an invite when your spot opens.</p>
-        <form class="signup" id="signup" novalidate>
-          <input id="email" type="email" required placeholder="you@company.com" aria-label="Email address" autocomplete="email">
-          <button class="btn btn-primary" type="submit">Request access<svg><use href="#iArrow"/></svg></button>
+        <svg class="final-mark" aria-hidden="true"><use href="#kmark"/></svg>
+        <h2>Your files, <em>finally answerable.</em></h2>
+        <p id="betaText">The private beta for Windows opens soon. Sign-ups will open on this page.</p>
+        <p class="soon" id="betaSoon">Waitlist opening soon</p>
+        <form class="signup" id="signup" novalidate hidden>
+          <label class="sr" for="email">Email address</label>
+          <input id="email" type="email" required placeholder="you@company.com" autocomplete="email">
+          <button class="btn btn-amber" type="submit">Request access<svg aria-hidden="true"><use href="#iArrow"/></svg></button>
         </form>
         <p class="form-msg" id="formMsg" role="status" aria-live="polite"></p>
       </div>
@@ -418,15 +368,16 @@
 
   <footer class="footer">
     <div class="f-top">
-      <a class="logo" href="#top" aria-label="Kairo home"><svg class="mark"><use href="#kmark"/></svg><span>kairo</span></a>
+      <a class="logo" href="#top" aria-label="Kairo home"><svg class="mark" aria-hidden="true"><use href="#kflat"/></svg><span>Kairo</span></a>
       <p>The right answer, right when you need it.</p>
     </div>
     <div class="f-cols">
       <div><h4>Product</h4><a href="#features">Features</a><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="#roadmap">Roadmap</a></div>
-      <div><h4>Trust</h4><a href="#privacy">Privacy</a><a href="#security">Security</a><a href="#faq">FAQ</a></div>
+      <div><h4>Trust</h4><a href="#privacy">Privacy</a><a href="#security">Security</a><a href="#privacy-notice">This site's privacy</a><a href="#faq">FAQ</a></div>
       <div><h4>Get Kairo</h4><a href="#beta">Join the beta</a></div>
     </div>
-    <div class="f-bottom"><span>© 2026 Kairo</span><span><svg><use href="#iShield"/></svg>This site sets no cookies and loads nothing from third parties.</span></div>
+    <p class="f-privacy" id="privacy-notice"><b>Privacy on this site.</b> This page sets no cookies, loads nothing from third parties and stores nothing about you. When the waitlist opens, your email will be used only to send your invite.</p>
+    <div class="f-bottom"><span>© 2026 Kairo</span><span>No cookies · no trackers · nothing from third parties</span></div>
   </footer>
 </body>
 </html>

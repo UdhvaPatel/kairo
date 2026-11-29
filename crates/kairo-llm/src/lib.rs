@@ -22,6 +22,8 @@ pub enum Error {
     Timeout(u64),
     #[error("worker exited")]
     Exited,
+    #[error("stopped")]
+    Cancelled,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -191,6 +193,23 @@ impl LocalLlm {
         temperature: f32,
         on_token: &mut dyn FnMut(&str),
     ) -> Result<Generation> {
+        self.generate_until(messages, max_tokens, temperature, on_token, &|| false)
+    }
+
+    /// [`LocalLlm::generate`], stopping with [`Error::Cancelled`] as soon as `stop` returns
+    /// true after a token. The worker is then mid-reply, so drop this `LocalLlm` (which shuts
+    /// the worker down) rather than reusing it.
+    pub fn generate_until(
+        &mut self,
+        messages: &[ChatMessage],
+        max_tokens: u32,
+        temperature: f32,
+        on_token: &mut dyn FnMut(&str),
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Generation> {
+        if stop() {
+            return Err(Error::Cancelled);
+        }
         self.send(&Request::Generate {
             messages: messages.to_vec(),
             max_tokens,
@@ -204,6 +223,9 @@ impl LocalLlm {
                 Event::Token { text } => {
                     on_token(&text);
                     out.text.push_str(&text);
+                    if stop() {
+                        return Err(Error::Cancelled);
+                    }
                 }
                 Event::Done {
                     prompt_tokens,

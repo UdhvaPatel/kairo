@@ -14,6 +14,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod nvidia;
+pub mod providers;
 
 use kairo_secrets::{Scanner, Sensitivity, mask};
 use sha2::{Digest, Sha256};
@@ -385,6 +386,28 @@ impl Gateway {
         chunk_ids: &[String],
         redactions: usize,
     ) -> Result<serde_json::Value, Error> {
+        let auth = format!("Bearer {bearer}");
+        self.post_json_with(
+            url,
+            &[("Authorization", auth.as_str())],
+            body,
+            purpose,
+            chunk_ids,
+            redactions,
+        )
+    }
+
+    /// [`Gateway::post_json`] with the provider's own headers (e.g. `x-api-key`). Header
+    /// values are never logged or put in the ledger.
+    pub fn post_json_with(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &serde_json::Value,
+        purpose: &str,
+        chunk_ids: &[String],
+        redactions: usize,
+    ) -> Result<serde_json::Value, Error> {
         if self.offline {
             return Err(Error::Offline);
         }
@@ -412,12 +435,15 @@ impl Gateway {
         })
         .map_err(|e| Error::Blocked(format!("privacy ledger unavailable: {e}")))?;
 
-        let mut resp = self
+        let mut req = self
             .agent
             .post(url)
-            .header("Authorization", &format!("Bearer {bearer}"))
             .header("Content-Type", "application/json")
-            .header("Accept", "application/json")
+            .header("Accept", "application/json");
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let mut resp = req
             .send(&payload[..])
             .map_err(|e| Error::Network(e.to_string()))?;
         let status = resp.status().as_u16();

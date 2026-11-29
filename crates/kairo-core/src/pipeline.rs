@@ -416,34 +416,69 @@ impl App {
 
         // Files that disappeared since the last run.
         for (doc_id, _path) in existing {
-            self.store
-                .delete_document(&doc_id)
-                .map_err(|e| e.to_string())?;
-            self.store
-                .conn()
-                .execute(
-                    "DELETE FROM chunks WHERE id = ?1",
-                    [format!("{doc_id}:name")],
-                )
-                .map_err(|e| e.to_string())?;
-            self.index
-                .delete_document(&doc_id)
-                .map_err(|e| e.to_string())?;
-            self.vectors.delete_document(&doc_id);
+            self.forget_document(&doc_id)?;
             rep.deleted += 1;
         }
+        self.commit_deletions(rep.deleted)?;
+        rep.secs = t0.elapsed().as_secs_f64();
+        Ok(rep)
+    }
+
+    /// Remove one document everywhere: store rows (lineage cascade), its file-name chunk,
+    /// keyword-index entries and vectors. Call [`App::commit_deletions`] afterwards.
+    fn forget_document(&mut self, doc_id: &str) -> Result<(), String> {
+        self.store
+            .delete_document(doc_id)
+            .map_err(|e| e.to_string())?;
+        self.store
+            .conn()
+            .execute(
+                "DELETE FROM chunks WHERE id = ?1",
+                [format!("{doc_id}:name")],
+            )
+            .map_err(|e| e.to_string())?;
+        self.index
+            .delete_document(doc_id)
+            .map_err(|e| e.to_string())?;
+        self.vectors.delete_document(doc_id);
+        Ok(())
+    }
+
+    /// Commit index and vector changes; after deletions, purge and compact so deleted text
+    /// and vectors leave nothing on disk.
+    fn commit_deletions(&mut self, deleted: usize) -> Result<(), String> {
         self.index.commit().map_err(|e| e.to_string())?;
         self.vectors.commit().map_err(|e| e.to_string())?;
         let tombstones = self.index.deleted_docs().map_err(|e| e.to_string())? as u64;
-        if rep.deleted > 0 || tombstones > (self.index.num_chunks() / 10).max(1000) {
+        if deleted > 0 || tombstones > (self.index.num_chunks() / 10).max(1000) {
             self.index.purge().map_err(|e| e.to_string())?;
         }
-        // Same rule for vectors: deleted files leave no vector on disk.
-        if rep.deleted > 0 || self.vectors.dead() > (self.vectors.len() / 10).max(1000) {
+        if deleted > 0 || self.vectors.dead() > (self.vectors.len() / 10).max(1000) {
             self.vectors.compact().map_err(|e| e.to_string())?;
         }
-        rep.secs = t0.elapsed().as_secs_f64();
-        Ok(rep)
+        Ok(())
+    }
+
+    /// Stop searching a folder: remove every document Kairo indexed from it (complete
+    /// deletion, README §15.3) and forget the folder. The files themselves are untouched.
+    /// Returns how many documents were removed.
+    pub fn remove_source(&mut self, source_id: &str) -> Result<usize, String> {
+        self.store
+            .source_path(source_id)
+            .map_err(|e| e.to_string())?
+            .ok_or("unknown folder")?;
+        let docs = self
+            .store
+            .documents_for_source(source_id)
+            .map_err(|e| e.to_string())?;
+        for (doc_id, _) in &docs {
+            self.forget_document(doc_id)?;
+        }
+        self.commit_deletions(docs.len().max(1))?;
+        self.store
+            .delete_source(source_id)
+            .map_err(|e| e.to_string())?;
+        Ok(docs.len())
     }
 }
 
@@ -689,5 +724,26 @@ mod tests {
             assert_eq!(app.vectors.len(), 2);
             assert_eq!(app.vectors.dead(), 0, "vectors compacted after deletion");
         }
+
+        // Removing the folder deletes everything indexed from it, but not the files.
+        let sources = app.store.sources().unwrap();
+        assert_eq!(sources.len(), 1);
+        let removed = app.remove_source(&sources[0].id).unwrap();
+        assert_eq!(
+            removed, 2,
+            "acme.txt and the secret file; memo.docx was deleted above"
+        );
+        assert!(app.store.sources().unwrap().is_empty());
+        assert_eq!(app.store.counts().unwrap(), (0, 0));
+        assert_eq!(app.store.rows_containing("90 days").unwrap(), 0);
+        assert!(app.search("acme notice", 5).unwrap().is_empty());
+        assert_eq!(app.index.num_chunks(), 0);
+        assert_eq!(app.index.deleted_docs().unwrap(), 0, "purged");
+        assert_eq!(app.vectors.len(), 0);
+        assert!(
+            d.join("acme.txt").exists(),
+            "the user's files are never touched"
+        );
+        assert!(app.remove_source(&sources[0].id).is_err(), "already gone");
     }
 }

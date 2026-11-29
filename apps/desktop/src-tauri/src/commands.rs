@@ -77,7 +77,10 @@ pub struct Status {
     indexing: bool,
     database_encrypted: bool,
     local_ai: Option<String>,
+    /// The chosen cloud provider has a key.
     cloud_key: bool,
+    /// Name of the chosen cloud provider.
+    cloud_provider: String,
     offline: bool,
     /// Debug builds only: open this tab at start (`KAIRO_DEV_TAB`), for screenshots in
     /// development without driving the UI.
@@ -127,7 +130,8 @@ fn read_status(s: &Shared) -> Result<Status, String> {
         indexing: busy,
         database_encrypted: kairo_store::encryption_available(),
         local_ai: answer::local_ai_status().err(),
-        cloud_key: answer::cloud_key_saved(&s.data_dir),
+        cloud_key: app.cloud_ready(),
+        cloud_provider: app.cloud_provider().name.to_string(),
         offline: app.offline().unwrap_or(true),
         dev_tab: if cfg!(debug_assertions) {
             std::env::var("KAIRO_DEV_TAB").ok()
@@ -318,6 +322,7 @@ pub async fn ask(
     if s.asking.swap(true, Ordering::SeqCst) {
         return Err("Kairo is still answering the previous question.".into());
     }
+    s.stop_ask.store(false, Ordering::SeqCst);
     blocking(move || {
         let _guard = AskGuard(s.clone());
         let emit = |stage: &'static str, tokens: usize| {
@@ -341,12 +346,19 @@ pub async fn ask(
         // 2. Generate without holding the core: search keeps working meanwhile.
         emit("writing", 0);
         let mut tokens = 0usize;
-        let generated = job.generate(&mut |_| {
-            tokens += 1;
-            if tokens % 8 == 0 {
-                emit("writing", tokens);
-            }
-        })?;
+        let stop = || s.stop_ask.load(Ordering::SeqCst);
+        let generated = job.generate_until(
+            &mut |_| {
+                tokens += 1;
+                if tokens % 8 == 0 {
+                    emit("writing", tokens);
+                }
+            },
+            &stop,
+        )?;
+        if stop() {
+            return Err(answer::STOPPED.into());
+        }
         // 3. Verify and render (holds the core ~1 ms).
         emit("checking", tokens);
         let app = s.lock()?;
@@ -354,6 +366,18 @@ pub async fn ask(
         Ok(answer_out(&app, &ans))
     })
     .await
+}
+
+/// Stop the answer being written: a local model stops at its next token; a cloud reply
+/// already requested is discarded when it arrives.
+#[tauri::command]
+pub async fn stop_answer(core: State<'_, Core>) -> Result<bool, String> {
+    let s = core.get()?;
+    let was = s.asking.load(Ordering::SeqCst);
+    if was {
+        s.stop_ask.store(true, Ordering::SeqCst);
+    }
+    Ok(was)
 }
 
 // ---------------------------------------------------------------- viewer
@@ -659,6 +683,27 @@ pub async fn reindex(
             .map_err(|e| e.to_string())?
             .ok_or("unknown folder")?;
         start_indexing(handle, s, PathBuf::from(path))
+    })
+    .await
+}
+
+/// Stop searching a folder: everything Kairo indexed from it is deleted (complete deletion);
+/// the files themselves are untouched. Returns how many documents were removed.
+#[tauri::command]
+pub async fn remove_folder(core: State<'_, Core>, folder_id: String) -> Result<usize, String> {
+    let s = core.get()?;
+    blocking(move || {
+        if s.indexing.load(Ordering::SeqCst) {
+            return Err("Wait for indexing to finish, then remove the folder.".into());
+        }
+        let n = s
+            .lock_within(Duration::from_secs(5))?
+            .ok_or("Kairo is busy; try again in a moment")?
+            .remove_source(&folder_id)?;
+        if let Ok(mut c) = s.last_status.lock() {
+            *c = None;
+        }
+        Ok(n)
     })
     .await
 }

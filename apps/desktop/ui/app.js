@@ -1,21 +1,26 @@
-// Kairo desktop UI. Plain ES module, no dependencies, no build step (ADR-0015).
+// Kairo desktop UI. Plain ES module, no dependencies, no build step (ADR-0015, ADR-0017).
 //
 // Safety rules for this file:
-// - Document text, file names and snippets are only ever inserted as text nodes.
+// - Document text, file names, paths and snippets are only ever inserted as text nodes.
 // - The one HTML input is the checked answer rendered by the core (render.rs). It is parsed
 //   inertly with DOMParser and rebuilt from a tag/attribute allowlist (defense in depth on
 //   top of the core's escaping and the CSP).
 // - Files are referred to by ids the core gave us; the UI never sends a path.
-// - Links in answers are shown as text and never opened.
+// - Links in answers are shown as text and never opened. API keys are never kept in the page:
+//   the input is cleared as soon as the key is handed to the core.
 
-import { intro, moveInk, reveal, scrollProgress, stagger, watchScroll } from "./motion.js";
+import { applyPrefs, intro, moveNavInk, prefs, reduced, scrollProgress, setBar, stagger } from "./motion.js";
+
+window.__kairoStarted = true; // boot.js: the module loaded
 
 const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
 const listen = tauri.event.listen;
 const $ = (id) => document.getElementById(id);
 
+const VIEWS = ["search", "ask", "library", "privacy", "settings"];
 const state = {
+  view: "search",
   query: "",
   searchSeq: 0,
   hits: [],
@@ -23,7 +28,17 @@ const state = {
   status: null,
   asking: false,
   answers: 0,
-  view: null,
+  viewDoc: null,
+  viewProgress: null,
+  openProvider: null,
+  focusProvider: false,
+  viewSeq: 0,
+  viewOpener: null,
+  knownFolders: new Set(),
+  stopping: false,
+  modalResolve: null,
+  modalReturn: null,
+  devShown: false,
 };
 
 // ------------------------------------------------------------------ helpers
@@ -35,16 +50,46 @@ function el(tag, cls, text) {
   return n;
 }
 
+function icon(id, cls) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  if (cls) svg.setAttribute("class", cls);
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", `#${id}`);
+  svg.appendChild(use);
+  return svg;
+}
+
 function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
 function plural(n, one, many) {
-  return `${n.toLocaleString()} ${n === 1 ? one : many || one + "s"}`;
+  const v = Number(n) || 0;
+  return `${v.toLocaleString()} ${v === 1 ? one : many || one + "s"}`;
 }
 
 function errText(e) {
   return typeof e === "string" ? e : (e && e.message) || String(e);
+}
+
+function baseName(p) {
+  return String(p).split(/[\\/]/).filter(Boolean).pop() || String(p);
+}
+
+function extOf(name) {
+  const m = /\.([a-z0-9]{1,5})$/i.exec(name);
+  return m ? m[1].toLowerCase() : "";
+}
+
+const GB = 1024 ** 3;
+function size(n) {
+  const v = Number(n) || 0;
+  if (v >= GB) return `${(v / GB).toFixed(1)} GB`;
+  if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)} MB`;
+  if (v >= 1024) return `${Math.round(v / 1024)} KB`;
+  return `${v} B`;
 }
 
 // Words worth highlighting (mirrors the core's view::query_terms closely enough for snippets).
@@ -105,114 +150,264 @@ function safeAnswer(html) {
   return frag;
 }
 
-// ------------------------------------------------------------------ status & folders
+// ------------------------------------------------------------------ banner, toast, modal
+
+function showFatal(msg) {
+  $("fatalText").textContent = msg;
+  $("fatal").hidden = false;
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  const t = $("toast");
+  clear(t);
+  t.appendChild(icon("iCheck"));
+  t.appendChild(el("span", null, msg));
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 3600);
+}
+
+/**
+ * In-page dialog. `rows` turns it into a list (no confirm button). Resolves true when the
+ * primary action is chosen.
+ */
+function modal({ title, text, ok = "Remove", cancel = "Cancel", danger = true, rows = null }) {
+  $("modalTitle").textContent = title;
+  $("modalText").textContent = text;
+  const list = $("modalList");
+  clear(list);
+  list.hidden = !rows;
+  if (rows) for (const r of rows) list.appendChild(r);
+  const okBtn = $("modalOk");
+  okBtn.hidden = Boolean(rows);
+  okBtn.textContent = ok;
+  okBtn.className = danger ? "btn danger solid" : "btn primary";
+  $("modalCancel").textContent = rows ? "Close" : cancel;
+  state.modalReturn = document.activeElement;
+  $("modal").hidden = false;
+  $("app").inert = true;
+  (rows ? $("modalCancel") : okBtn).focus();
+  return new Promise((resolve) => (state.modalResolve = resolve));
+}
+
+function closeModal(result) {
+  if ($("modal").hidden) return;
+  $("modal").hidden = true;
+  $("app").inert = false;
+  const r = state.modalResolve;
+  state.modalResolve = null;
+  if (state.modalReturn && document.contains(state.modalReturn)) state.modalReturn.focus();
+  if (r) r(result);
+}
+
+// Keep focus inside the dialog while it is open.
+function trapFocus(e) {
+  if ($("modal").hidden || e.key !== "Tab") return;
+  const items = [...$("modal").querySelectorAll("button:not([hidden])")];
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!$("modal").contains(document.activeElement)) {
+    e.preventDefault();
+    first.focus();
+  } else if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+// ------------------------------------------------------------------ views
+
+function show(view, opts = {}) {
+  if (!VIEWS.includes(view)) return;
+  state.view = view;
+  for (const v of VIEWS) {
+    $(`view-${v}`).hidden = v !== view;
+    const nav = document.querySelector(`.nav-item[data-view="${v}"]`);
+    if (v === view) {
+      nav.setAttribute("aria-current", "page");
+      moveNavInk(nav);
+    } else {
+      nav.removeAttribute("aria-current");
+    }
+  }
+  if (view !== "search" && view !== "ask") closeViewer(false);
+  if (view === "library") refreshStatus();
+  if (view === "privacy") refreshPrivacy();
+  if (view === "settings") refreshSettings();
+  if (opts.focus !== false) {
+    if (view === "search") requestAnimationFrame(() => $("q").focus());
+    if (view === "ask") requestAnimationFrame(() => $("askInput").focus());
+  }
+}
+
+// ------------------------------------------------------------------ status & library
 
 async function refreshStatus() {
   try {
     const s = await invoke("status");
     state.status = s;
-    $("fatal").hidden = true;
     renderStatus(s);
-    if (s.dev_tab && !state.devTabShown && ["results", "chat", "privacy"].includes(s.dev_tab)) {
-      state.devTabShown = true;
-      selectTab(s.dev_tab);
-    }
-    if (s.dev_query && !state.devQueryRun) {
-      state.devQueryRun = true;
-      const q = s.dev_query;
-      setTimeout(() => {
-        $("q").value = q.replace(/\?\?$/, "?").replace(/!!$/, "");
-        if (q.endsWith("??")) ask($("q").value.trim());
-        else onInput();
-        if (q.endsWith("!!")) setTimeout(() => $("hits").querySelector(".hit")?.click(), 900); // open the viewer
-      }, 2200); // after the intro
-    }
+    devHooks(s);
   } catch (e) {
     const msg = errText(e);
-    if (/busy/i.test(msg)) {
-      setTimeout(refreshStatus, 1000); // indexing or warming up: not an error
-    } else {
-      showFatal(`Kairo could not open its data folder: ${msg}`);
-    }
+    if (/busy/i.test(msg)) setTimeout(refreshStatus, 1000); // indexing or warming up
+    else showFatal(`Kairo could not open its data folder: ${msg}`);
   }
 }
 
-function showFatal(msg) {
-  const f = $("fatal");
-  f.textContent = msg;
-  f.hidden = false;
+function devHooks(s) {
+  if (state.devShown) return;
+  state.devShown = true;
+  const tabs = { results: "search", chat: "ask", privacy: "privacy", settings: "settings", library: "library", search: "search", ask: "ask" };
+  if (s.dev_tab && tabs[s.dev_tab]) show(tabs[s.dev_tab], { focus: false });
+  if (s.dev_query) {
+    const q = s.dev_query;
+    setTimeout(() => {
+      if (q.endsWith("??")) {
+        ask(q.slice(0, -1));
+      } else {
+        $("q").value = q.replace(/!!$/, "");
+        show("search");
+        onInput();
+        if (q.endsWith("!!")) setTimeout(() => $("hits").querySelector(".hit")?.click(), 900);
+      }
+    }, 600);
+  }
 }
 
 function renderStatus(s) {
+  // Library
   const list = $("folders");
   clear(list);
+  let issues = 0;
   for (const f of s.folders) {
-    const li = el("li");
-    const name = f.path.split(/[\\/]/).filter(Boolean).pop() || f.path;
-    const p = el("div", "fpath ellipsis", name);
-    p.title = f.path;
-    li.appendChild(p);
-    li.appendChild(el("div", "small muted", `${plural(Number(f.indexed), "file")} indexed`));
-    const row = el("div", "frow small");
     const notFull = Number(f.name_only) + Number(f.errors);
+    issues += Number(f.errors);
+    const li = el("li", state.knownFolders.has(f.id) ? "folder" : "folder new");
+    li.dataset.id = f.id;
+    const ico = el("div", "f-ico");
+    ico.appendChild(icon("iLibrary"));
+    li.appendChild(ico);
+    const main = el("div", "f-main");
+    main.appendChild(el("div", "f-name", baseName(f.path)));
+    const path = el("div", "f-path", f.path);
+    path.title = f.path;
+    main.appendChild(path);
+    const stats = el("div", "f-stats");
+    stats.appendChild(el("span", null, `${plural(f.indexed, "file")} searchable`));
     if (notFull > 0) {
-      const b = el("button", "link", `${notFull.toLocaleString()} not fully indexed`);
+      const b = el("button", "link issues", `${notFull.toLocaleString()} not fully read`);
       b.type = "button";
       b.addEventListener("click", () => showNotIndexed(f));
-      row.appendChild(b);
-    } else {
-      row.appendChild(el("span", "muted", "all files readable"));
+      stats.appendChild(b);
+    } else if (Number(f.documents) > 0) {
+      stats.appendChild(el("span", "muted", "every file readable"));
     }
-    const re = el("button", null, "Re-index");
+    main.appendChild(stats);
+    li.appendChild(main);
+    const actions = el("div", "f-actions");
+    const re = el("button", "btn small");
     re.type = "button";
+    re.appendChild(icon("iRefresh"));
+    re.appendChild(document.createTextNode("Re-index"));
     re.disabled = s.indexing;
+    re.title = "Read new and changed files";
     re.addEventListener("click", () => reindex(f.id));
-    row.appendChild(re);
-    li.appendChild(row);
+    actions.appendChild(re);
+    const rm = el("button", "btn small danger");
+    rm.type = "button";
+    rm.appendChild(icon("iTrash"));
+    rm.appendChild(document.createTextNode("Remove"));
+    rm.disabled = s.indexing;
+    rm.title = s.indexing ? "Wait for indexing to finish" : "Stop searching this folder";
+    rm.addEventListener("click", () => removeFolder(f, li));
+    actions.appendChild(rm);
+    li.appendChild(actions);
     list.appendChild(li);
   }
-  stagger(list.children);
+  stagger(list.querySelectorAll(".folder.new"));
+  state.knownFolders = new Set(s.folders.map((f) => f.id));
+  const none = s.folders.length === 0;
+  $("libraryEmpty").hidden = !none;
   $("addFolder").disabled = s.indexing;
-  $("empty").querySelector("h1").textContent = s.folders.length ? "Find anything in your files" : "Add a folder to get started";
+  $("libraryBadge").hidden = issues === 0;
+  $("libraryBadge").title = issues ? `${plural(issues, "file")} could not be read` : "";
 
-  const line = $("statusLine");
-  clear(line);
-  line.appendChild(el("span", null, `${plural(Number(s.documents), "document")} · ${plural(Number(s.chunks), "passage")}`));
-  line.appendChild(el("span", null, s.pending_vectors > 0 ? `Meaning search: ${s.pending_vectors.toLocaleString()} passages pending` : `Meaning search: ${s.vectors.toLocaleString()} passages`));
-  line.appendChild(el("span", s.local_ai ? "bad" : "good", s.local_ai ? `Local AI: ${s.local_ai}` : "Local AI: ready"));
-  line.appendChild(el("span", s.cloud_key ? "good" : null, s.cloud_key ? "Cloud AI: key saved (off until you tick it)" : "Cloud AI: no key"));
-  line.appendChild(el("span", s.database_encrypted ? "good" : "bad", s.database_encrypted ? "Database: encrypted" : "Database: not encrypted (dev build)"));
-  if (s.offline) line.appendChild(el("span", "bad", "Offline mode: on (no network)"));
+  // Search empty state
+  $("searchEmptyTitle").textContent = none ? "Add a folder to begin" : "What are you looking for?";
+  $("searchEmptyText").textContent = none
+    ? "Kairo searches the folders you choose, on this computer. Your files are never moved or changed."
+    : `Search ${plural(s.documents, "document")} by words and by meaning. Press Enter to ask it as a question instead.`;
+  $("emptyAdd").hidden = !none;
+
+  // Sidebar health
+  const health = $("health");
+  clear(health);
+  const item = (cls, text, title) => {
+    const li = el("li", cls);
+    li.appendChild(el("span", null, text));
+    if (title) li.title = title;
+    health.appendChild(li);
+  };
+  if (s.pending_vectors > 0) item("amber", `Understanding ${plural(s.pending_vectors, "passage")}`, "Meaning-based search improves as this finishes; keyword search works now.");
+  item(s.local_ai ? "warn" : "ok", s.local_ai ? "Local AI unavailable" : "Local AI ready", s.local_ai || "Answers are written on this computer.");
+  item(s.cloud_key && !s.offline ? "ok" : "", s.offline ? "Cloud AI off (offline)" : s.cloud_key ? `Cloud AI: ${s.cloud_provider}` : "Cloud AI not set up");
+  item(s.database_encrypted ? "ok" : "warn", s.database_encrypted ? "Encrypted on disk" : "Database not encrypted (dev build)");
   $("offlineBadge").hidden = !s.offline;
+
+  // Composer engine toggle
   const cloud = $("cloud");
-  const cloudUsable = s.cloud_key && !s.offline;
-  cloud.disabled = !cloudUsable;
-  if (!cloudUsable) cloud.checked = false;
-  $("cloudLabel").title = s.offline
-    ? "Offline mode is on: Cloud AI is unavailable"
-    : s.cloud_key
-      ? "Send the question and the relevant passages (secrets removed) to NVIDIA for this answer. Logged in the privacy ledger."
-      : "Add an NVIDIA key in Privacy & models first";
+  const usable = s.cloud_key && !s.offline;
+  cloud.disabled = !usable;
+  if (!usable) cloud.checked = false;
+  $("cloudText").textContent = s.cloud_key ? `Cloud AI · ${s.cloud_provider}` : "Cloud AI";
+  updateEngineNote();
+}
+
+function updateEngineNote() {
+  const s = state.status;
+  const note = $("engineNote");
+  clear(note);
+  if (!s) return;
+  if (s.offline) {
+    note.textContent = "Offline mode: answers are written on this computer.";
+  } else if (!s.cloud_key) {
+    note.appendChild(document.createTextNode("On this computer. "));
+    const b = el("button", "link", "Add a cloud key");
+    b.type = "button";
+    b.addEventListener("click", () => openSettings("cloud"));
+    note.appendChild(b);
+  } else if ($("cloud").checked) {
+    note.textContent = `The question and a few redacted passages go to ${s.cloud_provider}.`;
+  } else {
+    note.textContent = s.local_ai ? `Local AI unavailable: ${s.local_ai}` : "Answers are written on this computer.";
+  }
 }
 
 async function showNotIndexed(folder) {
-  const box = $("skipped");
-  const list = $("skippedList");
-  clear(list);
-  $("skippedTitle").textContent = `Not fully indexed · ${folder.path.split(/[\\/]/).filter(Boolean).pop()}`;
-  box.hidden = false;
+  let rows;
   try {
-    const rows = await invoke("not_indexed", { folderId: folder.id });
-    for (const r of rows) {
-      const li = el("li", r.status === "error" ? "error" : null);
+    const items = await invoke("not_indexed", { folderId: folder.id });
+    rows = items.map((r) => {
+      const li = el("li", r.status === "error" ? "err" : null);
       li.appendChild(el("div", null, r.path));
-      li.appendChild(el("div", "muted", r.status === "error" ? `Could not read: ${r.reason}` : `Name only: ${r.reason}`));
-      list.appendChild(li);
-    }
-    if (!rows.length) list.appendChild(el("li", "muted", "Nothing to show."));
+      li.appendChild(el("div", "why", r.status === "error" ? `Could not read: ${r.reason}` : `Name only: ${r.reason}`));
+      return li;
+    });
+    if (!rows.length) rows = [el("li", "why", "Nothing to show.")];
   } catch (e) {
-    list.appendChild(el("li", "error", errText(e)));
+    rows = [el("li", "err", errText(e))];
   }
+  modal({
+    title: `Not fully read · ${baseName(folder.path)}`,
+    text: "These files are searchable by name only, or could not be read. Kairo never skips a file silently.",
+    rows,
+  });
 }
 
 async function addFolder() {
@@ -231,53 +426,95 @@ async function reindex(id) {
   }
 }
 
+async function removeFolder(folder, li) {
+  const name = baseName(folder.path);
+  const yes = await modal({
+    title: `Remove “${name}”?`,
+    text: `Kairo stops searching this folder and permanently deletes its index of ${plural(folder.documents, "file")} from this computer. The files themselves are not touched, and you can add the folder again any time.`,
+    ok: "Remove folder",
+  });
+  if (!yes) return;
+  li.classList.add("removing");
+  try {
+    const n = await invoke("remove_folder", { folderId: folder.id });
+    toast(`Removed ${name} · ${plural(n, "file")} forgotten`);
+    if (state.viewDoc) closeViewer(false);
+    if ($("progFolder").textContent === folder.path) $("progress").hidden = true;
+  } catch (e) {
+    li.classList.remove("removing");
+    showFatal(errText(e));
+  }
+  await refreshStatus();
+  if (state.query) runSearch(state.query);
+}
+
 function onIndexProgress(ev) {
   const p = ev.payload;
-  $("progress").hidden = false;
+  const card = $("progress");
+  card.hidden = false;
+  card.classList.remove("done");
   $("progFolder").textContent = p.folder;
   $("progFolder").title = p.folder;
+  const wrap = $("progBarWrap");
   const bar = $("progBar");
   const text = $("progText");
-  const report = $("progReport");
+  const num = $("progNum");
+  const mini = $("indexMini");
+  mini.hidden = false;
+  const miniBar = $("imBar").parentElement;
+  let frac = null;
   if (p.phase === "discovering") {
-    bar.removeAttribute("value");
-    text.textContent = "Looking for files…";
-    clear(report);
+    $("progTitle").textContent = "Looking for files";
+    text.textContent = "Listing the folder. File names become searchable first.";
+    num.textContent = "";
+    clear($("progReport"));
+    $("imLabel").textContent = "Finding files";
     disableFolderButtons();
   } else if (p.phase === "parsing") {
-    bar.max = Math.max(1, p.total);
-    bar.value = p.done;
-    text.textContent = p.total ? `Reading files: ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` : "No new or changed files.";
+    frac = p.total ? p.done / p.total : 1;
+    $("progTitle").textContent = "Reading files";
+    num.textContent = p.total ? `${p.done.toLocaleString()} / ${p.total.toLocaleString()}` : "";
+    text.textContent = p.total ? "Each file is opened in a sandbox with no network." : "No new or changed files.";
+    $("imLabel").textContent = "Reading files";
   } else if (p.phase === "embedding") {
-    bar.max = Math.max(1, p.total);
-    bar.value = p.done;
-    text.textContent = `Understanding meaning: ${p.done.toLocaleString()} of ${plural(p.total, "passage")} (search works meanwhile)`;
-    if (p.report && !report.firstChild) renderReport(p.report);
+    frac = p.total ? p.done / p.total : 1;
+    $("progTitle").textContent = "Understanding meaning";
+    num.textContent = `${p.done.toLocaleString()} / ${p.total.toLocaleString()}`;
+    text.textContent = "Search already works; results get smarter as this finishes.";
+    $("imLabel").textContent = "Understanding";
+    if (p.report && !$("progReport").firstChild) renderReport(p.report);
   } else if (p.phase === "done") {
-    bar.max = 1;
-    bar.value = 1;
-    text.textContent = p.message || `Done in ${p.report ? p.report.secs.toFixed(1) : "?"} s.`;
+    frac = 1;
+    card.classList.add("done");
+    $("progTitle").textContent = "Up to date";
+    num.textContent = "";
+    text.textContent = p.message || `Finished in ${p.report ? p.report.secs.toFixed(1) : "?"} s.`;
     if (p.report) renderReport(p.report);
+    mini.hidden = true;
     refreshStatus();
     if (state.query) runSearch(state.query);
   } else if (p.phase === "error") {
-    bar.max = 1;
-    bar.value = 0;
-    text.textContent = `Indexing stopped: ${p.message}`;
+    frac = 0;
+    $("progTitle").textContent = "Indexing stopped";
+    text.textContent = p.message;
+    mini.hidden = true;
     refreshStatus();
   }
+  setBar(wrap, bar, frac);
+  setBar(miniBar, $("imBar"), frac);
+  $("imNum").textContent = frac == null ? "" : `${Math.round(frac * 100)}%`;
 }
 
 function disableFolderButtons() {
   $("addFolder").disabled = true;
-  for (const b of $("folders").querySelectorAll("button:not(.link)")) b.disabled = true;
+  for (const b of $("folders").querySelectorAll(".btn")) b.disabled = true;
 }
 
 function renderReport(r) {
   const box = $("progReport");
   clear(box);
   box.appendChild(el("p", null, `${plural(r.files_seen, "file")} found · ${r.parsed.toLocaleString()} read · ${r.unchanged.toLocaleString()} unchanged · ${r.deleted.toLocaleString()} removed`));
-  if (r.secret_chunks) box.appendChild(el("p", "muted", `${plural(r.secret_chunks, "passage")} with secrets (masked everywhere)`));
+  if (r.secret_chunks) box.appendChild(el("p", null, `${plural(r.secret_chunks, "passage")} contain secrets; they are masked everywhere.`));
   const group = (title, rows) => {
     if (!rows.length) return;
     box.appendChild(el("p", null, title));
@@ -295,14 +532,12 @@ function renderReport(r) {
   }
 }
 
-// ------------------------------------------------------------------ instant search
+// ------------------------------------------------------------------ search
 
 let searchTimer = 0;
 function onInput() {
-  const q = $("q").value;
-  state.query = q.trim();
+  state.query = $("q").value.trim();
   clearTimeout(searchTimer);
-  selectTab("results");
   if (!state.query) {
     renderHits({ hits: [], busy: false, ms: 0, note: null });
     return;
@@ -312,7 +547,7 @@ function onInput() {
 
 async function runSearch(q) {
   const seq = ++state.searchSeq;
-  $("cmd").classList.add("searching");
+  $("searchForm").classList.add("busy");
   try {
     const out = await invoke("search", { query: q });
     if (seq !== state.searchSeq) return; // a newer search started
@@ -321,7 +556,7 @@ async function runSearch(q) {
     if (seq !== state.searchSeq) return;
     $("resultsInfo").textContent = errText(e);
   } finally {
-    if (seq === state.searchSeq) $("cmd").classList.remove("searching");
+    if (seq === state.searchSeq) $("searchForm").classList.remove("busy");
   }
 }
 
@@ -330,36 +565,41 @@ function renderHits(out) {
   state.active = -1;
   const list = $("hits");
   clear(list);
-  $("empty").hidden = Boolean(state.query);
+  $("searchEmpty").hidden = Boolean(state.query);
   const info = $("resultsInfo");
   if (!state.query) {
     info.textContent = "";
     return;
   }
   if (out.busy) {
-    info.textContent = "Kairo is reading new files; results will appear in a moment…";
+    info.textContent = "Kairo is reading new files; results appear in a moment…";
     setTimeout(() => state.query && runSearch(state.query), 1200);
     return;
   }
   info.textContent = out.hits.length
-    ? `${plural(out.hits.length, "result")} · ${out.ms} ms${out.note ? " · " + out.note : ""} · Enter asks a question`
+    ? `${plural(out.hits.length, "result")} · ${out.ms} ms${out.note ? " · " + out.note : ""}`
     : `No matching files.${out.note ? " " + out.note : ""} Press Enter to ask anyway.`;
   const terms = queryTerms(state.query);
   out.hits.forEach((h, i) => {
     const li = el("li");
     const b = el("button", "hit");
     b.type = "button";
+    b.appendChild(el("span", "hit-ico", extOf(h.title) || "file"));
     const title = el("div", "hit-title");
     title.appendChild(el("span", "name", h.title));
-    title.appendChild(el("span", `badge ${h.kind}`, h.matched));
+    title.appendChild(el("span", `tag ${h.kind}`, h.matched));
     b.appendChild(title);
     b.appendChild(el("div", "hit-path", h.header && h.header !== h.title ? `${h.path} · ${h.header}` : h.path));
     const snip = el("div", "hit-snippet");
+    snip.id = `snip-${i}`;
     appendHighlighted(snip, h.snippet, terms);
+    b.setAttribute("aria-label", `${h.title}, ${h.matched}, ${h.path}`);
+    b.setAttribute("aria-describedby", snip.id);
     b.appendChild(snip);
-    if (h.copies.length) b.appendChild(el("div", "copies", `Same content also in: ${h.copies.join(", ")}`));
+    if (h.copies.length) b.appendChild(el("div", "hit-copies", `Same content also in ${h.copies.join(", ")}`));
     b.addEventListener("click", () => {
-      setActive(i);
+      setActive(i, false);
+      state.viewOpener = b;
       openPassage(h.chunk_id, state.query);
     });
     b.addEventListener("keydown", (e) => onHitKey(e, i));
@@ -369,11 +609,14 @@ function renderHits(out) {
   stagger(list.children);
 }
 
-function setActive(i) {
+function setActive(i, focus = true) {
   const buttons = $("hits").querySelectorAll(".hit");
   buttons.forEach((b, j) => b.classList.toggle("active", j === i));
   state.active = i;
-  if (buttons[i]) buttons[i].focus();
+  if (focus && buttons[i]) {
+    buttons[i].focus();
+    buttons[i].scrollIntoView({ block: "nearest" });
+  }
 }
 
 function onHitKey(e, i) {
@@ -387,22 +630,21 @@ function onHitKey(e, i) {
   }
 }
 
-// ------------------------------------------------------------------ answers
+// ------------------------------------------------------------------ ask
 
 const STAGES = {
-  searching: "Finding the right passages…",
-  writing: "Writing the answer…",
-  checking: "Checking every sentence against your files…",
+  searching: "Finding the right passages",
+  writing: "Writing the answer",
+  checking: "Checking every sentence",
 };
 const STEP_ORDER = ["searching", "writing", "checking"];
 const STEP_NAMES = { searching: "Find", writing: "Write", checking: "Check" };
-let thinking = null; // { label, time, steps, started, stageKey, stage, tokens, timer }
+let thinking = null;
 
 function onAskProgress(ev) {
   if (!thinking) return;
   const { stage, tokens } = ev.payload;
-  thinking.stageKey = stage;
-  thinking.stage = STAGES[stage] || stage;
+  if (STAGES[stage]) thinking.stageKey = stage;
   thinking.tokens = tokens;
   paintThinking();
 }
@@ -410,111 +652,201 @@ function onAskProgress(ev) {
 function paintThinking() {
   if (!thinking) return;
   const secs = Math.round((Date.now() - thinking.started) / 1000);
-  const words = thinking.tokens ? ` · ${thinking.tokens} tokens` : "";
-  thinking.label.textContent = `${thinking.stage}${words}`;
+  if (thinking.announced !== thinking.stageKey) {
+    thinking.announced = thinking.stageKey;
+    $("askLive").textContent = `${STAGES[thinking.stageKey]}.`;
+  }
+  thinking.node.dataset.stage = thinking.stageKey;
+  thinking.label.textContent = STAGES[thinking.stageKey];
   thinking.time.textContent = `${secs} s`;
   const at = STEP_ORDER.indexOf(thinking.stageKey);
   thinking.steps.forEach((li, i) => {
-    li.classList.toggle("done", at >= 0 && i < at);
+    li.classList.toggle("done", i < at);
     li.classList.toggle("active", i === at);
   });
 }
 
+function readingCard() {
+  const node = el("div", "reading");
+  node.dataset.stage = "searching";
+  const pages = el("div", "rd-pages");
+  pages.setAttribute("aria-hidden", "true");
+  pages.appendChild(el("span", "rd-page p3"));
+  pages.appendChild(el("span", "rd-page p2"));
+  const p1 = el("div", "rd-page p1");
+  for (let i = 0; i < 5; i++) p1.appendChild(el("i"));
+  p1.appendChild(el("b", "rd-hl"));
+  pages.appendChild(p1);
+  node.appendChild(pages);
+  const text = el("div", "rd-text");
+  const label = el("div", "rd-stage");
+  text.appendChild(label);
+  const ol = el("ol", "rd-steps");
+  const steps = STEP_ORDER.map((k) => ol.appendChild(el("li", null, STEP_NAMES[k])));
+  text.appendChild(ol);
+  node.appendChild(text);
+  const time = el("span", "rd-time");
+  time.setAttribute("aria-hidden", "true");
+  node.appendChild(time);
+  const stop = el("button", "btn small ghost", "Stop");
+  stop.type = "button";
+  stop.addEventListener("click", stopAnswer);
+  node.appendChild(stop);
+  return { node, label, steps, time, stop };
+}
+
 async function ask(question) {
+  question = (question || "").trim();
   if (state.asking || !question) return;
   state.asking = true;
-  $("askBtn").disabled = true;
-  selectTab("chat");
-  $("chatEmpty").hidden = true;
+  state.stopping = false;
+  setAskButton(true);
+  show("ask", { focus: false });
+  $("askEmpty").hidden = true;
   state.answers += 1;
-  $("chatCount").textContent = String(state.answers);
-  requestAnimationFrame(() => moveInk($("tabChat"))); // the count changed the tab's width
+  $("askCount").textContent = String(state.answers);
 
   const cloud = $("cloud").checked;
-  const qa = el("div", "qa");
-  qa.appendChild(el("div", "question", question));
-  const card = el("div", "card is-thinking");
-  const th = el("div", "thinking");
-  const orb = el("div", "orb");
-  for (let i = 0; i < 3; i++) orb.appendChild(el("span"));
-  th.appendChild(orb);
-  const body = el("div", "think-body");
-  const label = el("div", "think-label");
-  body.appendChild(label);
-  const stepList = el("ol", "think-steps");
-  const steps = STEP_ORDER.map((k) => stepList.appendChild(el("li", null, STEP_NAMES[k])));
-  body.appendChild(stepList);
-  th.appendChild(body);
-  const time = el("span", "think-time");
-  th.appendChild(time);
-  card.appendChild(th);
+  const qa = el("article", "qa");
+  qa.appendChild(el("h2", "question", question));
+  const meta = el("div", "question-meta");
+  meta.appendChild(icon(cloud ? "iCloud" : "iChip"));
+  meta.appendChild(el("span", null, cloud ? `Cloud AI · ${state.status?.cloud_provider || ""}` : "On this computer"));
+  qa.appendChild(meta);
+  const card = el("div", "answer-card");
+  const r = readingCard();
+  card.appendChild(r.node);
   qa.appendChild(card);
-  $("thread").prepend(qa);
-  $("chat").scrollTop = 0;
+  $("thread").appendChild(qa);
+  qa.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
 
-  thinking = { label, time, steps, started: Date.now(), stageKey: "searching", stage: STAGES.searching, tokens: 0 };
+  thinking = { ...r, started: Date.now(), stageKey: "searching", tokens: 0 };
   thinking.timer = setInterval(paintThinking, 1000);
   paintThinking();
   try {
     const ans = await invoke("ask", { question, cloud });
+    if (state.stopping) throw new Error("Stopped.");
     renderAnswer(card, ans, question);
   } catch (e) {
     clear(card);
-    card.classList.remove("is-thinking");
-    card.classList.add("error");
-    card.textContent = errText(e);
+    if (state.stopping || errText(e) === "Stopped.") {
+      card.classList.add("stopped");
+      card.textContent = "You stopped this answer.";
+    } else {
+      card.classList.add("error");
+      card.textContent = errText(e);
+    }
   } finally {
     clearInterval(thinking.timer);
     thinking = null;
     state.asking = false;
-    $("askBtn").disabled = false;
+    state.stopping = false;
+    $("askLive").textContent = "";
+    setAskButton(false);
+  }
+}
+
+function setAskButton(asking) {
+  const b = $("askBtn");
+  clear(b);
+  if (asking) {
+    b.className = "btn";
+    b.appendChild(document.createTextNode("Stop"));
+    b.setAttribute("aria-label", "Stop the answer");
+  } else {
+    b.className = "btn primary";
+    b.appendChild(document.createTextNode("Ask"));
+    b.appendChild(icon("iArrowUp"));
+    b.removeAttribute("aria-label");
+  }
+}
+
+async function stopAnswer() {
+  if (!state.asking || state.stopping) return;
+  state.stopping = true;
+  if (thinking) {
+    thinking.node.classList.add("stopping");
+    thinking.label.textContent = "Stopping";
+    thinking.stop.disabled = true;
+  }
+  try {
+    await invoke("stop_answer");
+  } catch (e) {
+    showFatal(errText(e));
   }
 }
 
 function renderAnswer(card, ans, question) {
   clear(card);
-  card.classList.remove("is-thinking");
   card.appendChild(safeAnswer(ans.html));
   const article = card.querySelector(".answer");
   if (article) stagger(article.children);
   const byN = new Map(ans.sources.map((s) => [String(s.n), s]));
+  const open = (n, from) => {
+    const src = n ? byN.get(String(n)) : null;
+    if (!src) return;
+    state.viewOpener = from || null;
+    openPassage(src.chunk_id, question);
+  };
   card.addEventListener("click", (e) => {
     const t = e.target instanceof Element ? e.target : null;
     if (!t) return;
-    const cite = t.closest("sup.cite");
-    const li = t.closest("li[data-source]");
-    const n = cite ? cite.dataset.source : li ? li.dataset.source : null;
-    const src = n ? byN.get(n) : null;
-    if (src) openPassage(src.chunk_id, question);
+    const hit = t.closest("sup.cite") || t.closest("li[data-source]");
+    if (hit) open(hit.dataset.source, hit);
   });
-  for (const c of card.querySelectorAll("sup.cite")) {
+  card.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const t = e.target instanceof Element ? e.target : null;
+    const hit = t && (t.closest("sup.cite") || t.closest("li[data-source]"));
+    if (hit) {
+      e.preventDefault();
+      open(hit.dataset.source, hit);
+    }
+  });
+  for (const c of card.querySelectorAll("sup.cite, li[data-source]")) {
+    c.tabIndex = 0;
+    c.setAttribute("role", "button");
     const src = byN.get(c.dataset.source);
-    if (src) c.title = `${src.title}${src.header ? " · " + src.header : ""}`;
-    if (/^\[\d+\]$/.test(c.textContent)) c.textContent = c.textContent.slice(1, -1); // the chip is the bracket
+    if (src) {
+      const label = `${src.title}${src.header ? " · " + src.header : ""}`;
+      c.title = label;
+      c.setAttribute("aria-label", `Source ${c.dataset.source}: ${label}`);
+    }
+    if (c.tagName === "SUP" && /^\[\d+\]$/.test(c.textContent)) c.textContent = c.textContent.slice(1, -1);
   }
-  const meta = el("div", "engine");
-  const parts = [];
-  if (ans.engine) parts.push(ans.engine);
-  if (ans.generate_ms) parts.push(`${(ans.generate_ms / 1000).toFixed(1)} s`);
-  meta.textContent = parts.join(" · ");
-  if (ans.detail) meta.title = ans.detail;
-  card.appendChild(meta);
-  // Colour the confidence word the core wrote ("Confidence: High · as of …").
   for (const p of card.querySelectorAll("p.meta")) {
     if (ans.confidence) p.classList.add("conf", ans.confidence);
   }
+  const line = el("div", "engine-line");
+  line.appendChild(icon(/cloud/i.test(ans.engine || "") ? "iCloud" : "iChip"));
+  const parts = [];
+  if (ans.engine) parts.push(ans.engine);
+  if (ans.generate_ms) parts.push(`${(ans.generate_ms / 1000).toFixed(1)} s`);
+  line.appendChild(el("span", null, parts.join(" · ")));
+  if (ans.detail) line.title = ans.detail;
+  card.appendChild(line);
+}
+
+function autoGrow() {
+  const t = $("askInput");
+  t.style.setProperty("height", "auto");
+  t.style.setProperty("height", `${Math.min(t.scrollHeight, 180)}px`);
 }
 
 // ------------------------------------------------------------------ viewer
 
 async function openPassage(chunkId, query) {
+  const seq = ++state.viewSeq;
   try {
     const v = await invoke("open_passage", { chunkId, query: query || "" });
+    if (seq !== state.viewSeq) return; // a newer passage was requested
     renderView(v);
   } catch (e) {
-    const viewer = $("viewer");
-    viewer.hidden = false;
+    if (seq !== state.viewSeq) return;
+    state.viewDoc = null;
+    $("viewer").hidden = false;
     $("vTitle").textContent = "Can't show this passage";
+    $("vTitle").title = "";
     $("vMeta").textContent = "";
     clear($("vBody"));
     const note = $("vNote");
@@ -526,7 +858,7 @@ async function openPassage(chunkId, query) {
 }
 
 function renderView(v) {
-  state.view = v;
+  state.viewDoc = v;
   $("viewer").hidden = false;
   $("vTitle").textContent = v.title;
   $("vTitle").title = v.path;
@@ -549,13 +881,11 @@ function renderView(v) {
   for (const p of v.passages) {
     if (p.page != null && p.page !== page) {
       page = p.page;
-      body.appendChild(el("div", "page", `Page ${page}`));
+      body.appendChild(el("div", "page-mark", `Page ${page}`));
     }
     const div = el("div", p.target ? "passage target" : "passage");
     const pt = el("p", "ptext");
-    for (const s of p.spans) {
-      pt.appendChild(s.m ? el("mark", null, s.t) : document.createTextNode(s.t));
-    }
+    for (const s of p.spans) pt.appendChild(s.m ? el("mark", null, s.t) : document.createTextNode(s.t));
     div.appendChild(pt);
     body.appendChild(div);
     if (p.target) target = div;
@@ -564,50 +894,22 @@ function renderView(v) {
   requestAnimationFrame(() => {
     if (target) target.scrollIntoView({ block: "center", behavior: "instant" });
     else body.scrollTop = 0;
-    if (state.viewProgress) state.viewProgress();
+    state.viewProgress?.();
   });
 }
 
-function closeViewer() {
+function closeViewer(restoreFocus = true) {
+  const wasOpen = !$("viewer").hidden;
+  state.viewSeq++;
   $("viewer").hidden = true;
-  state.view = null;
+  state.viewDoc = null;
+  document.querySelectorAll(".hit.active").forEach((b) => b.classList.remove("active"));
+  const opener = state.viewOpener;
+  state.viewOpener = null;
+  if (restoreFocus && wasOpen && opener && document.contains(opener)) opener.focus();
 }
 
-// ------------------------------------------------------------------ tabs & keys
-
-function selectTab(which) {
-  for (const [pane, tab] of [["results", "tabResults"], ["chat", "tabChat"], ["privacy", "tabPrivacy"]]) {
-    $(pane).hidden = pane !== which;
-    $(tab).setAttribute("aria-selected", String(pane === which));
-    if (pane === which) moveInk($(tab));
-  }
-  if (which === "privacy") refreshPrivacy();
-}
-
-function onKey(e) {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-    e.preventDefault();
-    $("q").focus();
-    $("q").select();
-  } else if (e.key === "Escape") {
-    if (!$("viewer").hidden) closeViewer();
-    else if (document.activeElement === $("q")) {
-      $("q").value = "";
-      onInput();
-    }
-  } else if (e.key === "ArrowDown" && document.activeElement === $("q") && state.hits.length) {
-    e.preventDefault();
-    selectTab("results");
-    setActive(0);
-  }
-}
-
-// ------------------------------------------------------------------ privacy & models
-
-const GB = 1024 ** 3;
-function size(n) {
-  return n >= GB ? `${(n / GB).toFixed(1)} GB` : `${Math.max(0.1, n / 1024 ** 2).toFixed(1)} MB`;
-}
+// ------------------------------------------------------------------ privacy
 
 function fact(dl, label, value, cls) {
   dl.appendChild(el("dt", null, label));
@@ -621,57 +923,28 @@ async function refreshPrivacy() {
     p = await invoke("privacy");
   } catch (e) {
     $("dataFacts").textContent = errText(e);
-    return;
+    return null;
   }
   $("offlineToggle").checked = p.offline;
-  $("offlineToggle").closest(".card").classList.toggle("on", p.offline);
+  $("offlineCard").classList.toggle("on", p.offline);
 
   const dl = $("dataFacts");
   clear(dl);
-  fact(dl, "Index and data", p.data_dir);
-  fact(dl, "Models", p.models_dir);
-  fact(dl, "Keyword index, vectors", "encrypted (XChaCha20-Poly1305)", "good");
-  fact(dl, "Database", p.database_encrypted ? "encrypted (SQLCipher)" : "not encrypted (development build)", p.database_encrypted ? "good" : "bad");
+  fact(dl, "Data folder", p.data_dir);
+  fact(dl, "Models folder", p.models_dir);
+  fact(dl, "Search index & vectors", "Encrypted (XChaCha20-Poly1305)", "good");
+  fact(dl, "Database", p.database_encrypted ? "Encrypted (SQLCipher)" : "Not encrypted (development build)", p.database_encrypted ? "good" : "bad");
   const sys = p.system;
   if (sys && sys.Ok) {
     const d = sys.Ok.disk;
     const text = {
       on: "BitLocker / Device Encryption is on",
-      "in progress": "encryption in progress",
+      "in progress": "Encryption in progress",
       suspended: "BitLocker is suspended: the disk can be read without your key",
-      off: "off: someone with your laptop could read files by removing the disk. Turn on Device Encryption or BitLocker in Windows Settings.",
-      unknown: "unknown (Kairo could not check this drive)",
+      off: "Off. Someone with this laptop could read files by removing the disk. Turn on Device Encryption or BitLocker in Windows Settings.",
+      unknown: "Unknown (Kairo could not check this drive)",
     }[d];
-    fact(dl, `Disk encryption (${sys.Ok.drive}:)`, text, d === "on" ? "good" : d === "unknown" ? null : "bad");
-  }
-
-  const box = $("systemBox");
-  clear(box);
-  if (!sys) {
-    box.appendChild(el("p", "muted", "Checking your hardware…"));
-    if (systemRetry++ < 20) setTimeout(() => !$("privacy").hidden && refreshPrivacy(), 1500);
-  } else if (sys.Err) {
-    box.appendChild(el("p", "muted", `Hardware check failed: ${sys.Err}`));
-  } else {
-    const s = sys.Ok;
-    const t = el("p");
-    t.appendChild(el("strong", null, `Recommended tier: ${s.tier}. `));
-    t.appendChild(document.createTextNode(s.advice));
-    box.appendChild(t);
-    const gpus = s.gpus.map((g) => `${g.name} (${size(g.vram)})`).join(", ") || "none detected";
-    box.appendChild(el("p", "muted", `${s.cpu} · ${s.cores} cores · ${size(s.ram)} RAM · GPU: ${gpus}`));
-  }
-
-  $("keyStatus").textContent = p.cloud_key ? "A key is saved." : "No key saved: answers use the local AI only.";
-  $("keyRemove").disabled = !p.cloud_key;
-
-  $("updateCheck").disabled = !p.updates_configured || p.offline;
-  if (!$("updateInstall").dataset.version) {
-    $("updateStatus").textContent = !p.updates_configured
-      ? `Version ${p.version}. Updates aren't set up in this build yet.`
-      : p.offline
-        ? `Version ${p.version}. Turn off Offline mode to check for updates.`
-        : `Version ${p.version}.`;
+    fact(dl, `Disk (${sys.Ok.drive}:)`, text, d === "on" ? "good" : d === "unknown" ? null : "bad");
   }
 
   const tbody = $("ledger").querySelector("tbody");
@@ -685,84 +958,11 @@ async function refreshPrivacy() {
     tr.appendChild(el("td", null, String(r.redactions)));
     tbody.appendChild(tr);
   }
-  $("ledgerEmpty").hidden = p.ledger.length > 0;
-  $("ledger").hidden = p.ledger.length === 0;
-
-  await refreshModels(p.offline);
-  const cards = $("privacy").querySelectorAll(".card");
-  stagger(cards);
-  reveal(cards);
-}
-
-const downloads = new Map(); // key -> progress element
-async function refreshModels(offline) {
-  const list = $("modelList");
-  let models;
-  try {
-    models = await invoke("models");
-  } catch (e) {
-    clear(list);
-    list.appendChild(el("li", "bad", errText(e)));
-    return;
-  }
-  clear(list);
-  for (const m of models) {
-    const li = el("li");
-    const info = el("div");
-    info.appendChild(el("div", "mname", m.purpose || m.key));
-    info.appendChild(el("div", "muted small", `${m.key} · ${size(m.total)} · licence: ${m.license}`));
-    li.appendChild(info);
-    if (m.installed) {
-      li.appendChild(el("span", "good small", "Installed"));
-    } else {
-      const b = el("button", null, m.have > 0 ? "Resume download" : "Download");
-      b.type = "button";
-      b.disabled = offline || downloads.size > 0;
-      if (offline) b.title = "Turn off Offline mode to download";
-      b.addEventListener("click", () => downloadModel(m.key));
-      li.appendChild(b);
-      const bar = el("progress");
-      bar.max = m.total;
-      bar.value = m.have;
-      bar.hidden = m.have === 0 && !downloads.has(m.key);
-      li.appendChild(bar);
-      li.dataset.key = m.key;
-      if (downloads.has(m.key)) downloads.set(m.key, bar);
-    }
-    list.appendChild(li);
-  }
-}
-
-async function downloadModel(key) {
-  try {
-    downloads.set(key, null);
-    await invoke("download_model", { key });
-    await refreshModels(false);
-  } catch (e) {
-    downloads.delete(key);
-    showFatal(errText(e));
-  }
-}
-
-function onModelProgress(ev) {
-  const p = ev.payload;
-  const li = $("modelList").querySelector(`li[data-key="${CSS.escape(p.key)}"]`);
-  if (p.phase === "downloading" && li) {
-    const bar = li.querySelector("progress");
-    bar.hidden = false;
-    bar.max = p.total;
-    bar.value = p.done;
-    const b = li.querySelector("button");
-    if (b) {
-      b.disabled = true;
-      b.textContent = `${size(p.done)} of ${size(p.total)}`;
-    }
-  } else if (p.phase === "done" || p.phase === "error") {
-    downloads.delete(p.key);
-    if (p.phase === "error") showFatal(`Download failed: ${p.message}`);
-    refreshModels(false);
-    refreshStatus();
-  }
+  const any = p.ledger.length > 0;
+  $("ledgerEmpty").hidden = any;
+  $("ledgerWrap").hidden = !any;
+  $("ledgerCount").textContent = any ? plural(p.ledger.length, "request") : "";
+  return p;
 }
 
 async function setOffline(on) {
@@ -773,30 +973,355 @@ async function setOffline(on) {
   }
   await refreshStatus();
   await refreshPrivacy();
+  if (state.view === "settings") refreshSettings();
 }
 
-async function saveKey(e) {
-  e.preventDefault();
-  const input = $("keyInput");
-  const key = input.value;
-  input.value = ""; // don't keep the key in the page
-  try {
-    await invoke("set_cloud_key", { key });
-  } catch (err) {
-    showFatal(errText(err));
+// ------------------------------------------------------------------ settings
+
+function openSettings(section) {
+  show("settings");
+  if (section) requestAnimationFrame(() => $(`sec-${section}`)?.scrollIntoView({ block: "start" }));
+}
+
+function initPrefsUi() {
+  for (const r of document.querySelectorAll('input[name="theme"]')) {
+    r.checked = r.value === prefs.theme;
+    r.addEventListener("change", () => r.checked && prefs.set("theme", r.value));
   }
-  await refreshStatus();
-  await refreshPrivacy();
+  for (const r of document.querySelectorAll('input[name="motion"]')) {
+    r.checked = r.value === prefs.motion;
+    r.addEventListener("change", () => r.checked && prefs.set("motion", r.value));
+  }
+  const intro = $("introToggle");
+  intro.checked = prefs.intro !== "off";
+  intro.addEventListener("change", () => prefs.set("intro", intro.checked ? "on" : "off"));
 }
 
-async function removeKey() {
+function initSettingsNav() {
+  const items = [...document.querySelectorAll(".sn-item")];
+  const mark = (id) => items.forEach((b) => b.classList.toggle("on", b.dataset.sec === id));
+  for (const b of items) {
+    b.addEventListener("click", () => {
+      mark(b.dataset.sec);
+      $(`sec-${b.dataset.sec}`).scrollIntoView({ block: "start" });
+    });
+  }
+  mark("general");
+  if (!("IntersectionObserver" in window)) return;
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) if (e.isIntersecting) mark(e.target.id.slice(4));
+    },
+    { root: $("settingsScroll"), rootMargin: "0px 0px -70% 0px" },
+  );
+  document.querySelectorAll(".sec").forEach((s) => io.observe(s));
+}
+
+async function refreshSettings() {
+  const p = await refreshPrivacy();
+  await refreshProviders(p ? p.offline : false);
+  if (!p) return;
+  // This computer
+  const box = $("systemBox");
+  clear(box);
+  const sys = p.system;
+  if (!sys) {
+    box.appendChild(el("p", "muted", "Checking your hardware…"));
+    if (systemRetry++ < 20) setTimeout(() => state.view === "settings" && refreshSettings(), 1500);
+  } else if (sys.Err) {
+    box.appendChild(el("p", "muted", `Hardware check failed: ${sys.Err}`));
+  } else {
+    const s = sys.Ok;
+    const tier = el("div", "tier");
+    tier.appendChild(el("span", "tier-badge", s.tier));
+    tier.appendChild(el("b", null, "Recommended setup for this computer"));
+    box.appendChild(tier);
+    box.appendChild(el("p", null, s.advice));
+    const gpus = s.gpus.map((g) => `${g.name} (${size(g.vram)})`).join(", ") || "none detected";
+    box.appendChild(el("p", "spec", `${s.cpu} · ${s.cores} cores · ${size(s.ram)} RAM · Graphics: ${gpus}`));
+  }
+  // Updates
+  $("updateCheck").disabled = !p.updates_configured || p.offline;
+  if (!$("updateInstall").dataset.version) {
+    $("updateStatus").textContent = !p.updates_configured
+      ? `Version ${p.version}. Updates aren't set up in this build yet.`
+      : p.offline
+        ? `Version ${p.version}. Turn off Offline mode to check for updates.`
+        : `You have version ${p.version}.`;
+  }
+  $("aboutVersion").textContent = `Version ${p.version}`;
+  await refreshModels(p.offline);
+}
+
+async function refreshProviders(offline, force = false) {
+  const box = $("providers");
+  let list;
   try {
-    await invoke("remove_cloud_key");
+    list = await invoke("cloud_providers");
   } catch (e) {
-    showFatal(errText(e));
+    clear(box);
+    box.appendChild(el("p", "pv-msg err", errText(e)));
+    return;
   }
-  await refreshStatus();
-  await refreshPrivacy();
+  // Keep whatever the user is typing: only rebuild when nothing in the list has focus.
+  if (!force && box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  clear(box);
+  if (state.openProvider == null) state.openProvider = (list.find((p) => p.selected && p.has_key) || {}).id || null;
+  for (const p of list) box.appendChild(providerCard(p, offline));
+  if (state.focusProvider) {
+    state.focusProvider = false;
+    box.querySelector(`.provider[data-id="${CSS.escape(state.focusId || "")}"] .pv-head`)?.focus();
+  }
+}
+
+function providerCard(p, offline) {
+  const card = el("div", `provider${p.selected && p.has_key ? " selected" : ""}${state.openProvider === p.id ? " open" : ""}`);
+  card.dataset.id = p.id;
+  const top = el("div", "pv-top");
+  const radio = el("button", "pv-radio");
+  radio.type = "button";
+  radio.setAttribute("role", "radio");
+  radio.setAttribute("aria-checked", String(p.selected && p.has_key));
+  radio.setAttribute("aria-label", `Use ${p.name} for cloud answers`);
+  radio.disabled = !p.has_key;
+  radio.title = p.has_key ? `Use ${p.name} for cloud answers` : "Add a key first";
+  radio.addEventListener("click", async () => {
+    if (p.selected) return;
+    try {
+      await invoke("set_cloud_provider", { provider: p.id, model: null, select: true });
+      toast(`${p.name} now answers cloud questions`);
+      await refreshStatus();
+      await refreshProviders(offline, true);
+    } catch (err) {
+      showFatal(errText(err));
+    }
+  });
+  top.appendChild(radio);
+  const head = el("button", "pv-head");
+  head.type = "button";
+  head.setAttribute("aria-expanded", String(state.openProvider === p.id));
+  const name = el("span", "pv-name", p.name);
+  name.appendChild(el("small", null, p.selected && p.has_key ? `Answers cloud questions · ${p.model}` : p.host));
+  head.appendChild(name);
+  const st = el("span", `pv-state${p.has_key ? " ok" : ""}`);
+  if (p.has_key) st.appendChild(icon("iCheck"));
+  st.appendChild(document.createTextNode(p.has_key ? "Key saved" : "No key"));
+  head.appendChild(st);
+  head.appendChild(icon("iPlus", "pv-chev"));
+  head.addEventListener("click", () => {
+    state.openProvider = state.openProvider === p.id ? null : p.id;
+    state.focusProvider = true;
+    state.focusId = p.id;
+    refreshProviders(offline, true);
+  });
+  top.appendChild(head);
+  card.appendChild(top);
+  if (state.openProvider !== p.id) return card;
+
+  const body = el("div", "pv-body");
+  const msg = el("p", "pv-msg");
+  msg.setAttribute("role", "status");
+
+  // API key
+  const keyField = el("form", "pv-field");
+  keyField.setAttribute("autocomplete", "off");
+  keyField.appendChild(el("span", null, "API key"));
+  const keyRow = el("div", "pv-row");
+  const keyInput = el("input", "input mono");
+  keyInput.type = "password";
+  keyInput.spellcheck = false;
+  keyInput.maxLength = 300;
+  keyInput.placeholder = p.has_key ? "Saved · paste a new key to replace it" : p.key_prefix ? `Paste your key (starts with ${p.key_prefix})` : "Paste your API key";
+  keyInput.setAttribute("aria-label", `${p.name} API key`);
+  keyRow.appendChild(keyInput);
+  const save = el("button", "btn primary", p.has_key ? "Replace" : "Save key");
+  save.type = "submit";
+  keyRow.appendChild(save);
+  keyField.appendChild(keyRow);
+  keyField.appendChild(el("p", "pv-help", `Create a key at ${p.key_page}. It is stored encrypted for your Windows account and only sent to ${p.host}.`));
+  keyField.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const key = keyInput.value;
+    keyInput.value = ""; // never keep the key in the page
+    if (!key.trim()) return;
+    keyInput.blur();
+    save.disabled = true;
+    try {
+      await invoke("set_cloud_key", { provider: p.id, key });
+      toast(`${p.name} key saved · ${p.name} now answers cloud questions`);
+      await refreshStatus();
+      await refreshProviders(offline, true);
+    } catch (err) {
+      msg.className = "pv-msg err";
+      msg.textContent = errText(err);
+    } finally {
+      save.disabled = false;
+    }
+  });
+  body.appendChild(keyField);
+
+  // Model
+  const modelField = el("form", "pv-field");
+  modelField.appendChild(el("span", null, "Model"));
+  const modelRow = el("div", "pv-row");
+  const modelInput = el("input", "input mono");
+  modelInput.value = p.model;
+  modelInput.placeholder = p.default_model;
+  modelInput.spellcheck = false;
+  modelInput.maxLength = 120;
+  modelInput.setAttribute("aria-label", `${p.name} model`);
+  modelRow.appendChild(modelInput);
+  const saveModel = el("button", "btn", "Save");
+  saveModel.type = "submit";
+  modelRow.appendChild(saveModel);
+  modelField.appendChild(modelRow);
+  const help = el("p", "pv-help");
+  help.appendChild(document.createTextNode("Default: "));
+  help.appendChild(el("code", null, p.default_model));
+  help.appendChild(document.createTextNode(". Leave empty to use it."));
+  modelField.appendChild(help);
+  modelField.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!p.has_key) {
+      msg.className = "pv-msg err";
+      msg.textContent = "Save a key first.";
+      return;
+    }
+    try {
+      await invoke("set_cloud_provider", { provider: p.id, model: modelInput.value.trim(), select: false });
+      toast(`${p.name} will use ${modelInput.value.trim() || p.default_model}${p.selected ? "" : " when you choose it"}`);
+      modelInput.blur();
+      await refreshStatus();
+      await refreshProviders(offline, true);
+    } catch (err) {
+      msg.className = "pv-msg err";
+      msg.textContent = errText(err);
+    }
+  });
+  body.appendChild(modelField);
+
+  // Actions
+  const actions = el("div", "pv-actions");
+  if (p.has_key && !p.selected) {
+    const use = el("button", "btn small", `Use ${p.name} for cloud answers`);
+    use.type = "button";
+    use.addEventListener("click", async () => {
+      try {
+        await invoke("set_cloud_provider", { provider: p.id, model: null, select: true });
+        toast(`${p.name} now answers cloud questions`);
+        await refreshStatus();
+        await refreshProviders(offline, true);
+      } catch (err) {
+        msg.className = "pv-msg err";
+        msg.textContent = errText(err);
+      }
+    });
+    actions.appendChild(use);
+  }
+  if (p.has_key) {
+    const rm = el("button", "btn small danger", "Remove key");
+    rm.type = "button";
+    rm.addEventListener("click", async () => {
+      const yes = await modal({
+        title: `Remove your ${p.name} key?`,
+        text: "Kairo deletes the encrypted key from this computer. Cloud answers through this provider stop until you add a key again.",
+        ok: "Remove key",
+      });
+      if (!yes) return;
+      try {
+        await invoke("remove_cloud_key", { provider: p.id });
+        toast(`${p.name} key removed`);
+        await refreshStatus();
+        await refreshProviders(offline, true);
+      } catch (err) {
+        msg.className = "pv-msg err";
+        msg.textContent = errText(err);
+      }
+    });
+    actions.appendChild(rm);
+  }
+  if (offline) actions.appendChild(el("span", "pv-help", "Offline mode is on: cloud answers are blocked."));
+  if (actions.childNodes.length) body.appendChild(actions);
+  body.appendChild(msg);
+  card.appendChild(body);
+  return card;
+}
+
+const downloads = new Map(); // key -> true while downloading
+async function refreshModels(offline) {
+  const list = $("modelList");
+  let models;
+  try {
+    models = await invoke("models");
+  } catch (e) {
+    clear(list);
+    list.appendChild(el("li", "pv-msg err", errText(e)));
+    return;
+  }
+  clear(list);
+  for (const m of models) {
+    const li = el("li");
+    li.dataset.key = m.key;
+    const info = el("div");
+    info.appendChild(el("div", "m-name", m.purpose || m.key));
+    info.appendChild(el("div", "m-meta", `${m.key} · ${size(m.total)} · ${m.license}`));
+    li.appendChild(info);
+    if (m.installed) {
+      const ok = el("span", "m-ok");
+      ok.appendChild(icon("iCheck"));
+      ok.appendChild(document.createTextNode("Installed"));
+      li.appendChild(ok);
+    } else {
+      const b = el("button", "btn small", m.have > 0 ? "Resume" : "Download");
+      b.type = "button";
+      b.disabled = offline || downloads.size > 0;
+      if (offline) b.title = "Turn off Offline mode to download";
+      b.addEventListener("click", () => downloadModel(m.key));
+      li.appendChild(b);
+      const wrap = el("span", "bar");
+      const fill = el("i");
+      wrap.appendChild(fill);
+      wrap.hidden = m.have === 0 && !downloads.has(m.key);
+      setBar(wrap, fill, m.total ? m.have / m.total : 0);
+      li.appendChild(wrap);
+    }
+    list.appendChild(li);
+  }
+}
+
+async function downloadModel(key) {
+  try {
+    downloads.set(key, true);
+    for (const b of $("modelList").querySelectorAll("button")) b.disabled = true;
+    await invoke("download_model", { key });
+  } catch (e) {
+    downloads.delete(key);
+    showFatal(errText(e));
+    refreshModels(false);
+  }
+}
+
+function onModelProgress(ev) {
+  const p = ev.payload;
+  const li = $("modelList").querySelector(`li[data-key="${CSS.escape(p.key)}"]`);
+  if (p.phase === "downloading" && li) {
+    const wrap = li.querySelector(".bar");
+    if (wrap) {
+      wrap.hidden = false;
+      setBar(wrap, wrap.firstChild, p.total ? p.done / p.total : null);
+    }
+    const b = li.querySelector("button");
+    if (b) {
+      b.disabled = true;
+      b.textContent = `${size(p.done)} of ${size(p.total)}`;
+    }
+  } else if (p.phase === "done" || p.phase === "error") {
+    downloads.delete(p.key);
+    if (p.phase === "error") showFatal(`Download failed: ${p.message}`);
+    else toast("Model downloaded and verified");
+    refreshModels(false);
+    refreshStatus();
+  }
 }
 
 async function checkUpdate() {
@@ -816,7 +1341,6 @@ async function checkUpdate() {
   } catch (e) {
     st.textContent = `Couldn't check for updates: ${errText(e)}`;
   }
-  refreshPrivacy();
 }
 
 async function installUpdate() {
@@ -831,45 +1355,125 @@ async function installUpdate() {
   }
 }
 
+// ------------------------------------------------------------------ keyboard
+
+function onKey(e) {
+  trapFocus(e);
+  if (!$("modal").hidden) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeModal(false);
+    }
+    return;
+  }
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    show("search", { focus: false });
+    $("q").focus();
+    $("q").select();
+  } else if (mod && e.key === ",") {
+    e.preventDefault();
+    openSettings();
+  } else if (e.key === "Escape") {
+    if (!$("viewer").hidden) closeViewer();
+    else if (document.activeElement === $("q") && $("q").value) {
+      $("q").value = "";
+      onInput();
+    }
+  } else if (e.key === "ArrowDown" && document.activeElement === $("q") && state.hits.length) {
+    e.preventDefault();
+    setActive(0);
+  }
+}
+
 // ------------------------------------------------------------------ start
 
 function start() {
-  intro();
-  for (const pane of ["results", "chat", "privacy"]) watchScroll($(pane), $("tabs"));
-  state.viewProgress = scrollProgress($("vBody"), $("vProgress"));
-  requestAnimationFrame(() => moveInk($("tabResults")));
+  applyPrefs();
+  initPrefsUi();
+  initSettingsNav();
+  for (const b of document.querySelectorAll(".nav-item")) {
+    b.addEventListener("click", () => show(b.dataset.view));
+  }
+  document.querySelectorAll(".nav-item").forEach((b, i) => b.style.setProperty("--i", String(i)));
   window.addEventListener("resize", () => {
-    const sel = document.querySelector('.tabs [aria-selected="true"]');
-    if (sel) moveInk(sel);
+    const cur = document.querySelector('.nav-item[aria-current="page"]');
+    if (cur) moveNavInk(cur);
   });
+
   $("q").addEventListener("input", onInput);
-  $("cmd").addEventListener("submit", (e) => {
+  $("searchForm").addEventListener("submit", (e) => {
     e.preventDefault();
-    ask($("q").value.trim());
+    const q = $("q").value.trim();
+    if (!q) return;
+    if (state.asking) {
+      show("ask", { focus: false });
+      toast("Kairo is still answering the previous question. Stop it or wait a moment.");
+      return;
+    }
+    ask(q);
   });
+  $("emptyAdd").addEventListener("click", addFolder);
   $("addFolder").addEventListener("click", addFolder);
-  $("tabResults").addEventListener("click", () => selectTab("results"));
-  $("tabChat").addEventListener("click", () => selectTab("chat"));
-  $("tabPrivacy").addEventListener("click", () => selectTab("privacy"));
-  $("offlineBadge").addEventListener("click", () => selectTab("privacy"));
+
+  $("askForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (state.asking) {
+      stopAnswer();
+      return;
+    }
+    const q = $("askInput").value.trim();
+    if (!q) return;
+    $("askInput").value = "";
+    autoGrow();
+    ask(q);
+  });
+  $("askInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      $("askForm").requestSubmit();
+    }
+  });
+  $("askInput").addEventListener("input", autoGrow);
+  $("cloud").addEventListener("change", updateEngineNote);
+  for (const b of document.querySelectorAll(".example")) {
+    b.addEventListener("click", () => {
+      $("askInput").value = b.textContent;
+      autoGrow();
+      $("askInput").focus();
+    });
+  }
+
   $("offlineToggle").addEventListener("change", (e) => setOffline(e.target.checked));
-  $("keyForm").addEventListener("submit", saveKey);
-  $("keyRemove").addEventListener("click", removeKey);
   $("updateCheck").addEventListener("click", checkUpdate);
   $("updateInstall").addEventListener("click", installUpdate);
+  $("vClose").addEventListener("click", closeViewer);
+  $("vOpen").addEventListener("click", () => state.viewDoc && invoke("open_file", { docId: state.viewDoc.doc_id }).catch((e) => showFatal(errText(e))));
+  $("vShow").addEventListener("click", () => state.viewDoc && invoke("show_in_folder", { docId: state.viewDoc.doc_id }).catch((e) => showFatal(errText(e))));
+  $("fatalClose").addEventListener("click", () => ($("fatal").hidden = true));
+  $("modalOk").addEventListener("click", () => closeModal(true));
+  $("modalCancel").addEventListener("click", () => closeModal(false));
+  $("modal").addEventListener("click", (e) => e.target === $("modal") && closeModal(false));
+  $("indexMini").addEventListener("click", () => show("library"));
+  document.addEventListener("keydown", onKey);
+
+  state.viewProgress = scrollProgress($("vBody"), $("vProgress"));
+  listen("index-progress", onIndexProgress);
+  listen("ask-progress", onAskProgress);
   listen("model-progress", onModelProgress);
   listen("update-progress", (ev) => {
     const [done, total] = ev.payload;
     $("updateStatus").textContent = `Downloading update: ${size(done)} of ${size(total)}…`;
   });
-  $("vClose").addEventListener("click", closeViewer);
-  $("vOpen").addEventListener("click", () => state.view && invoke("open_file", { docId: state.view.doc_id }).catch((e) => showFatal(errText(e))));
-  $("vShow").addEventListener("click", () => state.view && invoke("show_in_folder", { docId: state.view.doc_id }).catch((e) => showFatal(errText(e))));
-  document.addEventListener("keydown", onKey);
-  listen("index-progress", onIndexProgress);
-  listen("ask-progress", onAskProgress);
+
+  show("search", { focus: false });
   refreshStatus();
-  $("q").focus();
+  intro(() => {
+    const cur = document.querySelector('.nav-item[aria-current="page"]');
+    if (cur) moveNavInk(cur);
+    if (state.view === "search") $("q").focus();
+  });
 }
 
 start();

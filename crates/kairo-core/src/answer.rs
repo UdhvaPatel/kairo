@@ -13,12 +13,15 @@ use crate::app::App;
 use crate::search::Mode;
 use crate::verify;
 use kairo_egress::nvidia;
+use kairo_egress::providers::{self, Provider};
 use kairo_llm::protocol::ChatMessage;
 use kairo_secrets::{Sensitivity, mask};
 use std::path::PathBuf;
 use std::time::Instant;
 
 pub const ABSTAIN_TEXT: &str = "I couldn't find this in your documents.";
+/// Error text when the user stopped an answer.
+pub const STOPPED: &str = "Stopped.";
 /// Candidates retrieved before reranking, and sources given to the model.
 const CANDIDATES: usize = 8;
 const MAX_SOURCES: usize = 5;
@@ -275,32 +278,140 @@ pub fn local_ai_status() -> Result<(), String> {
     Ok(())
 }
 
-/// Save an NVIDIA API key (DPAPI-protected, current user only). Only the shape is checked
+/// Settings key: which cloud provider answers when Cloud AI is ticked.
+pub const CLOUD_PROVIDER_KEY: &str = "cloud_provider";
+
+fn model_key(provider: &str) -> String {
+    format!("cloud_model.{provider}")
+}
+
+fn provider(id: &str) -> Result<&'static Provider, String> {
+    providers::find(id).ok_or_else(|| format!("unknown cloud provider: {id}"))
+}
+
+/// Save a provider's API key (DPAPI-protected, current user only). Only the shape is checked
 /// here; the provider rejects a wrong key on first use.
-pub fn save_cloud_key(data_dir: &std::path::Path, key: &str) -> Result<(), String> {
+pub fn save_cloud_key(
+    data_dir: &std::path::Path,
+    provider_id: &str,
+    key: &str,
+) -> Result<(), String> {
+    let p = provider(provider_id)?;
     let key = key.trim();
-    let ok_shape = key.starts_with("nvapi-")
-        && (20..=200).contains(&key.len())
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !ok_shape {
-        return Err("That doesn't look like an NVIDIA API key (it starts with \"nvapi-\").".into());
+    p.check_key(key)?;
+    kairo_keys::store_secret(data_dir, &p.key_name(), key.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Delete a provider's saved key. Returns whether one existed.
+pub fn remove_cloud_key(data_dir: &std::path::Path, provider_id: &str) -> Result<bool, String> {
+    let p = provider(provider_id)?;
+    kairo_keys::delete_secret(data_dir, &p.key_name()).map_err(|e| e.to_string())
+}
+
+/// Is a key saved for this provider?
+pub fn cloud_key_saved(data_dir: &std::path::Path, provider_id: &str) -> bool {
+    providers::find(provider_id).is_some_and(|p| {
+        matches!(
+            kairo_keys::load_secret(data_dir, &p.key_name()),
+            Ok(Some(_))
+        )
+    })
+}
+
+/// One row of Settings → Cloud AI. Never contains the key itself.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloudProviderStatus {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub host: &'static str,
+    pub key_page: &'static str,
+    pub key_prefix: Option<&'static str>,
+    pub default_model: &'static str,
+    pub model: String,
+    pub has_key: bool,
+    pub selected: bool,
+}
+
+impl App {
+    /// The provider used for cloud answers (NVIDIA until the user picks another).
+    pub fn cloud_provider(&self) -> &'static Provider {
+        self.store
+            .setting(CLOUD_PROVIDER_KEY)
+            .ok()
+            .flatten()
+            .and_then(|id| providers::find(&id))
+            .unwrap_or(&providers::PROVIDERS[0])
     }
-    kairo_keys::store_secret(data_dir, nvidia::KEY_NAME, key.as_bytes()).map_err(|e| e.to_string())
-}
 
-/// Delete the saved NVIDIA API key. Returns whether one existed.
-pub fn remove_cloud_key(data_dir: &std::path::Path) -> Result<bool, String> {
-    kairo_keys::delete_secret(data_dir, nvidia::KEY_NAME).map_err(|e| e.to_string())
-}
+    /// The model used with `p` (the user's choice, else the provider's default).
+    pub fn cloud_model(&self, p: &Provider) -> String {
+        self.store
+            .setting(&model_key(p.id))
+            .ok()
+            .flatten()
+            .filter(|m| providers::check_model(m).is_ok())
+            .unwrap_or_else(|| p.default_model.to_string())
+    }
 
-/// Is an NVIDIA API key saved for cloud answers?
-pub fn cloud_key_saved(data_dir: &std::path::Path) -> bool {
-    matches!(
-        kairo_keys::load_secret(data_dir, nvidia::KEY_NAME),
-        Ok(Some(_))
-    )
+    /// Choose the provider for cloud answers and, optionally, its model (empty = default).
+    pub fn set_cloud_provider(&self, provider_id: &str, model: Option<&str>) -> Result<(), String> {
+        self.set_cloud_provider_with(provider_id, model, true)
+    }
+
+    /// Set a provider's model (if given) and, when `select`, make it the provider for cloud
+    /// answers.
+    pub fn set_cloud_provider_with(
+        &self,
+        provider_id: &str,
+        model: Option<&str>,
+        select: bool,
+    ) -> Result<(), String> {
+        let p = provider(provider_id)?;
+        if let Some(m) = model {
+            let m = m.trim();
+            if m.is_empty() || m == p.default_model {
+                self.store
+                    .conn()
+                    .execute("DELETE FROM settings WHERE key = ?1", [model_key(p.id)])
+                    .map_err(|e| e.to_string())?;
+            } else {
+                providers::check_model(m)?;
+                self.store
+                    .set_setting(&model_key(p.id), m)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        if !select {
+            return Ok(());
+        }
+        self.store
+            .set_setting(CLOUD_PROVIDER_KEY, p.id)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Is Cloud AI usable now (the chosen provider has a key)?
+    pub fn cloud_ready(&self) -> bool {
+        cloud_key_saved(&self.data_dir, self.cloud_provider().id)
+    }
+
+    /// Every provider with its key/model status, for Settings.
+    pub fn cloud_providers(&self) -> Vec<CloudProviderStatus> {
+        let selected = self.cloud_provider().id;
+        providers::PROVIDERS
+            .iter()
+            .map(|p| CloudProviderStatus {
+                id: p.id,
+                name: p.name,
+                host: p.host,
+                key_page: p.key_page,
+                key_prefix: p.key_prefix,
+                default_model: p.default_model,
+                model: self.cloud_model(p),
+                has_key: cloud_key_saved(&self.data_dir, p.id),
+                selected: p.id == selected,
+            })
+            .collect()
+    }
 }
 
 impl App {
@@ -436,8 +547,10 @@ impl App {
                 messages[1].content
             );
         }
+        let cp = self.cloud_provider();
         Ok(Prepared::Generate(GenerateJob {
             backend,
+            cloud: (cp, self.cloud_model(cp)),
             messages,
             sources,
             ans,
@@ -538,6 +651,8 @@ pub enum Prepared {
 /// can release its lock while the model writes (seconds on CPU) and keep search instant.
 pub struct GenerateJob {
     backend: Backend,
+    /// Cloud provider and model, chosen when the question was asked.
+    cloud: (&'static Provider, String),
     messages: Vec<ChatMessage>,
     sources: Vec<SourceText>,
     ans: Answer,
@@ -559,11 +674,25 @@ impl GenerateJob {
     }
 
     /// Run the model. `on_token` receives raw text: callers must not display it.
-    pub fn generate(mut self, on_token: &mut dyn FnMut(&str)) -> Result<Generated, String> {
+    pub fn generate(self, on_token: &mut dyn FnMut(&str)) -> Result<Generated, String> {
+        self.generate_until(on_token, &|| false)
+    }
+
+    /// [`GenerateJob::generate`] that gives up when `stop` returns true: a local model stops
+    /// at its next token (the worker is shut down); a cloud request already sent is allowed to
+    /// finish but its reply is discarded. Returns [`STOPPED`] as the error.
+    pub fn generate_until(
+        mut self,
+        on_token: &mut dyn FnMut(&str),
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Generated, String> {
         let t1 = Instant::now();
         let mut ans = std::mem::take(&mut self.ans);
+        if stop() {
+            return Err(STOPPED.into());
+        }
         let raw = match self.backend {
-            Backend::Local => generate_local(&self.messages, on_token, &mut ans)?,
+            Backend::Local => generate_local(&self.messages, on_token, &mut ans, stop)?,
             Backend::Cloud => {
                 let ids: Vec<String> = self
                     .sources
@@ -571,6 +700,9 @@ impl GenerateJob {
                     .map(|(s, _)| s.chunk_id.clone())
                     .collect();
                 let text = self.generate_cloud(&ids, &mut ans)?;
+                if stop() {
+                    return Err(STOPPED.into());
+                }
                 on_token(&text);
                 text
             }
@@ -584,36 +716,30 @@ impl GenerateJob {
     }
 
     fn generate_cloud(&self, chunk_ids: &[String], ans: &mut Answer) -> Result<String, String> {
-        let messages = &self.messages;
-        let key = kairo_keys::load_secret(&self.data_dir, nvidia::KEY_NAME)
+        let (p, model) = (self.cloud.0, self.cloud.1.as_str());
+        let key = kairo_keys::load_secret(&self.data_dir, &p.key_name())
             .map_err(|e| e.to_string())?
-            .ok_or("no NVIDIA API key saved; run: kairo-core key set nvidia")?;
+            .ok_or_else(|| {
+                format!(
+                    "No {} API key saved. Add one in Settings → Cloud AI.",
+                    p.name
+                )
+            })?;
         let key = String::from_utf8(key).map_err(|_| "stored key is not text")?;
-        // Offline mode is read now, at send time, not when the question was asked.
-        let gw = crate::net::gateway(
-            &self.data_dir,
-            &self.master_key,
-            kairo_egress::DEFAULT_ALLOWLIST,
-        )?;
-        let msgs: Vec<nvidia::Message> = messages
+        // Offline mode is read now, at send time, not when the question was asked. The
+        // gateway may reach this provider's host and nothing else.
+        let gw = crate::net::gateway(&self.data_dir, &self.master_key, &[p.host])?;
+        let msgs: Vec<nvidia::Message> = self
+            .messages
             .iter()
             .map(|m| nvidia::Message {
                 role: m.role.clone(),
                 content: m.content.clone(),
             })
             .collect();
-        let r = nvidia::chat(
-            &gw,
-            &key,
-            nvidia::DEFAULT_MODEL,
-            &msgs,
-            512,
-            0.1,
-            "answer",
-            chunk_ids,
-        )
-        .map_err(|e| e.to_string())?;
-        ans.engine = format!("NVIDIA cloud ({})", nvidia::DEFAULT_MODEL);
+        let r = providers::chat(&gw, p, &key, model, &msgs, 512, 0.1, "answer", chunk_ids)
+            .map_err(|e| e.to_string())?;
+        ans.engine = format!("{} cloud ({model})", p.name);
         ans.detail = format!(
             "{} prompt + {} completion tokens · {} item(s) redacted before sending",
             r.prompt_tokens, r.completion_tokens, r.redactions
@@ -626,6 +752,7 @@ fn generate_local(
     messages: &[ChatMessage],
     on_token: &mut dyn FnMut(&str),
     ans: &mut Answer,
+    stop: &dyn Fn() -> bool,
 ) -> Result<String, String> {
     let dir = kairo_embed::find_model_dir(LOCAL_MODEL_KEY).map_err(|_| {
         format!(
@@ -659,9 +786,11 @@ fn generate_local(
         let threads = kairo_ingest::walk::usable_cpus().clamp(1, 8) as u32;
         let p = kairo_llm::auto_config(&model.to_string_lossy(), info, &devices, 4096, threads);
         let (load_ms, _) = llm.load(&p).map_err(|e| e.to_string())?;
-        let g = llm
-            .generate(messages, 384, 0.1, on_token)
-            .map_err(|e| e.to_string())?;
+        let g = match llm.generate_until(messages, 384, 0.1, on_token, stop) {
+            Ok(g) => g,
+            Err(kairo_llm::Error::Cancelled) => return Err(STOPPED.into()),
+            Err(e) => return Err(e.to_string()),
+        };
         ans.engine = format!(
             "local Llama 3.2 3B ({})",
             if p.n_gpu_layers > 0 { "GPU" } else { "CPU" }
