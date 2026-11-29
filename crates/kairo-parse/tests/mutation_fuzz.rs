@@ -186,7 +186,7 @@ fn fuzz_xlsx() {
             let mut f = z.by_index(i).unwrap();
             let mut data = Vec::new();
             std::io::Read::read_to_end(&mut f, &mut data).unwrap();
-            let name = f.name().to_string();
+            let name = f.name().unwrap().to_string();
             entries.push((
                 name.clone(),
                 if name == "xl/worksheets/sheet1.xml" {

@@ -81,22 +81,23 @@ impl Store {
     }
 
     fn migrate(&mut self) -> Result<()> {
-        let current: usize = self
-            .conn
-            .pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let current = self.schema_version()?;
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
             let tx = self.conn.transaction()?;
             tx.execute_batch(sql)?;
-            tx.pragma_update(None, "user_version", i + 1)?;
+            tx.pragma_update(None, "user_version", (i + 1) as i64)?;
             tx.commit()?;
         }
         Ok(())
     }
 
     pub fn schema_version(&self) -> Result<usize> {
-        Ok(self
+        let v: i64 = self
             .conn
-            .pragma_query_value(None, "user_version", |r| r.get(0))?)
+            .pragma_query_value(None, "user_version", |r| r.get(0))?;
+        // A negative or huge user_version means a foreign/corrupt file: run no migrations
+        // past it rather than wrapping around.
+        Ok(usize::try_from(v).unwrap_or(usize::MAX))
     }
 
     pub fn conn(&self) -> &Connection {

@@ -62,8 +62,36 @@ fn read_entry(z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<
     Ok(out)
 }
 
-fn local_name(qname: &[u8]) -> &[u8] {
-    qname.rsplit(|&b| b == b':').next().unwrap_or(qname)
+fn local_name(qname: &str) -> &str {
+    qname.rsplit(':').next().unwrap_or(qname)
+}
+
+/// Entry names of an archive. A name the zip crate can't decode is an error, not skipped:
+/// a guard must never miss an entry the parser could still read.
+fn entry_names(z: &zip::ZipArchive<Cursor<&[u8]>>) -> Result<Vec<String>> {
+    z.file_names()
+        .map(|n| n.map(|n| n.to_string()).map_err(|e| format!("zip: {e}")))
+        .collect()
+}
+
+/// An entity or character reference inside text (`&amp;`, `&#x20B9;`). quick-xml reports
+/// these as separate events. Only the five predefined entities and character references are
+/// accepted; anything else would need a DTD, which we reject.
+fn resolve_ref(r: &quick_xml::events::BytesRef<'_>) -> Result<char> {
+    if let Some(c) = r
+        .resolve_char_ref()
+        .map_err(|e| format!("XML entity rejected: {e}"))?
+    {
+        return Ok(c);
+    }
+    match r.as_ref() {
+        "amp" => Ok('&'),
+        "lt" => Ok('<'),
+        "gt" => Ok('>'),
+        "apos" => Ok('\''),
+        "quot" => Ok('"'),
+        other => Err(format!("XML entity rejected: unknown entity &{other};")),
+    }
 }
 
 struct Capped {
@@ -111,36 +139,37 @@ fn walk_paragraphs(
                 return Err("DOCTYPE not allowed (XXE / entity expansion blocked)".into());
             }
             Ok(Event::Start(e)) => match local_name(e.name().as_ref()) {
-                b"t" => in_t = true,
-                b"p" => {
+                "t" => in_t = true,
+                "p" => {
                     para.clear();
                     style = None;
                 }
                 _ => {}
             },
             Ok(Event::Empty(e)) => match local_name(e.name().as_ref()) {
-                b"pStyle" => {
+                "pStyle" => {
                     for a in e.attributes().flatten() {
-                        if local_name(a.key.as_ref()) == b"val" {
-                            style = Some(String::from_utf8_lossy(&a.value).to_string());
+                        if local_name(a.key.as_ref()) == "val" {
+                            style = Some(a.value.to_string());
                         }
                     }
                 }
-                b"tab" => para.push('\t'),
-                b"br" | b"cr" => para.push('\n'),
+                "tab" => para.push('\t'),
+                "br" | "cr" => para.push('\n'),
                 _ => {}
             },
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
-                b"t" => in_t = false,
-                b"p" if !on_paragraph(std::mem::take(&mut para), style.take()) => {
+                "t" => in_t = false,
+                "p" if !on_paragraph(std::mem::take(&mut para), style.take()) => {
                     return Ok(());
                 }
                 _ => {}
             },
-            Ok(Event::Text(t)) if in_t => match t.unescape() {
-                Ok(s) => para.push_str(&s),
-                Err(e) => return Err(format!("XML entity rejected: {e}")),
-            },
+            Ok(Event::Text(t)) if in_t => para.push_str(&t.xml10_content()),
+            Ok(Event::GeneralRef(r)) if in_t => para.push(resolve_ref(&r)?),
+            Ok(Event::GeneralRef(r)) => {
+                resolve_ref(&r)?;
+            }
             Ok(Event::Eof) => return Ok(()),
             Err(e) => return Err(format!("XML error: {e}")),
             _ => {}
@@ -188,15 +217,15 @@ pub fn parse_docx(bytes: &[u8]) -> Result<ParsedDoc> {
 pub fn parse_pptx(bytes: &[u8]) -> Result<ParsedDoc> {
     zip_guard(bytes)?;
     let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("zip: {e}"))?;
-    let mut slides: Vec<(u32, String)> = z
-        .file_names()
+    let mut slides: Vec<(u32, String)> = entry_names(&z)?
+        .into_iter()
         .filter_map(|n| {
             let num = n
                 .strip_prefix("ppt/slides/slide")?
                 .strip_suffix(".xml")?
                 .parse()
                 .ok()?;
-            Some((num, n.to_string()))
+            Some((num, n))
         })
         .collect();
     slides.sort();
@@ -254,7 +283,8 @@ fn a1_ref(r: &[u8]) -> Option<(u64, u64)> {
 }
 
 /// Validate worksheets before calamine sees them. Guards against calamine 0.30.1 bugs found by
-/// our fuzzer: integer overflow on huge cell references (silent wrap in release builds, which can
+/// our fuzzer (kept with 0.38 as defense in depth; RUSTSEC-2026-0436 shows the reader still
+/// gets malformed-input bugs): integer overflow on huge cell references (silent wrap in release builds, which can
 /// cause a huge dense allocation) and unchecked shared-string indexes (panic).
 fn xlsx_guard(bytes: &[u8]) -> Result<()> {
     let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("zip: {e}"))?;
@@ -265,7 +295,7 @@ fn xlsx_guard(bytes: &[u8]) -> Result<()> {
             loop {
                 match r.read_event_into(&mut buf) {
                     Ok(Event::Start(e)) | Ok(Event::Empty(e))
-                        if local_name(e.name().as_ref()) == b"si" =>
+                        if local_name(e.name().as_ref()) == "si" =>
                     {
                         n += 1
                     }
@@ -279,10 +309,9 @@ fn xlsx_guard(bytes: &[u8]) -> Result<()> {
         }
         Err(_) => 0,
     };
-    let sheets: Vec<String> = z
-        .file_names()
+    let sheets: Vec<String> = entry_names(&z)?
+        .into_iter()
         .filter(|n| n.starts_with("xl/worksheets/") && n.ends_with(".xml"))
-        .map(String::from)
         .collect();
     for name in sheets {
         let xml = read_entry(&mut z, &name)?;
@@ -294,13 +323,10 @@ fn xlsx_guard(bytes: &[u8]) -> Result<()> {
         loop {
             match r.read_event_into(&mut buf) {
                 Ok(Event::Start(e)) | Ok(Event::Empty(e)) => match local_name(e.name().as_ref()) {
-                    b"row" => {
+                    "row" => {
                         for a in e.attributes().flatten() {
-                            if local_name(a.key.as_ref()) == b"r" {
-                                let row: u64 = std::str::from_utf8(&a.value)
-                                    .ok()
-                                    .and_then(|v| v.parse().ok())
-                                    .ok_or("invalid row number")?;
+                            if local_name(a.key.as_ref()) == "r" {
+                                let row: u64 = a.value.parse().map_err(|_| "invalid row number")?;
                                 if row == 0 || row > XLSX_MAX_ROW {
                                     return Err(format!("row number out of range ({row})"));
                                 }
@@ -308,30 +334,30 @@ fn xlsx_guard(bytes: &[u8]) -> Result<()> {
                             }
                         }
                     }
-                    b"c" => {
+                    "c" => {
                         shared_cell = false;
                         for a in e.attributes().flatten() {
                             match local_name(a.key.as_ref()) {
-                                b"r" => {
-                                    let (row, col) =
-                                        a1_ref(&a.value).ok_or("invalid cell reference")?;
+                                "r" => {
+                                    let (row, col) = a1_ref(a.value.as_bytes())
+                                        .ok_or("invalid cell reference")?;
                                     max_row = max_row.max(row);
                                     max_col = max_col.max(col);
                                 }
-                                b"t" => shared_cell = a.value.as_ref() == b"s",
+                                "t" => shared_cell = a.value == "s",
                                 _ => {}
                             }
                         }
                     }
-                    b"v" => in_v = true,
+                    "v" => in_v = true,
                     _ => {}
                 },
-                Ok(Event::End(e)) if local_name(e.name().as_ref()) == b"v" => in_v = false,
+                Ok(Event::End(e)) if local_name(e.name().as_ref()) == "v" => in_v = false,
                 Ok(Event::Text(t)) if in_v && shared_cell => {
-                    let idx: u64 = std::str::from_utf8(&t)
-                        .ok()
-                        .and_then(|v| v.trim().parse().ok())
-                        .ok_or("invalid shared string index")?;
+                    let idx: u64 = t
+                        .trim()
+                        .parse()
+                        .map_err(|_| "invalid shared string index")?;
                     if idx >= shared {
                         return Err(format!(
                             "shared string index {idx} out of range ({shared} strings)"
@@ -359,10 +385,9 @@ pub fn parse_xlsx(bytes: &[u8]) -> Result<ParsedDoc> {
     // Reject DOCTYPE in the workbook parts calamine will read.
     {
         let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("zip: {e}"))?;
-        let names: Vec<String> = z
-            .file_names()
+        let names: Vec<String> = entry_names(&z)?
+            .into_iter()
             .filter(|n| n.ends_with(".xml"))
-            .map(String::from)
             .collect();
         for n in names {
             let xml = read_entry(&mut z, &n)?;
@@ -584,6 +609,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn docx_entities_are_decoded_and_unknown_ones_rejected() {
+        // quick-xml >= 0.38 reports references as separate events; text must still read
+        // naturally, and entities that would need a DTD must still be refused.
+        let b = fixtures::docx(&[(
+            "R&amp;D costs &#x20B9;5 &lt;draft&gt; &quot;Q3&quot; &apos;25 &#49;",
+            None,
+        )]);
+        let d = parse_docx(&b).unwrap();
+        assert_eq!(
+            d.sections[0].text.trim(),
+            "R&D costs ₹5 <draft> \"Q3\" '25 1"
+        );
+        let bad = fixtures::docx(&[("before &custom; after", None)]);
+        let err = parse_docx(&bad).unwrap_err();
+        assert!(err.contains("entity"), "{err}");
+    }
+
+    #[test]
     fn docx_with_headings() {
         let b = fixtures::docx(&[
             ("Master Services Agreement", Some("Title")),
@@ -675,7 +718,7 @@ mod tests {
                 let mut f = z.by_index(i).unwrap();
                 let mut d = Vec::new();
                 f.read_to_end(&mut d).unwrap();
-                let n = f.name().to_string();
+                let n = f.name().unwrap().to_string();
                 if n == "xl/worksheets/sheet1.xml" {
                     d = format!(r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{cells}</sheetData></worksheet>"#).into_bytes();
                 }

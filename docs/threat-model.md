@@ -66,7 +66,7 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | T7 | Accidental cloud leak (Info disclosure) | n/a | TB5 | Single egress gateway, allowlist, ledger, Offline mode (ADR-0003) | Network-deny test | 🟨 `kairo-egress`: allowlist (bypass tests), redaction, fail-closed secret check, ledger-before-send; network-deny test pending |
 | T8 | Secrets indexed and repeated (Info disclosure) | n/a | TB1 | `never_index` + secret scanner + masking | `must_detect` fixtures + eval secret item | 🟨 secrets masked in snippets, vectors, prompts (local + cloud), **replies** and egress; 3 secret eval items pass |
 | T9 | Tampered update or model (Tampering) | TA7 | TB6 | Signed updates, pinned sha256, no pickle | Tampered-file test | 🟨 all model files (ONNX, GGUF) SHA-256-verified before load; tampered-model test; signed updates pending |
-| T10 | Compromised dependency (Tampering) | TA7 | n/a | Lockfiles, cargo-deny, audit, SBOM | CI | 🟨 (CI configured) |
+| T10 | Compromised dependency (Tampering) | TA7 | n/a | Lockfiles, cargo-deny, audit, SBOM | CI | 🟨 CI configured; first full `cargo deny` run found 10 advisories in parser/SQLite deps, all fixed by upgrades (2026-11-28, X33); desktop UI has 0 npm dependencies; SBOM pending |
 | T11 | Other local user/process reads Kairo data or pipes (Info disclosure) | TA4 | TB4 | Pipe DACL user-only + anti-squatting; **protected data-dir DACL** (user + SYSTEM); session token (ADR-0008) | ACL test; 2nd-user test pending | 🟨 verified in SP-5 |
 | T12 | Poisoned corrections (Tampering) | TA1/Teams | n/a | Author-scoped facts, review (Teams) | Phase 6 | ⬜ |
 | T13 | Cited file opens malware (Elevation) | TA1 | TB4 | Built-in viewer; never launch executables | UI test | 🟨 built-in text viewer; "Open" only for indexed document types, never name-only entries (exe/bat/lnk/html/docm); webview passes ids, not paths (unit-tested, ADR-0015); UI test pending |
@@ -87,6 +87,7 @@ Status: ⬜ designed · 🟨 in progress · ✅ implemented & tested · 🔍 nee
 | 2026-11-27 | v1 draft created in Phase 0 | founder |
 | 2026-11-27 | SP-5 results: T4/T11 verified; data-dir DACL control added | founder |
 | 2026-11-28 | Week 9 desktop app: T2/T4/T13 controls in the webview (ADR-0015) | founder |
+| 2026-11-28 | X33: dependency advisories fixed (zip 9, quick-xml 0.42, calamine 0.38, rusqlite 0.43) | founder |
 | 2026-11-27 | SP-3 results: AppContainer chosen; low-IL rejected; T3/T17 verified in prototype | founder |
 | 2026-11-27 | SP-7 results: T16 detection verified; open-for-read and NO_RECALL both hydrate | founder |
 | 2026-11-27 | SP-6 results: T6 controls verified in prototype; DPAPI key-loss risk noted | founder |
