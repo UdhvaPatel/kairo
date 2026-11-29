@@ -6,10 +6,14 @@
 
 pub mod answer;
 pub mod app;
+pub mod models;
+pub mod net;
 pub mod pipeline;
 pub mod render;
 pub mod scrub;
 pub mod search;
+pub mod system;
+pub mod update;
 pub mod verify;
 pub mod view;
 

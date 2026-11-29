@@ -73,6 +73,13 @@ impl App {
             .map_err(Clone::clone)
     }
 
+    /// Forget loaded (or missing) models, so the next use loads them again: after the model
+    /// manager downloads one, the running app picks it up without a restart.
+    pub fn reload_models(&mut self) {
+        self.embedder = OnceLock::new();
+        self.reranker = OnceLock::new();
+    }
+
     /// The optional reranker, loaded (and hash-verified) on first call.
     pub fn reranker(&self) -> Result<&Reranker, String> {
         self.reranker

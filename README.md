@@ -3,7 +3,7 @@
 > **The right answer, right when you need it.**
 > Kairo is your private memory for AI. Ask anything about your files, emails and notes and get answers with sources. Your data never leaves your computer.
 
-**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 9 done → week 10 next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
+**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 10 done → Phase 1 exit check next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
 
 ---
 
@@ -945,6 +945,15 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
     - 📝 UI is plain HTML/CSS/JS with **0 npm dependencies** and no build step (instead of React; ADR-0015 §3)
     - ⚠️ Search waits while a big folder is being *parsed* (P23); app and CLI can't share the data folder at the same time (X26); no automated UI test yet
 - **Week 10:** Privacy dashboard + ledger + **Offline mode**; disk-encryption check; hardware tier detection; model downloader with hash check; signed installer & updater
+  - **Status (2026-11-28):** see [ADR-0016](docs/adr/0016-privacy-offline-models-installer.md)
+    - ✅ **Offline mode** enforced inside the egress gateway, read from the encrypted DB at send time, refused before ledger or socket (tested at gateway and core level); UI badge, Cloud AI/downloads/updates disabled
+    - ✅ **Privacy & models tab:** Offline switch, data/model locations, what is encrypted, **disk encryption** (BitLocker/Device Encryption, no admin), hardware tier, models, NVIDIA key (save/remove), updates, and the **privacy ledger** (downloads and update checks included, one row per network hop)
+    - ✅ **Hardware tiers** (`system.rs`): dedicated VRAM from the registry, RAM, CPU → Lite / Standard / Pro with plain advice. Dev laptop: RTX 3050 4 GB → **Standard**, BitLocker **on**
+    - ✅ **Model downloader** through the gateway: redirects re-checked against the allowlist at every hop (`huggingface.co`, `*.hf.co`), **resumable** (HTTP Range), size-capped, **SHA-256 verified** before keeping; models in `%LOCALAPPDATA%\Kairo\models`; the running app reloads them. e5-small (135 MB, resumed from 50 MB): 2.3 s, verified
+    - ✅ **Signed updates** in Tauri's format, fetched through the gateway and verified with minisign in Rust (valid / tampered / wrong-key tests); key + URL compiled in, off otherwise. Checked end to end: a real installer's `.sig` verifies and a 1-byte-tampered copy is rejected
+    - ✅ **Installer** (`scripts/build-installer.ps1`): NSIS per-user (no admin), SQLCipher release, parse worker + hash-checked `pdfium.dll` + local AI engine bundled: **14 MB** (budget < 50 MB)
+    - 🐛 Fixed: the app showed "could not open its data folder" at launch while the embedding model warmed up
+    - ⚠️ Installer not Authenticode-signed until a certificate exists (X34, manual step 7); update-signing key is a manual step (26); no CI installer job yet (P26)
 - **Exit:** a non-technical tester installs, indexes 5k files, gets instant results and cited answers. Recall@10 ≥ 85%, faithfulness ≥ 90%, **attack set: 0 failures**, perf budgets met
 
 ### Phase 2: Private Beta (Weeks 11–14)
@@ -1179,6 +1188,10 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | P23 | Search waits while a large folder is being parsed (one core lock; parsing holds it for the whole pass) | Commit and yield every N files in `index_folder`, or a read-only search handle beside the writer (daemon, ADR-0008) | P1 |
 | P24 | Answers appear only when complete (~25 s on CPU) | Stream sentences to the UI one by one *after* each passes tier 1 (ADR-0014 §5); GPU build (P17) | P1 |
 | X31 | Webview is the largest new attack surface (shows untrusted document and model text) | CSP = core CSP, allowlist rebuild of answers, text nodes only, per-command permissions, navigation guard (ADR-0015); WebDriver UI tests with the attack set (week 10) | P0 (mitigated) |
+| X34 | Installers are not Authenticode-signed until a certificate exists (SmartScreen warns testers) | Manual step 7 (certificate) → `KAIRO_SIGN_THUMBPRINT` in `build-installer.ps1`; consider Azure Trusted Signing | P1 |
+| X35 | Update-signing private key compromise would let an attacker ship "valid" updates | Key generated and kept offline by the founder (never in the repo or CI logs), password-protected; rotate by shipping a new pubkey in a signed update; consider a second signature (Authenticode) check before running the installer | P1 |
+| P25 | Hardware detection shells out to PowerShell (~1 s); blocked by some company policies | Native DXGI adapter query + `GetPhysicallyInstalledSystemMemory` in a small unsafe-isolated crate | P2 |
+| P26 | No CI job builds the installer yet (needs the pinned pdfium.dll as a CI artefact) | Fetch pdfium-binaries by URL + hash in CI, build `-NoSqlcipher` installer on each tag, attach to the release | P1 |
 | X32 | Tauri 2.13 needs gtk 0.19, which tauri-plugin-dialog 2.8 doesn't support: we pin Tauri 2.12 | Move Tauri, tauri-build and the dialog plugin together when the plugin catches up; track Tauri security releases | P2 |
 | X33 | ~~`cargo deny` reported 10 advisories in parsing/storage dependencies (`zip` 2.6/4.6, `quick-xml` 0.37, `calamine` 0.30, bundled SQLite)~~ **Done 2026-11-28:** upgraded to `zip` 9.9, `quick-xml` 0.42, `calamine` 0.38, `rusqlite` 0.43 (SQLite fix); entity references now resolved explicitly (only the 5 predefined + char refs, tested); `cargo deny check` fully green; SQLCipher build and mutation fuzzing pass | Keep `cargo deny` in CI; upgrade parser crates promptly when advisories land | ✅ |
 | X16 | Data folder inherits `%LOCALAPPDATA%` permissions, which third-party software can widen (found in SP-5) | Protected DACL on data dir (user + SYSTEM) before writing anything | P0 |

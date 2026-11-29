@@ -8,7 +8,10 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema.sql"),
+    include_str!("migration_002_settings.sql"),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -420,6 +423,27 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// A setting, or `None` if never set.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
     pub fn counts(&self) -> Result<(u64, u64)> {
         let d: i64 = self
             .conn
@@ -686,6 +710,25 @@ mod tests {
             .query_row("SELECT count(*) FROM facts WHERE id='f2'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(user_fact, 1);
+    }
+
+    #[test]
+    fn settings_round_trip_and_survive_reopen() {
+        let dir = std::env::temp_dir().join(format!("kairo-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("kairo.db");
+        {
+            let s = Store::open(&path, &KEY).unwrap();
+            assert_eq!(s.setting("offline").unwrap(), None);
+            s.set_setting("offline", "1").unwrap();
+            s.set_setting("offline", "0").unwrap();
+            s.set_setting("offline", "1").unwrap();
+        }
+        let s = Store::open(&path, &KEY).unwrap();
+        assert_eq!(s.setting("offline").unwrap().as_deref(), Some("1"));
+        assert_eq!(s.schema_version().unwrap(), MIGRATIONS.len());
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -10,6 +10,14 @@ const COMMANDS: &[&str] = &[
     "add_folder",
     "reindex",
     "not_indexed",
+    "privacy",
+    "set_offline",
+    "set_cloud_key",
+    "remove_cloud_key",
+    "models",
+    "download_model",
+    "check_update",
+    "install_update",
 ];
 
 fn main() {

@@ -19,6 +19,7 @@
       </label>
       <button id="askBtn" type="submit" class="primary">Ask</button>
     </form>
+    <span id="offlineBadge" class="offline-badge" hidden title="Offline mode is on: Kairo makes no network connections">Offline</span>
     <kbd class="hint" title="Focus the search bar">Ctrl K</kbd>
   </header>
 
@@ -52,6 +53,7 @@
       <nav class="tabs" role="tablist">
         <button id="tabResults" type="button" role="tab" aria-selected="true" aria-controls="results">Results</button>
         <button id="tabChat" type="button" role="tab" aria-selected="false" aria-controls="chat">Answers <span id="chatCount" class="count"></span></button>
+        <button id="tabPrivacy" type="button" role="tab" aria-selected="false" aria-controls="privacy">Privacy &amp; models</button>
       </nav>
 
       <div id="results" class="pane" role="tabpanel">
@@ -67,6 +69,59 @@
       <div id="chat" class="pane" role="tabpanel" hidden>
         <div id="thread" class="thread"></div>
         <p id="chatEmpty" class="muted">Ask a question in the bar above. Answers cite their sources; click a citation to see the passage.</p>
+      </div>
+
+      <div id="privacy" class="pane privacy" role="tabpanel" hidden>
+        <section class="card offline-card">
+          <div class="row">
+            <div>
+              <h3>Offline mode</h3>
+              <p class="muted small">When on, Kairo makes <strong>no network connections at all</strong>: no cloud answers, no model downloads, no update checks. Search and local AI keep working.</p>
+            </div>
+            <label class="switch"><input id="offlineToggle" type="checkbox" role="switch" aria-label="Offline mode"><span class="slider"></span></label>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>Your data</h3>
+          <dl id="dataFacts" class="facts"></dl>
+        </section>
+
+        <section class="card">
+          <h3>This computer</h3>
+          <div id="systemBox" class="small"></div>
+        </section>
+
+        <section class="card">
+          <h3>AI models</h3>
+          <p class="muted small">Downloaded from Hugging Face over HTTPS and checked against a pinned SHA-256 fingerprint before use. Downloads resume if interrupted.</p>
+          <ul id="modelList" class="models"></ul>
+        </section>
+
+        <section class="card">
+          <h3>Cloud AI (NVIDIA)</h3>
+          <p id="keyStatus" class="small"></p>
+          <form id="keyForm" class="keyform" autocomplete="off">
+            <input id="keyInput" type="password" placeholder="nvapi-…" aria-label="NVIDIA API key" spellcheck="false" maxlength="200">
+            <button type="submit">Save key</button>
+            <button id="keyRemove" type="button">Remove key</button>
+          </form>
+          <p class="muted small">The key is encrypted for your Windows account. Only a question and the few passages it needs are sent, with secrets and personal data replaced first. Redaction is best effort; leave Cloud AI off for highly sensitive files.</p>
+        </section>
+
+        <section class="card">
+          <h3>Updates</h3>
+          <p id="updateStatus" class="small"></p>
+          <button id="updateCheck" type="button">Check for updates</button>
+          <button id="updateInstall" type="button" hidden>Download, verify and install</button>
+        </section>
+
+        <section class="card">
+          <h3>Privacy ledger</h3>
+          <p class="muted small">Every request that left this computer: when, where, how much and why. The content itself is never stored here.</p>
+          <div class="ledger-wrap"><table id="ledger" class="ledger small"><thead><tr><th>When</th><th>Where</th><th>Why</th><th>Sent</th><th>Redacted</th></tr></thead><tbody></tbody></table></div>
+          <p id="ledgerEmpty" class="muted small">Nothing has left this computer.</p>
+        </section>
       </div>
     </section>
 

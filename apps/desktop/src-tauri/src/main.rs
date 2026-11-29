@@ -12,6 +12,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod commands;
+mod privacy;
 
 use kairo_core::App;
 use std::path::PathBuf;
@@ -28,6 +29,12 @@ pub struct Shared {
     pub asking: AtomicBool,
     /// Last status, shown while indexing holds the core.
     pub last_status: Mutex<Option<commands::Status>>,
+    /// Hardware tier + disk encryption, detected once in the background.
+    pub system: Mutex<Option<Result<kairo_core::system::SystemInfo, String>>>,
+    pub downloading: AtomicBool,
+    pub updating: AtomicBool,
+    /// The update found by the last check (only this one may be installed).
+    pub pending_update: Mutex<Option<kairo_core::update::UpdateInfo>>,
 }
 
 /// `Err` when the data folder could not be opened (shown in the window instead of crashing).
@@ -83,9 +90,14 @@ fn main() {
             indexing: AtomicBool::new(false),
             asking: AtomicBool::new(false),
             last_status: Mutex::new(None),
+            system: Mutex::new(None),
+            downloading: AtomicBool::new(false),
+            updating: AtomicBool::new(false),
+            pending_update: Mutex::new(None),
         })
     }));
     if let Ok(shared) = core.get() {
+        privacy::start_system_detection(shared.clone());
         // Load the embedding model now so the first search is instant (~1 s, background).
         std::thread::spawn(move || {
             if let Ok(app) = shared.lock() {
@@ -111,6 +123,14 @@ fn main() {
             commands::add_folder,
             commands::reindex,
             commands::not_indexed,
+            privacy::privacy,
+            privacy::set_offline,
+            privacy::set_cloud_key,
+            privacy::remove_cloud_key,
+            privacy::models,
+            privacy::download_model,
+            privacy::check_update,
+            privacy::install_update,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {
@@ -171,6 +191,14 @@ mod tests {
             "add_folder",
             "reindex",
             "not_indexed",
+            "privacy",
+            "set_offline",
+            "set_cloud_key",
+            "remove_cloud_key",
+            "models",
+            "download_model",
+            "check_update",
+            "install_update",
         ] {
             let p = format!("allow-{}", cmd.replace('_', "-"));
             assert!(perms.contains(&p.as_str()), "{p} missing");

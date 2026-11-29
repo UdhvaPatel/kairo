@@ -50,9 +50,20 @@ impl From<ort::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Where to look for `models/<name>`: `$KAIRO_MODELS/<name>`, then `models/<name>` next to the
-/// executable or any of its ancestors (dev builds live in `target/debug`), then the same from
-/// the current directory.
+/// Where downloaded models live: `$KAIRO_MODELS`, else `%LOCALAPPDATA%\Kairo\models` (beside
+/// the data folder, outside the install folder, so updates never touch them).
+pub fn default_models_dir() -> PathBuf {
+    if let Some(base) = std::env::var_os("KAIRO_MODELS") {
+        return PathBuf::from(base);
+    }
+    std::env::var_os("LOCALAPPDATA")
+        .map(|b| PathBuf::from(b).join("Kairo").join("models"))
+        .unwrap_or_else(|| PathBuf::from("models"))
+}
+
+/// Where to look for `models/<name>`: `$KAIRO_MODELS/<name>`, then the downloads folder
+/// ([`default_models_dir`]), then `models/<name>` next to the executable or any of its
+/// ancestors (dev builds live in `target/debug`), then the same from the current directory.
 pub fn find_model_dir(name: &str) -> Result<PathBuf> {
     if let Some(base) = std::env::var_os("KAIRO_MODELS") {
         let p = PathBuf::from(base).join(name);
@@ -61,6 +72,10 @@ pub fn find_model_dir(name: &str) -> Result<PathBuf> {
         } else {
             Err(Error::NotFound(p.display().to_string()))
         };
+    }
+    let downloaded = default_models_dir().join(name);
+    if downloaded.is_dir() {
+        return Ok(downloaded);
     }
     let mut starts = Vec::new();
     if let Ok(exe) = std::env::current_exe() {

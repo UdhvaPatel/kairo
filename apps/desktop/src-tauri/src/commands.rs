@@ -78,11 +78,18 @@ pub struct Status {
     database_encrypted: bool,
     local_ai: Option<String>,
     cloud_key: bool,
+    offline: bool,
+    /// Debug builds only: open this tab at start (`KAIRO_DEV_TAB`), for screenshots in
+    /// development without driving the UI.
+    dev_tab: Option<String>,
 }
 
 fn read_status(s: &Shared) -> Result<Status, String> {
     let busy = s.indexing.load(Ordering::SeqCst);
-    let Some(app) = s.lock_within(Duration::from_millis(300))? else {
+    // With a cached status, answer fast; at start-up (model warm-up holds the core ~1 s) wait.
+    let has_cache = s.last_status.lock().is_ok_and(|c| c.is_some());
+    let wait = Duration::from_millis(if has_cache { 300 } else { 5000 });
+    let Some(app) = s.lock_within(wait)? else {
         let cached = s.last_status.lock().ok().and_then(|c| c.clone());
         return cached
             .map(|mut c| {
@@ -118,6 +125,12 @@ fn read_status(s: &Shared) -> Result<Status, String> {
         database_encrypted: kairo_store::encryption_available(),
         local_ai: answer::local_ai_status().err(),
         cloud_key: answer::cloud_key_saved(&s.data_dir),
+        offline: app.offline().unwrap_or(true),
+        dev_tab: if cfg!(debug_assertions) {
+            std::env::var("KAIRO_DEV_TAB").ok()
+        } else {
+            None
+        },
     };
     drop(app);
     if let Ok(mut c) = s.last_status.lock() {

@@ -6,17 +6,34 @@
 //! 2. has secrets (always) and personal data (by default) **redacted** from message text;
 //! 3. is **re-scanned after redaction and refused** if a secret is still present (fail closed);
 //! 4. is recorded in the **privacy ledger** (destination, bytes, redactions, purpose, chunk ids)
-//!    before it is sent, whether or not it succeeds.
+//!    before it is sent, whether or not it succeeds;
+//! 5. is refused outright while **Offline mode** is on (README §13.2): no socket is opened.
+//!
+//! Downloads (models, updates) follow redirects only to hosts on their own allowlist, re-checked
+//! at every hop, and are verified against a pinned SHA-256 before they are kept.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod nvidia;
 
 use kairo_secrets::{Scanner, Sensitivity, mask};
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
+use std::path::Path;
 use std::time::Duration;
 
 /// Hosts Kairo may contact. Anything else is refused before a socket is opened.
 pub const DEFAULT_ALLOWLIST: &[&str] = &["integrate.api.nvidia.com"];
+/// Model downloads: Hugging Face and its CDN (files redirect to `*.hf.co`). An entry starting
+/// with `.` matches that domain's subdomains only.
+pub const MODEL_ALLOWLIST: &[&str] = &["huggingface.co", ".hf.co"];
+/// Update manifests and installers (GitHub Releases and its asset CDN).
+pub const UPDATE_ALLOWLIST: &[&str] = &[
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
 const MAX_RESPONSE_BYTES: u64 = 4 << 20;
+const MAX_REDIRECTS: usize = 5;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -28,6 +45,12 @@ pub enum Error {
     Status { status: u16, message: String },
     #[error("unexpected response: {0}")]
     Response(String),
+    #[error("Offline mode is on: Kairo makes no network connections")]
+    Offline,
+    #[error("download failed its SHA-256 check (expected {want}, got {got}); the file was deleted")]
+    Hash { want: String, got: String },
+    #[error("file: {0}")]
+    Io(String),
 }
 
 /// One row of the privacy ledger (README §14.4). Never contains the content itself.
@@ -55,6 +78,9 @@ pub enum Redaction {
 pub struct Gateway {
     allow: Vec<String>,
     agent: ureq::Agent,
+    /// No overall deadline (a 2 GB model takes minutes); connect and first byte still time out.
+    download_agent: ureq::Agent,
+    offline: bool,
     scanner: Scanner,
     ledger: Ledger,
     pub redaction: Redaction,
@@ -77,10 +103,46 @@ pub fn check_url(url: &str, allow: &[String]) -> Result<String, Error> {
         return Err(Error::Blocked(format!("port not allowed: {authority}")));
     }
     let host = host.to_ascii_lowercase();
-    if !allow.iter().any(|a| a.eq_ignore_ascii_case(&host)) {
+    let allowed = allow.iter().any(|a| {
+        let a = a.to_ascii_lowercase();
+        match a.strip_prefix('.') {
+            // ".hf.co" matches "cdn.hf.co", never "hf.co.evil.example" or "evilhf.co".
+            Some(domain) => host.ends_with(&a) && host.len() > domain.len() + 1,
+            None => a == host,
+        }
+    });
+    if !allowed || host.is_empty() {
         return Err(Error::Blocked(format!("host not on the allowlist: {host}")));
     }
     Ok(host)
+}
+
+/// The absolute URL a `Location` header points to, relative to `base`.
+pub fn resolve_location(base: &str, location: &str) -> String {
+    let location = location.trim();
+    if location.contains("://") {
+        return location.to_string();
+    }
+    if let Some(rest) = location.strip_prefix("//") {
+        return format!("https://{rest}");
+    }
+    let (scheme_host, path) = match base.find("://").map(|i| i + 3) {
+        Some(start) => match base[start..].find('/') {
+            Some(slash) => base.split_at(start + slash),
+            None => (base, "/"),
+        },
+        None => (base, "/"),
+    };
+    if location.starts_with('/') {
+        return format!("{scheme_host}{location}");
+    }
+    let path = path.split(['?', '#']).next().unwrap_or("/");
+    let dir = &path[..path.rfind('/').map_or(0, |i| i + 1)];
+    format!("{scheme_host}{dir}{location}")
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 impl Gateway {
@@ -93,13 +155,208 @@ impl Gateway {
             .timeout_global(Some(Duration::from_secs(180)))
             .user_agent("Kairo")
             .build();
+        let download = ureq::Agent::config_builder()
+            .max_redirects(0)
+            .https_only(true)
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(15)))
+            .timeout_recv_response(Some(Duration::from_secs(60)))
+            .user_agent("Kairo")
+            .build();
         Self {
             allow: allow.iter().map(|s| s.to_ascii_lowercase()).collect(),
             agent: ureq::Agent::new_with_config(config),
+            download_agent: ureq::Agent::new_with_config(download),
+            offline: false,
             scanner,
             ledger,
             redaction: Redaction::SecretsAndPersonal,
         }
+    }
+
+    /// Offline mode: every request is refused before the allowlist, the ledger or a socket.
+    pub fn set_offline(&mut self, offline: bool) {
+        self.offline = offline;
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.offline
+    }
+
+    fn record(&self, channel: &str, host: &str, bytes: usize, purpose: &str) -> Result<(), Error> {
+        (self.ledger)(&LedgerEntry {
+            channel: channel.into(),
+            destination: host.into(),
+            bytes,
+            redactions: 0,
+            purpose: purpose.into(),
+            chunk_ids: Vec::new(),
+        })
+        .map_err(|e| Error::Blocked(format!("privacy ledger unavailable: {e}")))
+    }
+
+    /// GET with redirects followed by hand: every hop must pass the allowlist and is
+    /// recorded in the ledger before it is sent. Returns the final response.
+    fn get_following(
+        &self,
+        agent: &ureq::Agent,
+        url: &str,
+        channel: &str,
+        purpose: &str,
+        range_from: u64,
+    ) -> Result<ureq::http::Response<ureq::Body>, Error> {
+        if self.offline {
+            return Err(Error::Offline);
+        }
+        let mut url = url.to_string();
+        for _ in 0..=MAX_REDIRECTS {
+            let host = check_url(&url, &self.allow)?;
+            self.record(channel, &host, url.len(), purpose)?;
+            let mut req = agent.get(&url);
+            if range_from > 0 {
+                req = req.header("Range", &format!("bytes={range_from}-"));
+            }
+            let resp = req.call().map_err(|e| Error::Network(e.to_string()))?;
+            let status = resp.status().as_u16();
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                let loc = resp
+                    .headers()
+                    .get("location")
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| Error::Response("redirect without a location".into()))?;
+                url = resolve_location(&url, loc);
+                continue;
+            }
+            return Ok(resp);
+        }
+        Err(Error::Blocked("too many redirects".into()))
+    }
+
+    /// GET a small JSON document (e.g. an update manifest).
+    pub fn get_json(
+        &self,
+        url: &str,
+        channel: &str,
+        purpose: &str,
+    ) -> Result<serde_json::Value, Error> {
+        let mut resp = self.get_following(&self.agent, url, channel, purpose, 0)?;
+        let status = resp.status().as_u16();
+        let text = resp
+            .body_mut()
+            .with_config()
+            .limit(MAX_RESPONSE_BYTES)
+            .read_to_string()
+            .map_err(|e| Error::Network(e.to_string()))?;
+        if !(200..300).contains(&status) {
+            return Err(Error::Status {
+                status,
+                message: short_error(&text),
+            });
+        }
+        serde_json::from_str(&text).map_err(|e| Error::Response(e.to_string()))
+    }
+
+    /// Download `url` to `dest`, resuming a previous `dest.part`, refusing more than
+    /// `max_bytes`, and keeping the file only if its SHA-256 is `sha256` (hex). `None` is only
+    /// for files the caller verifies another way before using them (signed updates).
+    /// `on_progress` gets (bytes so far, max_bytes).
+    #[allow(clippy::too_many_arguments)]
+    pub fn download(
+        &self,
+        url: &str,
+        dest: &Path,
+        sha256: Option<&str>,
+        max_bytes: u64,
+        channel: &str,
+        purpose: &str,
+        on_progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), Error> {
+        if self.offline {
+            return Err(Error::Offline);
+        }
+        let io = |e: std::io::Error| Error::Io(e.to_string());
+        if let Some(dir) = dest.parent() {
+            std::fs::create_dir_all(dir).map_err(io)?;
+        }
+        let part = dest.with_extension(match dest.extension() {
+            Some(e) => format!("{}.part", e.to_string_lossy()),
+            None => "part".into(),
+        });
+        // Resume: hash what we already have, then ask for the rest.
+        let mut hasher = Sha256::new();
+        let mut have = 0u64;
+        if let Ok(mut f) = std::fs::File::open(&part) {
+            let len = f.metadata().map_err(io)?.len();
+            if len > 0 && len < max_bytes {
+                let mut buf = vec![0u8; 1 << 20];
+                loop {
+                    let n = f.read(&mut buf).map_err(io)?;
+                    if n == 0 {
+                        break;
+                    }
+                    hasher.update(&buf[..n]);
+                }
+                have = len;
+            }
+        }
+        let mut resp = self.get_following(&self.download_agent, url, channel, purpose, have)?;
+        let status = resp.status().as_u16();
+        let mut file = match status {
+            206 if have > 0 => std::fs::OpenOptions::new()
+                .append(true)
+                .open(&part)
+                .map_err(io)?,
+            200 => {
+                // Server ignored the range (or nothing to resume): start over.
+                hasher = Sha256::new();
+                have = 0;
+                std::fs::File::create(&part).map_err(io)?
+            }
+            _ => {
+                return Err(Error::Status {
+                    status,
+                    message: "download refused".into(),
+                });
+            }
+        };
+        let mut reader = resp
+            .body_mut()
+            .with_config()
+            .limit(max_bytes.saturating_sub(have) + 1)
+            .reader();
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| Error::Network(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            have += n as u64;
+            if have > max_bytes {
+                drop(file);
+                let _ = std::fs::remove_file(&part);
+                return Err(Error::Response(format!(
+                    "download is larger than expected ({max_bytes} bytes); deleted"
+                )));
+            }
+            file.write_all(&buf[..n]).map_err(io)?;
+            hasher.update(&buf[..n]);
+            on_progress(have, max_bytes);
+        }
+        file.sync_all().map_err(io)?;
+        drop(file);
+        let got = hex(&hasher.finalize());
+        if let Some(want) = sha256 {
+            if !got.eq_ignore_ascii_case(want) {
+                let _ = std::fs::remove_file(&part);
+                return Err(Error::Hash {
+                    want: want.to_string(),
+                    got,
+                });
+            }
+        }
+        std::fs::rename(&part, dest).map_err(io)
     }
 
     /// Redact text according to policy; returns the text and the number of redactions.
@@ -128,6 +385,9 @@ impl Gateway {
         chunk_ids: &[String],
         redactions: usize,
     ) -> Result<serde_json::Value, Error> {
+        if self.offline {
+            return Err(Error::Offline);
+        }
         let host = check_url(url, &self.allow)?;
         let payload = serde_json::to_vec(body).map_err(|e| Error::Response(e.to_string()))?;
         // Fail closed: a secret must never leave, even if a caller forgot to redact.
@@ -286,6 +546,86 @@ mod tests {
             0,
         );
         assert!(matches!(r, Err(Error::Blocked(m)) if m.contains("ledger")));
+    }
+
+    #[test]
+    fn suffix_entries_match_subdomains_only() {
+        let allow: Vec<String> = MODEL_ALLOWLIST.iter().map(|s| s.to_string()).collect();
+        for ok in [
+            "https://huggingface.co/x/resolve/abc/model.onnx",
+            "https://cas-bridge.xethub.hf.co/xet-bridge-us/abc",
+            "https://cdn-lfs-us-1.hf.co/repos/x",
+        ] {
+            assert!(check_url(ok, &allow).is_ok(), "{ok}");
+        }
+        for bad in [
+            "https://hf.co/x",
+            "https://evilhf.co/x",
+            "https://hf.co.evil.example/x",
+            "https://huggingface.co.evil.example/x",
+            "https://.hf.co/x",
+            "http://cdn-lfs.hf.co/x",
+        ] {
+            assert!(check_url(bad, &allow).is_err(), "{bad} must be refused");
+        }
+    }
+
+    #[test]
+    fn redirect_locations_resolve() {
+        let base = "https://huggingface.co/org/repo/resolve/rev/onnx/model.onnx?download=1";
+        assert_eq!(
+            resolve_location(base, "https://cdn-lfs.hf.co/a?b=c"),
+            "https://cdn-lfs.hf.co/a?b=c"
+        );
+        assert_eq!(
+            resolve_location(base, "/api/resolve-cache/x"),
+            "https://huggingface.co/api/resolve-cache/x"
+        );
+        assert_eq!(
+            resolve_location(base, "other.onnx"),
+            "https://huggingface.co/org/repo/resolve/rev/onnx/other.onnx"
+        );
+        assert_eq!(
+            resolve_location(base, "//evil.example/x"),
+            "https://evil.example/x"
+        );
+        // A redirect to a non-allowlisted host is then refused by check_url at the next hop.
+        let allow: Vec<String> = MODEL_ALLOWLIST.iter().map(|s| s.to_string()).collect();
+        assert!(check_url(&resolve_location(base, "//evil.example/x"), &allow).is_err());
+        assert!(check_url(&resolve_location(base, "http://cdn-lfs.hf.co/x"), &allow).is_err());
+    }
+
+    #[test]
+    fn offline_mode_blocks_everything_before_the_ledger() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut g = gateway(log.clone());
+        g.set_offline(true);
+        let r = g.post_json(
+            "https://integrate.api.nvidia.com/v1/chat/completions",
+            "x",
+            &serde_json::json!({}),
+            "t",
+            &[],
+            0,
+        );
+        assert!(matches!(r, Err(Error::Offline)), "{r:?}");
+        assert!(matches!(
+            g.get_json("https://integrate.api.nvidia.com/x", "update", "t"),
+            Err(Error::Offline)
+        ));
+        let dir = std::env::temp_dir().join(format!("kairo-egress-off-{}", std::process::id()));
+        let r = g.download(
+            "https://integrate.api.nvidia.com/x",
+            &dir.join("f.bin"),
+            Some("00"),
+            10,
+            "download",
+            "t",
+            &mut |_, _| {},
+        );
+        assert!(matches!(r, Err(Error::Offline)));
+        assert!(!dir.exists(), "nothing written while offline");
+        assert!(log.lock().unwrap().is_empty(), "nothing recorded or sent");
     }
 
     #[test]

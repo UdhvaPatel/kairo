@@ -275,6 +275,26 @@ pub fn local_ai_status() -> Result<(), String> {
     Ok(())
 }
 
+/// Save an NVIDIA API key (DPAPI-protected, current user only). Only the shape is checked
+/// here; the provider rejects a wrong key on first use.
+pub fn save_cloud_key(data_dir: &std::path::Path, key: &str) -> Result<(), String> {
+    let key = key.trim();
+    let ok_shape = key.starts_with("nvapi-")
+        && (20..=200).contains(&key.len())
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !ok_shape {
+        return Err("That doesn't look like an NVIDIA API key (it starts with \"nvapi-\").".into());
+    }
+    kairo_keys::store_secret(data_dir, nvidia::KEY_NAME, key.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Delete the saved NVIDIA API key. Returns whether one existed.
+pub fn remove_cloud_key(data_dir: &std::path::Path) -> Result<bool, String> {
+    kairo_keys::delete_secret(data_dir, nvidia::KEY_NAME).map_err(|e| e.to_string())
+}
+
 /// Is an NVIDIA API key saved for cloud answers?
 pub fn cloud_key_saved(data_dir: &std::path::Path) -> bool {
     matches!(
@@ -569,23 +589,12 @@ impl GenerateJob {
             .map_err(|e| e.to_string())?
             .ok_or("no NVIDIA API key saved; run: kairo-core key set nvidia")?;
         let key = String::from_utf8(key).map_err(|_| "stored key is not text")?;
-        let db = self.data_dir.join("kairo.db");
-        let master = self.master_key;
-        let ledger: kairo_egress::Ledger = Box::new(move |e| {
-            let store = kairo_store::Store::open(&db, &master).map_err(|e| e.to_string())?;
-            store
-                .record_egress(&kairo_store::EgressRecord {
-                    channel: e.channel.clone(),
-                    destination: e.destination.clone(),
-                    bytes: e.bytes,
-                    redactions: e.redactions,
-                    purpose: e.purpose.clone(),
-                    chunk_ids: e.chunk_ids.clone(),
-                })
-                .map_err(|e| e.to_string())
-        });
-        let scanner = kairo_secrets::Scanner::builtin().map_err(|e| e.to_string())?;
-        let gw = kairo_egress::Gateway::new(kairo_egress::DEFAULT_ALLOWLIST, scanner, ledger);
+        // Offline mode is read now, at send time, not when the question was asked.
+        let gw = crate::net::gateway(
+            &self.data_dir,
+            &self.master_key,
+            kairo_egress::DEFAULT_ALLOWLIST,
+        )?;
         let msgs: Vec<nvidia::Message> = messages
             .iter()
             .map(|m| nvidia::Message {

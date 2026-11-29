@@ -1,0 +1,333 @@
+//! Privacy dashboard, Offline mode, models and updates (README §22 week 10, ADR-0016).
+//! Every network action here goes through the core's egress gateway, so Offline mode, the
+//! host allowlists and the privacy ledger apply to downloads and update checks too.
+
+use crate::{Core, Shared};
+use kairo_core::{answer, models, system, update};
+use serde::Serialize;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, State};
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("internal error: {e}"))?
+}
+
+fn lock(s: &Shared) -> Result<std::sync::MutexGuard<'_, kairo_core::App>, String> {
+    s.lock_within(Duration::from_secs(5))?
+        .ok_or_else(|| "Kairo is busy indexing; try again in a moment".to_string())
+}
+
+/// Detect hardware and disk encryption once, in the background (PowerShell, ~1 s).
+pub fn start_system_detection(s: Arc<Shared>) {
+    std::thread::spawn(move || {
+        let r = system::detect(&s.data_dir);
+        if let Ok(mut slot) = s.system.lock() {
+            *slot = Some(r);
+        }
+    });
+}
+
+#[derive(Debug, Serialize)]
+pub struct LedgerRow {
+    when_ms: i64,
+    channel: String,
+    destination: String,
+    bytes: usize,
+    redactions: usize,
+    passages: usize,
+    purpose: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GpuOut {
+    name: String,
+    vram: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SystemOut {
+    cpu: String,
+    cores: u32,
+    threads: u32,
+    ram: u64,
+    gpus: Vec<GpuOut>,
+    tier: &'static str,
+    advice: &'static str,
+    drive: String,
+    disk: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PrivacyOut {
+    offline: bool,
+    data_dir: String,
+    models_dir: String,
+    database_encrypted: bool,
+    cloud_key: bool,
+    /// None while detection is still running; Err text if it failed.
+    system: Option<Result<SystemOut, String>>,
+    ledger: Vec<LedgerRow>,
+    updates_configured: bool,
+    version: String,
+}
+
+#[tauri::command]
+pub async fn privacy(core: State<'_, Core>) -> Result<PrivacyOut, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let app = lock(&s)?;
+        let ledger = app
+            .store
+            .egress_log(300)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|(ts, r)| LedgerRow {
+                when_ms: ts,
+                passages: r.chunk_ids.len(),
+                channel: r.channel,
+                destination: r.destination,
+                bytes: r.bytes,
+                redactions: r.redactions,
+                purpose: r.purpose,
+            })
+            .collect();
+        let offline = app.offline()?;
+        drop(app);
+        let system = s.system.lock().ok().and_then(|g| {
+            g.as_ref().map(|r| {
+                r.as_ref()
+                    .map(|i| {
+                        let t = i.tier();
+                        SystemOut {
+                            cpu: i.cpu.clone(),
+                            cores: i.cores,
+                            threads: i.threads,
+                            ram: i.ram,
+                            gpus: i
+                                .gpus
+                                .iter()
+                                .map(|g| GpuOut {
+                                    name: g.name.clone(),
+                                    vram: g.vram,
+                                })
+                                .collect(),
+                            tier: t.label(),
+                            advice: t.advice(),
+                            drive: i.drive.to_string(),
+                            disk: i.disk.label(),
+                        }
+                    })
+                    .map_err(Clone::clone)
+            })
+        });
+        Ok(PrivacyOut {
+            offline,
+            data_dir: s.data_dir.display().to_string(),
+            models_dir: kairo_embed::default_models_dir().display().to_string(),
+            database_encrypted: kairo_store::encryption_available(),
+            cloud_key: answer::cloud_key_saved(&s.data_dir),
+            system,
+            ledger,
+            updates_configured: update::config().is_some(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_offline(core: State<'_, Core>, on: bool) -> Result<bool, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let app = lock(&s)?;
+        app.set_offline(on)?;
+        app.offline()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_cloud_key(core: State<'_, Core>, key: String) -> Result<(), String> {
+    let s = core.get()?;
+    blocking(move || answer::save_cloud_key(&s.data_dir, &key)).await
+}
+
+#[tauri::command]
+pub async fn remove_cloud_key(core: State<'_, Core>) -> Result<bool, String> {
+    let s = core.get()?;
+    blocking(move || answer::remove_cloud_key(&s.data_dir)).await
+}
+
+// ---------------------------------------------------------------- models
+
+#[derive(Debug, Serialize)]
+pub struct ModelOut {
+    key: String,
+    purpose: String,
+    license: String,
+    optional: bool,
+    total: u64,
+    have: u64,
+    installed: bool,
+}
+
+#[tauri::command]
+pub async fn models(core: State<'_, Core>) -> Result<Vec<ModelOut>, String> {
+    let _ = core.get()?;
+    blocking(move || {
+        let mut out: Vec<ModelOut> = models::status()?
+            .into_iter()
+            .map(|m| ModelOut {
+                total: m.spec.total_bytes(),
+                key: m.spec.key,
+                purpose: m.spec.purpose,
+                license: m.spec.license,
+                optional: m.spec.optional,
+                have: m.have_bytes,
+                installed: m.installed,
+            })
+            .collect();
+        out.sort_by_key(|m| (m.optional, m.total));
+        Ok(out)
+    })
+    .await
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ModelProgress {
+    key: String,
+    /// downloading | done | error
+    phase: &'static str,
+    file: String,
+    done: u64,
+    total: u64,
+    message: Option<String>,
+}
+
+/// Download a model in the background (`model-progress` events). One download at a time.
+#[tauri::command]
+pub async fn download_model(
+    core: State<'_, Core>,
+    handle: AppHandle,
+    key: String,
+) -> Result<(), String> {
+    let s = core.get()?;
+    if !models::specs()?.iter().any(|m| m.key == key) {
+        return Err("unknown model".into());
+    }
+    if s.downloading.swap(true, Ordering::SeqCst) {
+        return Err("Kairo is already downloading a model.".into());
+    }
+    let gw = match lock(&s).and_then(|app| app.gateway(kairo_egress::MODEL_ALLOWLIST)) {
+        Ok(g) => g,
+        Err(e) => {
+            s.downloading.store(false, Ordering::SeqCst);
+            return Err(e);
+        }
+    };
+    std::thread::spawn(move || {
+        let emit = |phase, file: &str, done, total, message: Option<String>| {
+            let _ = handle.emit(
+                "model-progress",
+                ModelProgress {
+                    key: key.clone(),
+                    phase,
+                    file: file.to_string(),
+                    done,
+                    total,
+                    message,
+                },
+            );
+        };
+        let mut last = Instant::now();
+        let r = models::download(&gw, &key, &mut |file, done, total| {
+            if done == total || last.elapsed() >= Duration::from_millis(200) {
+                last = Instant::now();
+                emit("downloading", file, done, total, None);
+            }
+        });
+        match r {
+            Ok(()) => {
+                // Let the running core pick the model up (no restart).
+                if let Ok(mut app) = s.lock() {
+                    app.reload_models();
+                }
+                emit("done", "", 0, 0, None);
+            }
+            Err(e) => emit("error", "", 0, 0, Some(e)),
+        }
+        s.downloading.store(false, Ordering::SeqCst);
+    });
+    Ok(())
+}
+
+// ---------------------------------------------------------------- updates
+
+#[derive(Debug, Serialize)]
+pub struct UpdateOut {
+    version: String,
+    notes: String,
+}
+
+#[tauri::command]
+pub async fn check_update(core: State<'_, Core>) -> Result<Option<UpdateOut>, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let gw = lock(&s)?.gateway(kairo_egress::UPDATE_ALLOWLIST)?;
+        let info = update::check(&gw, env!("CARGO_PKG_VERSION"))?;
+        if let Ok(mut slot) = s.pending_update.lock() {
+            *slot = info.clone();
+        }
+        Ok(info.map(|i| UpdateOut {
+            version: i.version,
+            notes: i.notes,
+        }))
+    })
+    .await
+}
+
+/// Download the update found by `check_update`, verify its signature, start the installer
+/// and close Kairo. Nothing runs unless the signature matches the compiled-in key.
+#[tauri::command]
+pub async fn install_update(core: State<'_, Core>, handle: AppHandle) -> Result<(), String> {
+    let s = core.get()?;
+    if s.updating.swap(true, Ordering::SeqCst) {
+        return Err("An update is already downloading.".into());
+    }
+    let r = blocking({
+        let s = s.clone();
+        let handle = handle.clone();
+        move || {
+            let info = s
+                .pending_update
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .ok_or("Check for updates first.")?;
+            let gw = lock(&s)?.gateway(kairo_egress::UPDATE_ALLOWLIST)?;
+            let dir = std::env::temp_dir().join("kairo-update");
+            let mut last = Instant::now();
+            let installer = update::download(&gw, &info, &dir, &mut |done, total| {
+                if last.elapsed() >= Duration::from_millis(250) {
+                    last = Instant::now();
+                    let _ = handle.emit("update-progress", (done, total));
+                }
+            })?;
+            std::process::Command::new(&installer)
+                .spawn()
+                .map_err(|e| format!("could not start the installer: {e}"))?;
+            Ok(())
+        }
+    })
+    .await;
+    s.updating.store(false, Ordering::SeqCst);
+    r?;
+    handle.exit(0);
+    Ok(())
+}

@@ -10,6 +10,10 @@
 //!   kairo-core key set|remove nvidia                  store / delete the NVIDIA API key (DPAPI)
 //!   kairo-core ledger [--data DIR]                    what left this machine, when and why
 //!   kairo-core stats [--data DIR]
+//!   kairo-core offline on|off|status [--data DIR]    Offline mode: no network at all
+//!   kairo-core models [download <name>]               installed models; download (hash-checked)
+//!   kairo-core system [--data DIR]                    hardware tier and disk encryption
+//!   kairo-core update verify <file> <sig> <pubkey>    release QA: check a Tauri update signature
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -488,6 +492,103 @@ fn stats(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
+fn offline(a: &Args) -> Result<(), String> {
+    let app = App::open(&a.data)?;
+    match a.positional.get(1).map(String::as_str) {
+        Some("on") => app.set_offline(true)?,
+        Some("off") => app.set_offline(false)?,
+        Some("status") | None => {}
+        Some(_) => return Err("usage: kairo-core offline on|off|status".into()),
+    }
+    println!(
+        "Offline mode: {}",
+        if app.offline()? {
+            "ON (no cloud answers, downloads or update checks)"
+        } else {
+            "off"
+        }
+    );
+    Ok(())
+}
+
+fn models(a: &Args) -> Result<(), String> {
+    use kairo_core::models;
+    if a.positional.get(1).map(String::as_str) == Some("download") {
+        let key = a
+            .positional
+            .get(2)
+            .ok_or("usage: kairo-core models download <name>")?;
+        let app = App::open(&a.data)?;
+        let gw = app.gateway(kairo_egress::MODEL_ALLOWLIST)?;
+        let mut last = Instant::now();
+        models::download(&gw, key, &mut |file, done, total| {
+            if last.elapsed().as_millis() > 1000 || done == total {
+                last = Instant::now();
+                eprintln!(
+                    "  {file}: {:.1} / {:.1} MB",
+                    done as f64 / 1e6,
+                    total as f64 / 1e6
+                );
+            }
+        })?;
+        println!("{key}: downloaded and SHA-256 verified");
+        return Ok(());
+    }
+    println!(
+        "models folder: {}",
+        kairo_embed::default_models_dir().display()
+    );
+    for m in models::status()? {
+        println!(
+            "  {:<34} {:>8.1} MB  {:<11} {}",
+            m.spec.key,
+            m.spec.total_bytes() as f64 / 1e6,
+            if m.installed {
+                "installed"
+            } else if m.have_bytes > 0 {
+                "partial"
+            } else {
+                "missing"
+            },
+            m.spec.purpose
+        );
+    }
+    Ok(())
+}
+
+fn system(a: &Args) -> Result<(), String> {
+    let s = kairo_core::system::detect(&a.data)?;
+    println!(
+        "CPU:   {} ({} cores, {} threads)",
+        s.cpu, s.cores, s.threads
+    );
+    println!("RAM:   {:.1} GB", s.ram as f64 / (1u64 << 30) as f64);
+    for g in &s.gpus {
+        println!(
+            "GPU:   {} ({:.1} GB)",
+            g.name,
+            g.vram as f64 / (1u64 << 30) as f64
+        );
+    }
+    let t = s.tier();
+    println!("Tier:  {} - {}", t.label(), t.advice());
+    println!("Disk encryption on {}: {}", s.drive, s.disk.label());
+    Ok(())
+}
+
+fn update_cmd(a: &Args) -> Result<(), String> {
+    match a.positional.get(1..5) {
+        Some([verb, file, sig, key]) if verb == "verify" => {
+            let read = |p: &String| std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"));
+            let data = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+            kairo_core::update::verify(read(key)?.trim(), read(sig)?.trim(), &data)?;
+            println!("signature OK: {file}");
+            Ok(())
+        }
+        _ => Err("usage: kairo-core update verify <file> <file.sig> <key.pub>".into()),
+    }
+}
+
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let args = match parse_args(&raw) {
@@ -513,6 +614,10 @@ fn main() -> ExitCode {
         Some("key") => key(&args),
         Some("ledger") => ledger(&args),
         Some("stats") => stats(&args),
+        Some("offline") => offline(&args),
+        Some("models") => models(&args),
+        Some("system") => system(&args),
+        Some("update") => update_cmd(&args),
         Some(other) => Err(format!("unknown command: {other}")),
     };
     match result {

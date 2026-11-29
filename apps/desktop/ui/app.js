@@ -111,8 +111,17 @@ async function refreshStatus() {
     state.status = s;
     $("fatal").hidden = true;
     renderStatus(s);
+    if (s.dev_tab && !state.devTabShown && ["results", "chat", "privacy"].includes(s.dev_tab)) {
+      state.devTabShown = true;
+      selectTab(s.dev_tab);
+    }
   } catch (e) {
-    showFatal(`Kairo could not open its data folder: ${errText(e)}`);
+    const msg = errText(e);
+    if (/busy/i.test(msg)) {
+      setTimeout(refreshStatus, 1000); // indexing or warming up: not an error
+    } else {
+      showFatal(`Kairo could not open its data folder: ${msg}`);
+    }
   }
 }
 
@@ -160,12 +169,17 @@ function renderStatus(s) {
   line.appendChild(el("span", s.local_ai ? "bad" : "good", s.local_ai ? `Local AI: ${s.local_ai}` : "Local AI: ready"));
   line.appendChild(el("span", s.cloud_key ? "good" : null, s.cloud_key ? "Cloud AI: key saved (off until you tick it)" : "Cloud AI: no key"));
   line.appendChild(el("span", s.database_encrypted ? "good" : "bad", s.database_encrypted ? "Database: encrypted" : "Database: not encrypted (dev build)"));
+  if (s.offline) line.appendChild(el("span", "bad", "Offline mode: on (no network)"));
+  $("offlineBadge").hidden = !s.offline;
   const cloud = $("cloud");
-  cloud.disabled = !s.cloud_key;
-  if (!s.cloud_key) cloud.checked = false;
-  $("cloudLabel").title = s.cloud_key
-    ? "Send the question and the relevant passages (secrets removed) to NVIDIA for this answer. Logged in the privacy ledger."
-    : "Add an NVIDIA key first: kairo-core key set nvidia";
+  const cloudUsable = s.cloud_key && !s.offline;
+  cloud.disabled = !cloudUsable;
+  if (!cloudUsable) cloud.checked = false;
+  $("cloudLabel").title = s.offline
+    ? "Offline mode is on: Cloud AI is unavailable"
+    : s.cloud_key
+      ? "Send the question and the relevant passages (secrets removed) to NVIDIA for this answer. Logged in the privacy ledger."
+      : "Add an NVIDIA key in Privacy & models first";
 }
 
 async function showNotIndexed(folder) {
@@ -519,11 +533,11 @@ function closeViewer() {
 // ------------------------------------------------------------------ tabs & keys
 
 function selectTab(which) {
-  const results = which === "results";
-  $("results").hidden = !results;
-  $("chat").hidden = results;
-  $("tabResults").setAttribute("aria-selected", String(results));
-  $("tabChat").setAttribute("aria-selected", String(!results));
+  for (const [pane, tab] of [["results", "tabResults"], ["chat", "tabChat"], ["privacy", "tabPrivacy"]]) {
+    $(pane).hidden = pane !== which;
+    $(tab).setAttribute("aria-selected", String(pane === which));
+  }
+  if (which === "privacy") refreshPrivacy();
 }
 
 function onKey(e) {
@@ -544,6 +558,232 @@ function onKey(e) {
   }
 }
 
+// ------------------------------------------------------------------ privacy & models
+
+const GB = 1024 ** 3;
+function size(n) {
+  return n >= GB ? `${(n / GB).toFixed(1)} GB` : `${Math.max(0.1, n / 1024 ** 2).toFixed(1)} MB`;
+}
+
+function fact(dl, label, value, cls) {
+  dl.appendChild(el("dt", null, label));
+  dl.appendChild(el("dd", cls || null, value));
+}
+
+let systemRetry = 0;
+async function refreshPrivacy() {
+  let p;
+  try {
+    p = await invoke("privacy");
+  } catch (e) {
+    $("dataFacts").textContent = errText(e);
+    return;
+  }
+  $("offlineToggle").checked = p.offline;
+  $("offlineToggle").closest(".card").classList.toggle("on", p.offline);
+
+  const dl = $("dataFacts");
+  clear(dl);
+  fact(dl, "Index and data", p.data_dir);
+  fact(dl, "Models", p.models_dir);
+  fact(dl, "Keyword index, vectors", "encrypted (XChaCha20-Poly1305)", "good");
+  fact(dl, "Database", p.database_encrypted ? "encrypted (SQLCipher)" : "not encrypted (development build)", p.database_encrypted ? "good" : "bad");
+  const sys = p.system;
+  if (sys && sys.Ok) {
+    const d = sys.Ok.disk;
+    const text = {
+      on: "BitLocker / Device Encryption is on",
+      "in progress": "encryption in progress",
+      suspended: "BitLocker is suspended: the disk can be read without your key",
+      off: "off: someone with your laptop could read files by removing the disk. Turn on Device Encryption or BitLocker in Windows Settings.",
+      unknown: "unknown (Kairo could not check this drive)",
+    }[d];
+    fact(dl, `Disk encryption (${sys.Ok.drive}:)`, text, d === "on" ? "good" : d === "unknown" ? null : "bad");
+  }
+
+  const box = $("systemBox");
+  clear(box);
+  if (!sys) {
+    box.appendChild(el("p", "muted", "Checking your hardware…"));
+    if (systemRetry++ < 20) setTimeout(() => !$("privacy").hidden && refreshPrivacy(), 1500);
+  } else if (sys.Err) {
+    box.appendChild(el("p", "muted", `Hardware check failed: ${sys.Err}`));
+  } else {
+    const s = sys.Ok;
+    const t = el("p");
+    t.appendChild(el("strong", null, `Recommended tier: ${s.tier}. `));
+    t.appendChild(document.createTextNode(s.advice));
+    box.appendChild(t);
+    const gpus = s.gpus.map((g) => `${g.name} (${size(g.vram)})`).join(", ") || "none detected";
+    box.appendChild(el("p", "muted", `${s.cpu} · ${s.cores} cores · ${size(s.ram)} RAM · GPU: ${gpus}`));
+  }
+
+  $("keyStatus").textContent = p.cloud_key ? "A key is saved." : "No key saved: answers use the local AI only.";
+  $("keyRemove").disabled = !p.cloud_key;
+
+  $("updateCheck").disabled = !p.updates_configured || p.offline;
+  if (!$("updateInstall").dataset.version) {
+    $("updateStatus").textContent = !p.updates_configured
+      ? `Version ${p.version}. Updates aren't set up in this build yet.`
+      : p.offline
+        ? `Version ${p.version}. Turn off Offline mode to check for updates.`
+        : `Version ${p.version}.`;
+  }
+
+  const tbody = $("ledger").querySelector("tbody");
+  clear(tbody);
+  for (const r of p.ledger) {
+    const tr = el("tr");
+    tr.appendChild(el("td", null, new Date(r.when_ms).toLocaleString()));
+    tr.appendChild(el("td", null, r.destination));
+    tr.appendChild(el("td", null, r.purpose + (r.passages ? ` · ${plural(r.passages, "passage")}` : "")));
+    tr.appendChild(el("td", null, size(r.bytes)));
+    tr.appendChild(el("td", null, String(r.redactions)));
+    tbody.appendChild(tr);
+  }
+  $("ledgerEmpty").hidden = p.ledger.length > 0;
+  $("ledger").hidden = p.ledger.length === 0;
+
+  await refreshModels(p.offline);
+}
+
+const downloads = new Map(); // key -> progress element
+async function refreshModels(offline) {
+  const list = $("modelList");
+  let models;
+  try {
+    models = await invoke("models");
+  } catch (e) {
+    clear(list);
+    list.appendChild(el("li", "bad", errText(e)));
+    return;
+  }
+  clear(list);
+  for (const m of models) {
+    const li = el("li");
+    const info = el("div");
+    info.appendChild(el("div", "mname", m.purpose || m.key));
+    info.appendChild(el("div", "muted small", `${m.key} · ${size(m.total)} · licence: ${m.license}`));
+    li.appendChild(info);
+    if (m.installed) {
+      li.appendChild(el("span", "good small", "Installed"));
+    } else {
+      const b = el("button", null, m.have > 0 ? "Resume download" : "Download");
+      b.type = "button";
+      b.disabled = offline || downloads.size > 0;
+      if (offline) b.title = "Turn off Offline mode to download";
+      b.addEventListener("click", () => downloadModel(m.key));
+      li.appendChild(b);
+      const bar = el("progress");
+      bar.max = m.total;
+      bar.value = m.have;
+      bar.hidden = m.have === 0 && !downloads.has(m.key);
+      li.appendChild(bar);
+      li.dataset.key = m.key;
+      if (downloads.has(m.key)) downloads.set(m.key, bar);
+    }
+    list.appendChild(li);
+  }
+}
+
+async function downloadModel(key) {
+  try {
+    downloads.set(key, null);
+    await invoke("download_model", { key });
+    await refreshModels(false);
+  } catch (e) {
+    downloads.delete(key);
+    showFatal(errText(e));
+  }
+}
+
+function onModelProgress(ev) {
+  const p = ev.payload;
+  const li = $("modelList").querySelector(`li[data-key="${CSS.escape(p.key)}"]`);
+  if (p.phase === "downloading" && li) {
+    const bar = li.querySelector("progress");
+    bar.hidden = false;
+    bar.max = p.total;
+    bar.value = p.done;
+    const b = li.querySelector("button");
+    if (b) {
+      b.disabled = true;
+      b.textContent = `${size(p.done)} of ${size(p.total)}`;
+    }
+  } else if (p.phase === "done" || p.phase === "error") {
+    downloads.delete(p.key);
+    if (p.phase === "error") showFatal(`Download failed: ${p.message}`);
+    refreshModels(false);
+    refreshStatus();
+  }
+}
+
+async function setOffline(on) {
+  try {
+    await invoke("set_offline", { on });
+  } catch (e) {
+    showFatal(errText(e));
+  }
+  await refreshStatus();
+  await refreshPrivacy();
+}
+
+async function saveKey(e) {
+  e.preventDefault();
+  const input = $("keyInput");
+  const key = input.value;
+  input.value = ""; // don't keep the key in the page
+  try {
+    await invoke("set_cloud_key", { key });
+  } catch (err) {
+    showFatal(errText(err));
+  }
+  await refreshStatus();
+  await refreshPrivacy();
+}
+
+async function removeKey() {
+  try {
+    await invoke("remove_cloud_key");
+  } catch (e) {
+    showFatal(errText(e));
+  }
+  await refreshStatus();
+  await refreshPrivacy();
+}
+
+async function checkUpdate() {
+  const st = $("updateStatus");
+  st.textContent = "Checking…";
+  try {
+    const u = await invoke("check_update");
+    const btn = $("updateInstall");
+    if (u) {
+      st.textContent = `Version ${u.version} is available. ${u.notes}`;
+      btn.hidden = false;
+      btn.dataset.version = u.version;
+    } else {
+      st.textContent = "Kairo is up to date.";
+      btn.hidden = true;
+    }
+  } catch (e) {
+    st.textContent = `Couldn't check for updates: ${errText(e)}`;
+  }
+  refreshPrivacy();
+}
+
+async function installUpdate() {
+  const st = $("updateStatus");
+  $("updateInstall").disabled = true;
+  st.textContent = "Downloading and checking the update's signature…";
+  try {
+    await invoke("install_update");
+  } catch (e) {
+    st.textContent = `Update not installed: ${errText(e)}`;
+    $("updateInstall").disabled = false;
+  }
+}
+
 // ------------------------------------------------------------------ start
 
 function start() {
@@ -555,6 +795,18 @@ function start() {
   $("addFolder").addEventListener("click", addFolder);
   $("tabResults").addEventListener("click", () => selectTab("results"));
   $("tabChat").addEventListener("click", () => selectTab("chat"));
+  $("tabPrivacy").addEventListener("click", () => selectTab("privacy"));
+  $("offlineBadge").addEventListener("click", () => selectTab("privacy"));
+  $("offlineToggle").addEventListener("change", (e) => setOffline(e.target.checked));
+  $("keyForm").addEventListener("submit", saveKey);
+  $("keyRemove").addEventListener("click", removeKey);
+  $("updateCheck").addEventListener("click", checkUpdate);
+  $("updateInstall").addEventListener("click", installUpdate);
+  listen("model-progress", onModelProgress);
+  listen("update-progress", (ev) => {
+    const [done, total] = ev.payload;
+    $("updateStatus").textContent = `Downloading update: ${size(done)} of ${size(total)}…`;
+  });
   $("vClose").addEventListener("click", closeViewer);
   $("vOpen").addEventListener("click", () => state.view && invoke("open_file", { docId: state.view.doc_id }).catch((e) => showFatal(errText(e))));
   $("vShow").addEventListener("click", () => state.view && invoke("show_in_folder", { docId: state.view.doc_id }).catch((e) => showFatal(errText(e))));

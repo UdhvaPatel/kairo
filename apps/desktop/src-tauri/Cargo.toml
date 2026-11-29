@@ -21,6 +21,8 @@ tauri-build = { version = "~2.7", features = [] }
 [dependencies]
 kairo-core = { path = "../../../crates/kairo-core" }
 kairo-store = { path = "../../../crates/kairo-store" }
+kairo-egress = { path = "../../../crates/kairo-egress" }
+kairo-embed = { path = "../../../crates/kairo-embed" }
 # The webview gets no plugin permissions: the folder picker and "open file" are called from
 # Rust only, on paths the core resolves (capabilities/default.json).
 tauri = { version = "~2.12", features = [] }
