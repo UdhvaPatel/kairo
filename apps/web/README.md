@@ -16,6 +16,7 @@ Open `index.html` in a browser, or serve the folder:
   tells visitors the waitlist isn't open and that nothing was saved.
 - **Numbers:** the stats strip quotes measured results (ADR-0016 and the Phase 1 exit run). Update
   them when new measurements replace them; don't round up.
+- **Prices:** `PRICES` in `main.js` holds the planned monthly price per currency (Pro, Teams per user); `COUNTRY_CURRENCY` and `TZ_COUNTRY` decide which one a visitor sees (time zone first, then browser language, else USD; the visitor can switch, and the choice is remembered on their device). Detection never leaves the browser. Only USD and INR are decided prices (`DECIDED`); the others are labelled "approximate" on the page until you set them. Add a currency to `DECIDED` once its price is final.
 - **Icons:** regenerate with `python scripts/make_icons.py` after changing the mark
   (`docs/brand/kairo-mark.svg`).
 - Prefer serving with real HTTP headers mirroring the meta CSP, plus `Referrer-Policy: no-referrer`.

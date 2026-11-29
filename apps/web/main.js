@@ -261,6 +261,126 @@
     });
   }
 
+  // ---------------------------------------------------------------- pricing by location
+
+  // Planned launch prices per currency: set price points, not live conversions (a rate
+  // lookup would mean a third-party request, and converted prices look odd). Monthly,
+  // [Pro, Teams per user]. Only USD and INR are decided (README §23); the rest are
+  // approximate regional prices and the page says so (DECIDED below).
+  const PRICES = {
+    USD: [12, 20], CAD: [16, 27], EUR: [11, 19], GBP: [10, 16], AUD: [18, 30], NZD: [20, 33],
+    INR: [799, 1499], SGD: [16, 27], AED: [45, 75], SAR: [45, 75], JPY: [1800, 3000],
+    CHF: [11, 18], SEK: [129, 219], NOK: [129, 219], DKK: [85, 145], PLN: [49, 79],
+    ZAR: [199, 349], BRL: [49, 89], MXN: [199, 349], KRW: [16000, 27000], HKD: [95, 159],
+  };
+  const DECIDED = new Set(["USD", "INR"]);
+  const NAMES = {
+    USD: "US dollars", CAD: "Canadian dollars", EUR: "euros", GBP: "British pounds", AUD: "Australian dollars",
+    NZD: "New Zealand dollars", INR: "Indian rupees", SGD: "Singapore dollars", AED: "UAE dirhams",
+    SAR: "Saudi riyals", JPY: "Japanese yen", CHF: "Swiss francs", SEK: "Swedish kronor", NOK: "Norwegian kroner",
+    DKK: "Danish kroner", PLN: "Polish złoty", ZAR: "South African rand", BRL: "Brazilian reais",
+    MXN: "Mexican pesos", KRW: "South Korean won", HKD: "Hong Kong dollars",
+  };
+  const COUNTRY_CURRENCY = {
+    US: "USD", PR: "USD", CA: "CAD", GB: "GBP", AU: "AUD", NZ: "NZD", IN: "INR", SG: "SGD", AE: "AED",
+    SA: "SAR", JP: "JPY", CH: "CHF", LI: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", ZA: "ZAR",
+    BR: "BRL", MX: "MXN", KR: "KRW", HK: "HKD",
+  };
+  for (const c of "AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK".split(" ")) COUNTRY_CURRENCY[c] = "EUR";
+
+  // Time zone -> country: where the computer's clock is set, a better location signal than
+  // the browser language (many people use en-US anywhere). Unlisted zones fall back to the
+  // language's region.
+  const TZ_COUNTRY = {
+    "Asia/Kolkata": "IN", "Asia/Calcutta": "IN",
+    "America/New_York": "US", "America/Chicago": "US", "America/Denver": "US", "America/Los_Angeles": "US",
+    "America/Phoenix": "US", "America/Anchorage": "US", "America/Detroit": "US", "America/Boise": "US",
+    "America/Juneau": "US", "America/Adak": "US", "Pacific/Honolulu": "US", "America/Puerto_Rico": "PR",
+    "America/Toronto": "CA", "America/Vancouver": "CA", "America/Edmonton": "CA", "America/Winnipeg": "CA",
+    "America/Halifax": "CA", "America/St_Johns": "CA", "America/Regina": "CA", "America/Montreal": "CA",
+    "America/Moncton": "CA", "America/Whitehorse": "CA", "America/Yellowknife": "CA", "America/Iqaluit": "CA",
+    "America/Glace_Bay": "CA", "America/Goose_Bay": "CA", "America/Dawson_Creek": "CA", "America/Swift_Current": "CA",
+    "Europe/London": "GB", "Europe/Dublin": "IE", "Europe/Paris": "FR", "Europe/Berlin": "DE", "Europe/Madrid": "ES",
+    "Europe/Rome": "IT", "Europe/Amsterdam": "NL", "Europe/Brussels": "BE", "Europe/Vienna": "AT", "Europe/Lisbon": "PT",
+    "Europe/Athens": "GR", "Europe/Helsinki": "FI", "Europe/Tallinn": "EE", "Europe/Riga": "LV", "Europe/Vilnius": "LT",
+    "Europe/Luxembourg": "LU", "Europe/Malta": "MT", "Europe/Ljubljana": "SI", "Europe/Bratislava": "SK",
+    "Europe/Zagreb": "HR", "Asia/Nicosia": "CY", "Europe/Zurich": "CH", "Europe/Vaduz": "LI", "Europe/Stockholm": "SE",
+    "Europe/Oslo": "NO", "Europe/Copenhagen": "DK", "Europe/Warsaw": "PL",
+    "Australia/Sydney": "AU", "Australia/Melbourne": "AU", "Australia/Brisbane": "AU", "Australia/Perth": "AU",
+    "Australia/Adelaide": "AU", "Australia/Hobart": "AU", "Australia/Darwin": "AU", "Pacific/Auckland": "NZ",
+    "Asia/Singapore": "SG", "Asia/Dubai": "AE", "Asia/Riyadh": "SA", "Asia/Tokyo": "JP", "Asia/Seoul": "KR",
+    "Asia/Hong_Kong": "HK", "Africa/Johannesburg": "ZA", "America/Sao_Paulo": "BR", "America/Mexico_City": "MX",
+  };
+
+  function detectCountry() {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (TZ_COUNTRY[tz]) return TZ_COUNTRY[tz];
+    } catch {
+      // no Intl time zone: use the language below
+    }
+    for (const lang of navigator.languages || [navigator.language]) {
+      const m = /^[a-z]{2,3}-([A-Z]{2})\b/.exec(lang || "");
+      if (m) return m[1];
+    }
+    return "";
+  }
+
+  function pricing() {
+    const select = $("#currency");
+    if (!select) return;
+    select.replaceChildren();
+    for (const code of Object.keys(PRICES).sort((a, b) => NAMES[a].localeCompare(NAMES[b]))) {
+      const o = el("option", null, `${NAMES[code][0].toUpperCase()}${NAMES[code].slice(1)} (${code})`);
+      o.value = code;
+      select.appendChild(o);
+    }
+    let saved = "";
+    try {
+      saved = localStorage.getItem("kairo-currency") || "";
+    } catch {
+      saved = "";
+    }
+    const country = detectCountry();
+    const detected = COUNTRY_CURRENCY[country] || "USD";
+    const apply = (code, animate) => {
+      if (!PRICES[code]) code = "USD";
+      select.value = code;
+      const locale = code === "INR" ? "en-IN" : navigator.language || "en";
+      const fmt = new Intl.NumberFormat(locale, { style: "currency", currency: code, maximumFractionDigits: 0, minimumFractionDigits: 0 });
+      const values = { free: 0, pro: PRICES[code][0], teams: PRICES[code][1] };
+      const set = () => {
+        for (const n of $$("[data-price]")) n.textContent = fmt.format(values[n.dataset.price]);
+      };
+      const boxes = $$(".plans .price");
+      if (animate && !reduced) {
+        boxes.forEach((b) => b.classList.add("swap"));
+        setTimeout(() => {
+          set();
+          boxes.forEach((b) => b.classList.remove("swap"));
+        }, 200);
+      } else {
+        set();
+      }
+      const note = $("#priceNote");
+      const local = code === detected && country && COUNTRY_CURRENCY[country];
+      note.textContent = !DECIDED.has(code)
+        ? `Approximate prices in ${NAMES[code]}; final local pricing will be set at launch.`
+        : local
+          ? `Prices in ${NAMES[code]}, chosen for your region.`
+          : `Prices in ${NAMES[code]}.`;
+    };
+    apply(PRICES[saved] ? saved : detected, false);
+    select.addEventListener("change", () => {
+      try {
+        localStorage.setItem("kairo-currency", select.value);
+      } catch {
+        // remembered for this visit only
+      }
+      apply(select.value, true);
+    });
+  }
+
   // ---------------------------------------------------------------- live demo
 
   const SCENES = [
@@ -440,7 +560,7 @@
   $$(".hero-title .w").forEach((w, i) => w.style.setProperty("--i", String(i)));
   $$(".hero-in").forEach((w, i) => w.style.setProperty("--i", String(i)));
   // Each part runs on its own: one failing never leaves the rest of the page hidden.
-  for (const init of [intro, scrollFx, reveals, activeLinks, story, privacyLoop, menu, signup]) {
+  for (const init of [intro, scrollFx, reveals, activeLinks, story, privacyLoop, menu, signup, pricing]) {
     try {
       init();
     } catch (e) {

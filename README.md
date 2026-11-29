@@ -1004,6 +1004,8 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 | **Teams** | ₹1,499 / $20 per user/mo | Firms of 5–100 | Shared workspaces, Kairo Server, admin, connectors |
 | **Enterprise** | Custom (from ~$25k/yr) | 100+ employees, regulated | On-prem GPU, SSO/SCIM, audit, MSI/GPO, SLA, compliance support |
 
+**Local currencies:** the website shows prices in the visitor's currency (detected on their own device from the time zone, then the browser language; no IP lookup). Each currency has a set price point, not a live conversion; the table lives in `apps/web/main.js` (`PRICES`). Countries without a set price see US dollars, and anyone can switch currency.
+
 **Unit economics (Pro, rough):** most work runs locally → near-zero inference cost; cloud credits capped at ≤ 25% of plan revenue with local fallback; target gross margin ≥ 80%.
 
 **Other revenue (later):** industry packs, Kairo Engine SDK licensing for OEMs/ISVs, NVIDIA RTX "AI PC" partnerships.

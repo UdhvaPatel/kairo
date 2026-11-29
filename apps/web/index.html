@@ -325,14 +325,19 @@
       <header class="head reveal">
         <p class="eyebrow">Pricing</p>
         <h2>Free in beta, <em>simple at launch.</em></h2>
+        <label class="currency" for="currency">Prices in
+          <select id="currency" aria-describedby="priceNote">
+            <option value="USD">US dollars (USD)</option>
+          </select>
+        </label>
       </header>
       <div class="plans">
-        <article class="plan reveal"><h3>Free</h3><div class="price">₹0</div><p class="who-for">For individuals</p><ul><li>2,000 files, one workspace</li><li>Instant search and cited answers</li><li>Local models</li><li>Your own cloud key</li></ul></article>
-        <article class="plan featured reveal"><span class="badge">Recommended</span><h3>Pro</h3><div class="price">₹799<small>/month</small></div><p class="who-for">For professionals · $12 outside India</p><ul><li>Unlimited files and workspaces</li><li>Email, OCR, knowledge graph</li><li>Cloud credits included</li><li>MCP server, high-stakes mode</li></ul></article>
-        <article class="plan reveal"><h3>Teams</h3><div class="price">₹1,499<small>/user/mo</small></div><p class="who-for">For firms of 5–100</p><ul><li>Shared workspaces</li><li>Kairo Server, self-hosted</li><li>Admin and connectors</li></ul></article>
-        <article class="plan reveal"><h3>Enterprise</h3><div class="price">Custom</div><p class="who-for">For regulated organisations</p><ul><li>On-premise GPU</li><li>SSO, SCIM, audit</li><li>MSI / Group Policy, SLA</li></ul></article>
+        <article class="plan reveal"><h3>Free</h3><div class="price"><span data-price="free">$0</span><small>forever</small></div><p class="who-for">For individuals</p><ul><li>2,000 files, one workspace</li><li>Instant search and cited answers</li><li>Local models</li><li>Your own cloud key</li></ul></article>
+        <article class="plan featured reveal"><span class="badge">Recommended</span><h3>Pro</h3><div class="price"><span data-price="pro">$12</span><small>/month</small></div><p class="who-for">For professionals</p><ul><li>Unlimited files and workspaces</li><li>Email, OCR, knowledge graph</li><li>Cloud credits included</li><li>MCP server, high-stakes mode</li></ul></article>
+        <article class="plan reveal"><h3>Teams</h3><div class="price"><span data-price="teams">$20</span><small>/user/mo</small></div><p class="who-for">For firms of 5–100</p><ul><li>Shared workspaces</li><li>Kairo Server, self-hosted</li><li>Admin and connectors</li></ul></article>
+        <article class="plan reveal"><h3>Enterprise</h3><div class="price">Custom<small>yearly agreement</small></div><p class="who-for">For regulated organisations</p><ul><li>On-premise GPU</li><li>SSO, SCIM, audit</li><li>MSI / Group Policy, SLA</li></ul></article>
       </div>
-      <p class="fine reveal">Planned launch pricing. Yearly plans about 20% off. Everything is free during the private beta.</p>
+      <p class="fine reveal"><span id="priceNote">Prices in US dollars.</span> Planned launch pricing. Yearly plans about 20% off. Everything is free during the private beta.</p>
     </section>
 
     <!-- ========================================================= FAQ -->
@@ -376,7 +381,7 @@
       <div><h4>Trust</h4><a href="#privacy">Privacy</a><a href="#security">Security</a><a href="#privacy-notice">This site's privacy</a><a href="#faq">FAQ</a></div>
       <div><h4>Get Kairo</h4><a href="#beta" data-cta="Join the beta">Private beta: opening soon</a></div>
     </div>
-    <p class="f-privacy" id="privacy-notice"><b>Privacy on this site.</b> This page sets no cookies, loads nothing from third parties and stores nothing about you. When the waitlist opens, your email will be used only to send your invite.</p>
+    <p class="f-privacy" id="privacy-notice"><b>Privacy on this site.</b> This page sets no cookies and loads nothing from third parties. Your browser remembers only your currency choice and whether you've seen the intro. Prices follow your computer's time zone and language, worked out on this page; nothing is sent anywhere. When the waitlist opens, your email will be used only to send your invite.</p>
     <div class="f-bottom"><span>© 2026 Kairo</span><span>No cookies · no trackers · nothing from third parties</span></div>
   </footer>
 </body>
