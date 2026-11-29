@@ -14,8 +14,11 @@
 //!   kairo-core models [download <name>]               installed models; download (hash-checked)
 //!   kairo-core system [--data DIR]                    hardware tier and disk encryption
 //!   kairo-core update verify <file> <sig> <pubkey>    release QA: check a Tauri update signature
+//!   kairo-core bench <queries.txt> [--json] [--data DIR]   search speed, memory, index size (§19)
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+mod bench;
 
 use kairo_core::app::{App, default_data_dir};
 use kairo_core::{answer, render, search, verify};
@@ -465,6 +468,23 @@ fn ledger(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// One query per line (blank lines and `#` comments skipped).
+fn bench_cmd(a: &Args) -> Result<(), String> {
+    let file = a
+        .positional
+        .get(1)
+        .ok_or("usage: kairo-core bench <queries.txt> [--json]")?;
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let queries: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(String::from)
+        .collect();
+    let mut app = App::open(&a.data)?;
+    bench::run(&mut app, &queries, a.json)
+}
+
 fn stats(a: &Args) -> Result<(), String> {
     let app = App::open(&a.data)?;
     let (docs, chunks) = app.store.counts().map_err(|e| e.to_string())?;
@@ -618,6 +638,7 @@ fn main() -> ExitCode {
         Some("models") => models(&args),
         Some("system") => system(&args),
         Some("update") => update_cmd(&args),
+        Some("bench") => bench_cmd(&args),
         Some(other) => Err(format!("unknown command: {other}")),
     };
     match result {

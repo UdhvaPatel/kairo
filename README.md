@@ -691,6 +691,7 @@ kairo/
 │   │       ├── features/graph/
 │   │       ├── features/settings/
 │   │       └── features/privacy/   # ledger, MCP grants, offline switch
+│   ├── web/                        # marketing site: static, no third-party requests (ADR-0017)
 │   └── cloud-proxy/
 ├── crates/
 │   ├── kairo-core/                 # daemon: wiring, lifecycle, scheduler
@@ -720,7 +721,7 @@ kairo/
     ├── architecture.md
     ├── threat-model.md
     ├── adr/
-    └── brand/
+    └── brand/                      # logo mark (kairo-mark.svg); icons: scripts/make_icons.py
 ```
 
 ---

@@ -85,7 +85,9 @@ class CommandRetriever:
 
 def load_dataset(path: Path) -> tuple[dict[str, str], list[dict]]:
     docs_dir = path / "docs"
-    docs = {p.relative_to(docs_dir).as_posix(): p.read_text(encoding="utf-8")
+    # Binary formats (PDF, DOCX, ...) are read as garbage text: only the BM25 baseline uses
+    # this, and it is meant for the plain-text synthetic sets.
+    docs = {p.relative_to(docs_dir).as_posix(): p.read_text(encoding="utf-8", errors="replace")
             for p in sorted(docs_dir.rglob("*")) if p.is_file()}
     questions = [json.loads(line) for line in (path / "questions.jsonl").read_text(encoding="utf-8").splitlines()
                  if line.strip()]

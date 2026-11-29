@@ -8,19 +8,74 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand" aria-hidden="true"><span class="logo">K</span>Kairo</div>
+  <!-- Shared graphics (CSP: no inline styles; SVG presentation attributes only). -->
+  <svg class="defs" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="gTile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1D2132"/><stop offset="1" stop-color="#07080C"/></linearGradient>
+      <linearGradient id="gSpark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9AA8FF"/><stop offset="1" stop-color="#C38BFF"/></linearGradient>
+      <radialGradient id="gHalo" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#A99BFF" stop-opacity=".55"/><stop offset="1" stop-color="#A99BFF" stop-opacity="0"/></radialGradient>
+      <symbol id="kmark" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="url(#gTile)"/>
+        <rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#fff" stroke-opacity=".09"/>
+        <circle cx="43" cy="16.5" r="10" fill="url(#gHalo)"/>
+        <g fill="none" stroke="#F4F5F8" stroke-width="5.6" stroke-linecap="round"><path d="M22 16.5V47.5"/><path d="M23 34L35 23"/><path d="M29.2 28.4L42 47.5"/></g>
+        <circle cx="43" cy="16.5" r="4.3" fill="url(#gSpark)"/>
+      </symbol>
+      <symbol id="iSearch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></g></symbol>
+      <symbol id="iArrow" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></g></symbol>
+      <symbol id="iPlus" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></g></symbol>
+      <symbol id="iClose" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></g></symbol>
+      <symbol id="iCloud" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.2 9.5 4.3 4.3 0 0 0 7 18z"/></symbol>
+      <symbol id="iShield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3l7 3v5.5c0 4.4-3 8-7 9.5-4-1.5-7-5.1-7-9.5V6z"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- Launch intro (motion.js). Click to skip; skipped entirely with reduced motion. -->
+  <div id="intro" class="intro" aria-hidden="true">
+    <div class="intro-glow"></div>
+    <div class="intro-stage">
+      <svg class="intro-mark" viewBox="0 0 64 64">
+        <rect class="i-tile" width="64" height="64" rx="15" fill="url(#gTile)"/>
+        <rect class="i-tile" x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#fff" stroke-opacity=".09"/>
+        <circle class="i-halo" cx="43" cy="16.5" r="10" fill="url(#gHalo)"/>
+        <g fill="none" stroke="#F4F5F8" stroke-width="5.6" stroke-linecap="round">
+          <path class="i-stroke s1" pathLength="1" d="M22 16.5V47.5"/>
+          <path class="i-stroke s2" pathLength="1" d="M23 34L35 23"/>
+          <path class="i-stroke s3" pathLength="1" d="M29.2 28.4L42 47.5"/>
+        </g>
+        <circle class="i-ring" cx="43" cy="16.5" r="4.3" fill="none" stroke="#B9A6FF" stroke-width="1"/>
+        <circle class="i-spark" cx="43" cy="16.5" r="4.3" fill="url(#gSpark)"/>
+      </svg>
+      <div class="intro-word"><span>k</span><span>a</span><span>i</span><span>r</span><span>o</span></div>
+      <div class="intro-tag">The right answer, right when you need it.</div>
+    </div>
+  </div>
+
+  <div class="ambient" aria-hidden="true"><i></i><i></i></div>
+
+  <header class="topbar" id="topbar">
+    <div class="brand" aria-hidden="true">
+      <svg class="mark"><use href="#kmark"/></svg>
+      <span class="word">kairo</span>
+    </div>
     <form id="cmd" class="cmd" autocomplete="off">
-      <input id="q" type="search" maxlength="500" spellcheck="false"
-             placeholder="Search your files, or press Enter to ask a question"
-             aria-label="Search your files or ask a question">
-      <label class="cloud" id="cloudLabel" title="Add an NVIDIA key first: kairo-core key set nvidia">
-        <input id="cloud" type="checkbox" disabled> Cloud AI
-      </label>
-      <button id="askBtn" type="submit" class="primary">Ask</button>
+      <div class="bar">
+        <svg class="bar-icon" aria-hidden="true"><use href="#iSearch"/></svg>
+        <input id="q" type="search" maxlength="500" spellcheck="false"
+               placeholder="Search your files, or press Enter to ask"
+               aria-label="Search your files or ask a question">
+        <kbd class="hint" title="Focus the search bar">Ctrl K</kbd>
+        <label class="cloud" id="cloudLabel" title="Add an NVIDIA key first: kairo-core key set nvidia">
+          <input id="cloud" type="checkbox" disabled>
+          <svg aria-hidden="true"><use href="#iCloud"/></svg><span>Cloud</span>
+        </label>
+        <button id="askBtn" type="submit" class="primary ask" aria-label="Ask">
+          <span>Ask</span><svg aria-hidden="true"><use href="#iArrow"/></svg>
+        </button>
+        <span class="scan" aria-hidden="true"></span>
+      </div>
     </form>
-    <span id="offlineBadge" class="offline-badge" hidden title="Offline mode is on: Kairo makes no network connections">Offline</span>
-    <kbd class="hint" title="Focus the search bar">Ctrl K</kbd>
+    <span id="offlineBadge" class="offline-badge" hidden title="Offline mode is on: Kairo makes no network connections"><i></i>Offline</span>
   </header>
 
   <div id="fatal" class="fatal" role="alert" hidden></div>
@@ -30,10 +85,12 @@
       <section>
         <h2>Folders</h2>
         <ul id="folders" class="folders"></ul>
-        <button id="addFolder" type="button" class="wide">Add folder…</button>
+        <button id="addFolder" type="button" class="wide add">
+          <svg aria-hidden="true"><use href="#iPlus"/></svg><span>Add folder…</span>
+        </button>
       </section>
 
-      <section id="progress" hidden aria-live="polite">
+      <section id="progress" class="progress-card" hidden aria-live="polite">
         <h2>Indexing</h2>
         <p id="progFolder" class="muted small ellipsis"></p>
         <progress id="progBar" max="1" value="0"></progress>
@@ -50,29 +107,44 @@
     </aside>
 
     <section class="center">
-      <nav class="tabs" role="tablist">
+      <nav class="tabs" role="tablist" id="tabs">
         <button id="tabResults" type="button" role="tab" aria-selected="true" aria-controls="results">Results</button>
         <button id="tabChat" type="button" role="tab" aria-selected="false" aria-controls="chat">Answers <span id="chatCount" class="count"></span></button>
         <button id="tabPrivacy" type="button" role="tab" aria-selected="false" aria-controls="privacy">Privacy &amp; models</button>
+        <span id="tabInk" class="tab-ink" aria-hidden="true"></span>
       </nav>
 
       <div id="results" class="pane" role="tabpanel">
-        <p id="resultsInfo" class="muted small"></p>
+        <p id="resultsInfo" class="muted small info"></p>
         <ol id="hits" class="hits"></ol>
         <div id="empty" class="empty">
+          <svg class="empty-mark" aria-hidden="true"><use href="#kmark"/></svg>
           <h1>Find anything in your files</h1>
-          <p>Type to search instantly. Press <kbd>Enter</kbd> to get an answer with citations, checked against your documents.</p>
-          <p class="muted small">Everything stays on this computer unless you turn on Cloud AI.</p>
+          <p class="lead">Type to search instantly. Press <kbd>Enter</kbd> for an answer with citations, checked against your documents.</p>
+          <ul class="chips" aria-hidden="true">
+            <li><kbd>Type</kbd> instant results</li>
+            <li><kbd>Enter</kbd> cited answer</li>
+            <li><kbd>Ctrl K</kbd> jump to search</li>
+          </ul>
+          <p class="muted small private"><svg aria-hidden="true"><use href="#iShield"/></svg>Everything stays on this computer unless you turn on Cloud AI.</p>
         </div>
       </div>
 
       <div id="chat" class="pane" role="tabpanel" hidden>
         <div id="thread" class="thread"></div>
-        <p id="chatEmpty" class="muted">Ask a question in the bar above. Answers cite their sources; click a citation to see the passage.</p>
+        <div id="chatEmpty" class="empty slim">
+          <h1>Ask your files anything</h1>
+          <p class="lead">Ask a question in the bar above. Every answer cites its sources; click a citation to see the passage.</p>
+        </div>
       </div>
 
       <div id="privacy" class="pane privacy" role="tabpanel" hidden>
-        <section class="card offline-card">
+        <header class="privacy-head">
+          <h1>Privacy &amp; models</h1>
+          <p class="muted">Everything Kairo knows lives on this computer. Here is exactly what it stores, what it runs and what has ever left.</p>
+        </header>
+
+        <section class="card offline-card wide-card">
           <div class="row">
             <div>
               <h3>Offline mode</h3>
@@ -103,8 +175,8 @@
           <p id="keyStatus" class="small"></p>
           <form id="keyForm" class="keyform" autocomplete="off">
             <input id="keyInput" type="password" placeholder="nvapi-…" aria-label="NVIDIA API key" spellcheck="false" maxlength="200">
-            <button type="submit">Save key</button>
-            <button id="keyRemove" type="button">Remove key</button>
+            <button type="submit" class="primary">Save key</button>
+            <button id="keyRemove" type="button">Remove</button>
           </form>
           <p class="muted small">The key is encrypted for your Windows account. Only a question and the few passages it needs are sent, with secrets and personal data replaced first. Redaction is best effort; leave Cloud AI off for highly sensitive files.</p>
         </section>
@@ -112,20 +184,23 @@
         <section class="card">
           <h3>Updates</h3>
           <p id="updateStatus" class="small"></p>
-          <button id="updateCheck" type="button">Check for updates</button>
-          <button id="updateInstall" type="button" hidden>Download, verify and install</button>
+          <div class="btnrow">
+            <button id="updateCheck" type="button">Check for updates</button>
+            <button id="updateInstall" type="button" class="primary" hidden>Download, verify and install</button>
+          </div>
         </section>
 
-        <section class="card">
+        <section class="card wide-card">
           <h3>Privacy ledger</h3>
           <p class="muted small">Every request that left this computer: when, where, how much and why. The content itself is never stored here.</p>
           <div class="ledger-wrap"><table id="ledger" class="ledger small"><thead><tr><th>When</th><th>Where</th><th>Why</th><th>Sent</th><th>Redacted</th></tr></thead><tbody></tbody></table></div>
-          <p id="ledgerEmpty" class="muted small">Nothing has left this computer.</p>
+          <p id="ledgerEmpty" class="ledger-empty small"><svg aria-hidden="true"><use href="#iShield"/></svg>Nothing has left this computer.</p>
         </section>
       </div>
     </section>
 
     <aside id="viewer" class="viewer" hidden aria-label="Document viewer">
+      <span id="vProgress" class="vprogress" aria-hidden="true"></span>
       <header class="vhead">
         <div class="vtitle">
           <h2 id="vTitle" class="ellipsis"></h2>
@@ -134,7 +209,7 @@
         <div class="vactions">
           <button id="vOpen" type="button">Open</button>
           <button id="vShow" type="button">Show in folder</button>
-          <button id="vClose" type="button" aria-label="Close viewer" title="Close (Esc)">✕</button>
+          <button id="vClose" type="button" class="icon" aria-label="Close viewer" title="Close (Esc)"><svg aria-hidden="true"><use href="#iClose"/></svg></button>
         </div>
       </header>
       <p id="vNote" class="note small" hidden></p>

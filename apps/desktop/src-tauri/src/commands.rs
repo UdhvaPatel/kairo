@@ -82,6 +82,9 @@ pub struct Status {
     /// Debug builds only: open this tab at start (`KAIRO_DEV_TAB`), for screenshots in
     /// development without driving the UI.
     dev_tab: Option<String>,
+    /// Debug builds only: type this query at start (`KAIRO_DEV_QUERY`); a trailing `??`
+    /// asks it instead, `!!` also opens the first result. Same purpose as `dev_tab`.
+    dev_query: Option<String>,
 }
 
 fn read_status(s: &Shared) -> Result<Status, String> {
@@ -128,6 +131,11 @@ fn read_status(s: &Shared) -> Result<Status, String> {
         offline: app.offline().unwrap_or(true),
         dev_tab: if cfg!(debug_assertions) {
             std::env::var("KAIRO_DEV_TAB").ok()
+        } else {
+            None
+        },
+        dev_query: if cfg!(debug_assertions) {
+            std::env::var("KAIRO_DEV_QUERY").ok()
         } else {
             None
         },

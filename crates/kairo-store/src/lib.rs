@@ -454,6 +454,17 @@ impl Store {
         Ok((d as u64, c as u64))
     }
 
+    /// Total UTF-8 bytes of chunk text (the "extracted text size" of README §19's index-size
+    /// budget; chunk overlap makes it slightly larger than the documents' text).
+    pub fn text_bytes(&self) -> Result<u64> {
+        let n: i64 = self.conn.query_row(
+            "SELECT coalesce(sum(length(CAST(text AS BLOB))), 0) FROM chunks",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(n as u64)
+    }
+
     /// Privacy ledger (README §14.4): one row per request that leaves the machine. Records
     /// where, how much and why, never the content. Written **before** the request is sent.
     pub fn record_egress(&self, e: &EgressRecord) -> Result<()> {

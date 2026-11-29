@@ -8,6 +8,8 @@
 // - Files are referred to by ids the core gave us; the UI never sends a path.
 // - Links in answers are shown as text and never opened.
 
+import { intro, moveInk, reveal, scrollProgress, stagger, watchScroll } from "./motion.js";
+
 const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
 const listen = tauri.event.listen;
@@ -115,6 +117,16 @@ async function refreshStatus() {
       state.devTabShown = true;
       selectTab(s.dev_tab);
     }
+    if (s.dev_query && !state.devQueryRun) {
+      state.devQueryRun = true;
+      const q = s.dev_query;
+      setTimeout(() => {
+        $("q").value = q.replace(/\?\?$/, "?").replace(/!!$/, "");
+        if (q.endsWith("??")) ask($("q").value.trim());
+        else onInput();
+        if (q.endsWith("!!")) setTimeout(() => $("hits").querySelector(".hit")?.click(), 900); // open the viewer
+      }, 2200); // after the intro
+    }
   } catch (e) {
     const msg = errText(e);
     if (/busy/i.test(msg)) {
@@ -159,6 +171,7 @@ function renderStatus(s) {
     li.appendChild(row);
     list.appendChild(li);
   }
+  stagger(list.children);
   $("addFolder").disabled = s.indexing;
   $("empty").querySelector("h1").textContent = s.folders.length ? "Find anything in your files" : "Add a folder to get started";
 
@@ -299,6 +312,7 @@ function onInput() {
 
 async function runSearch(q) {
   const seq = ++state.searchSeq;
+  $("cmd").classList.add("searching");
   try {
     const out = await invoke("search", { query: q });
     if (seq !== state.searchSeq) return; // a newer search started
@@ -306,6 +320,8 @@ async function runSearch(q) {
   } catch (e) {
     if (seq !== state.searchSeq) return;
     $("resultsInfo").textContent = errText(e);
+  } finally {
+    if (seq === state.searchSeq) $("cmd").classList.remove("searching");
   }
 }
 
@@ -350,6 +366,7 @@ function renderHits(out) {
     li.appendChild(b);
     list.appendChild(li);
   });
+  stagger(list.children);
 }
 
 function setActive(i) {
@@ -377,11 +394,14 @@ const STAGES = {
   writing: "Writing the answer…",
   checking: "Checking every sentence against your files…",
 };
-let thinking = null; // { node, started, timer }
+const STEP_ORDER = ["searching", "writing", "checking"];
+const STEP_NAMES = { searching: "Find", writing: "Write", checking: "Check" };
+let thinking = null; // { label, time, steps, started, stageKey, stage, tokens, timer }
 
 function onAskProgress(ev) {
   if (!thinking) return;
   const { stage, tokens } = ev.payload;
+  thinking.stageKey = stage;
   thinking.stage = STAGES[stage] || stage;
   thinking.tokens = tokens;
   paintThinking();
@@ -390,8 +410,14 @@ function onAskProgress(ev) {
 function paintThinking() {
   if (!thinking) return;
   const secs = Math.round((Date.now() - thinking.started) / 1000);
-  const words = thinking.tokens ? ` (${thinking.tokens} tokens)` : "";
-  thinking.label.textContent = `${thinking.stage}${words} · ${secs} s`;
+  const words = thinking.tokens ? ` · ${thinking.tokens} tokens` : "";
+  thinking.label.textContent = `${thinking.stage}${words}`;
+  thinking.time.textContent = `${secs} s`;
+  const at = STEP_ORDER.indexOf(thinking.stageKey);
+  thinking.steps.forEach((li, i) => {
+    li.classList.toggle("done", at >= 0 && i < at);
+    li.classList.toggle("active", i === at);
+  });
 }
 
 async function ask(question) {
@@ -402,20 +428,31 @@ async function ask(question) {
   $("chatEmpty").hidden = true;
   state.answers += 1;
   $("chatCount").textContent = String(state.answers);
+  requestAnimationFrame(() => moveInk($("tabChat"))); // the count changed the tab's width
 
   const cloud = $("cloud").checked;
   const qa = el("div", "qa");
   qa.appendChild(el("div", "question", question));
-  const card = el("div", "card");
+  const card = el("div", "card is-thinking");
   const th = el("div", "thinking");
-  th.appendChild(el("span", "spinner"));
-  const label = el("span");
-  th.appendChild(label);
+  const orb = el("div", "orb");
+  for (let i = 0; i < 3; i++) orb.appendChild(el("span"));
+  th.appendChild(orb);
+  const body = el("div", "think-body");
+  const label = el("div", "think-label");
+  body.appendChild(label);
+  const stepList = el("ol", "think-steps");
+  const steps = STEP_ORDER.map((k) => stepList.appendChild(el("li", null, STEP_NAMES[k])));
+  body.appendChild(stepList);
+  th.appendChild(body);
+  const time = el("span", "think-time");
+  th.appendChild(time);
   card.appendChild(th);
   qa.appendChild(card);
   $("thread").prepend(qa);
+  $("chat").scrollTop = 0;
 
-  thinking = { label, started: Date.now(), stage: STAGES.searching, tokens: 0 };
+  thinking = { label, time, steps, started: Date.now(), stageKey: "searching", stage: STAGES.searching, tokens: 0 };
   thinking.timer = setInterval(paintThinking, 1000);
   paintThinking();
   try {
@@ -423,6 +460,7 @@ async function ask(question) {
     renderAnswer(card, ans, question);
   } catch (e) {
     clear(card);
+    card.classList.remove("is-thinking");
     card.classList.add("error");
     card.textContent = errText(e);
   } finally {
@@ -435,7 +473,10 @@ async function ask(question) {
 
 function renderAnswer(card, ans, question) {
   clear(card);
+  card.classList.remove("is-thinking");
   card.appendChild(safeAnswer(ans.html));
+  const article = card.querySelector(".answer");
+  if (article) stagger(article.children);
   const byN = new Map(ans.sources.map((s) => [String(s.n), s]));
   card.addEventListener("click", (e) => {
     const t = e.target instanceof Element ? e.target : null;
@@ -449,6 +490,7 @@ function renderAnswer(card, ans, question) {
   for (const c of card.querySelectorAll("sup.cite")) {
     const src = byN.get(c.dataset.source);
     if (src) c.title = `${src.title}${src.header ? " · " + src.header : ""}`;
+    if (/^\[\d+\]$/.test(c.textContent)) c.textContent = c.textContent.slice(1, -1); // the chip is the bracket
   }
   const meta = el("div", "engine");
   const parts = [];
@@ -520,8 +562,9 @@ function renderView(v) {
   }
   if (!v.passages.length) body.appendChild(el("p", "muted", "No text to show."));
   requestAnimationFrame(() => {
-    if (target) target.scrollIntoView({ block: "center" });
+    if (target) target.scrollIntoView({ block: "center", behavior: "instant" });
     else body.scrollTop = 0;
+    if (state.viewProgress) state.viewProgress();
   });
 }
 
@@ -536,6 +579,7 @@ function selectTab(which) {
   for (const [pane, tab] of [["results", "tabResults"], ["chat", "tabChat"], ["privacy", "tabPrivacy"]]) {
     $(pane).hidden = pane !== which;
     $(tab).setAttribute("aria-selected", String(pane === which));
+    if (pane === which) moveInk($(tab));
   }
   if (which === "privacy") refreshPrivacy();
 }
@@ -645,6 +689,9 @@ async function refreshPrivacy() {
   $("ledger").hidden = p.ledger.length === 0;
 
   await refreshModels(p.offline);
+  const cards = $("privacy").querySelectorAll(".card");
+  stagger(cards);
+  reveal(cards);
 }
 
 const downloads = new Map(); // key -> progress element
@@ -787,6 +834,14 @@ async function installUpdate() {
 // ------------------------------------------------------------------ start
 
 function start() {
+  intro();
+  for (const pane of ["results", "chat", "privacy"]) watchScroll($(pane), $("tabs"));
+  state.viewProgress = scrollProgress($("vBody"), $("vProgress"));
+  requestAnimationFrame(() => moveInk($("tabResults")));
+  window.addEventListener("resize", () => {
+    const sel = document.querySelector('.tabs [aria-selected="true"]');
+    if (sel) moveInk(sel);
+  });
   $("q").addEventListener("input", onInput);
   $("cmd").addEventListener("submit", (e) => {
     e.preventDefault();

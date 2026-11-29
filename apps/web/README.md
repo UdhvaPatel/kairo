@@ -1,0 +1,21 @@
+# Kairo website
+
+Static landing page: `index.html`, `styles.css`, `main.js`, `assets/`. No build step, no
+dependencies, and no third-party requests (system fonts, no CDN, analytics or cookies). See ADR-0017.
+
+## Preview
+Open `index.html` in a browser, or serve the folder:
+
+    python -m http.server 8080 --directory apps/web
+
+`?nointro` skips the intro animation (it otherwise plays once per browser session).
+
+## Before going live
+- **Waitlist:** set `WAITLIST_ENDPOINT` in `main.js` to a URL that accepts `POST {"email": "..."}`,
+  and add its origin to `connect-src` in the CSP meta tag in `index.html`. Until then the form
+  tells visitors the waitlist isn't open and that nothing was saved.
+- **Numbers:** the stats strip quotes measured results (ADR-0016 and the Phase 1 exit run). Update
+  them when new measurements replace them; don't round up.
+- **Icons:** regenerate with `python scripts/make_icons.py` after changing the mark
+  (`docs/brand/kairo-mark.svg`).
+- Prefer serving with real HTTP headers mirroring the meta CSP, plus `Referrer-Policy: no-referrer`.
