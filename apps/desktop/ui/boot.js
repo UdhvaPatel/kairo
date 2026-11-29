@@ -17,13 +17,17 @@
       banner.hidden = false;
     }
   }
+  // After a successful start, a stray error is logged, not shown as "restart Kairo".
+  var running = function () { return started() && document.body && document.body.classList.contains("ready"); };
   window.addEventListener("error", function (e) {
-    rescue("Kairo's interface hit an error (" + (e.message || "unknown") + "). Restart Kairo; your data is safe.");
+    if (running()) { console.error(e.error || e.message); return; }
+    rescue("Kairo's interface hit an error while starting (" + (e.message || "unknown") + "). Restart Kairo; your data is safe.");
   });
   window.addEventListener("unhandledrejection", function (e) {
     var r = e.reason;
+    if (running()) { console.error(r); return; }
     var msg = typeof r === "string" ? r : (r && r.message) || "unknown";
-    rescue("Kairo's interface hit an error (" + msg + "). Restart Kairo; your data is safe.");
+    rescue("Kairo's interface hit an error while starting (" + msg + "). Restart Kairo; your data is safe.");
   });
   document.addEventListener("DOMContentLoaded", function () {
     setTimeout(function () {

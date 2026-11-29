@@ -527,7 +527,7 @@ body.ready.entering .main { animation: fadeUp .6s var(--ease) .18s both; }
 .engine { font-size: 12.5px; font-weight: 500; color: var(--text-2); }
 .engine:has(input:disabled) { cursor: default; color: var(--muted); }
 .engine-note { flex: 1; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer .btn.primary { height: 32px; padding: 0 12px 0 14px; }
+.composer .btn { height: 32px; padding: 0 12px 0 14px; }
 
 /* ================================================================== library */
 .progress-card { margin-bottom: 16px; animation: fadeUp .35s var(--ease); }
@@ -619,7 +619,7 @@ body.ready.entering .main { animation: fadeUp .6s var(--ease) .18s both; }
 .pv-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-lg); }
 .pv-radio { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1.5px solid var(--line-2); background: none; flex: none; display: grid; place-items: center; cursor: pointer; transition: border-color .2s; }
 .pv-radio:hover:not(:disabled) { border-color: var(--amber-ink); }
-.pv-radio:disabled { opacity: .4; cursor: default; }
+.pv-radio[aria-disabled="true"] { opacity: .45; }
 .provider.selected .pv-radio { border-color: var(--amber-ink); }
 .provider.selected .pv-radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--amber-ink); }
 .pv-name { flex: 1; font-weight: 600; font-size: 14px; }
@@ -717,14 +717,17 @@ body.ready.entering .main { animation: fadeUp .6s var(--ease) .18s both; }
 @media (max-width: 860px) {
   .sidebar { width: 64px; padding-left: 8px; padding-right: 8px; }
   .brand { justify-content: center; padding-left: 0; padding-right: 0; }
-  .brand-word, .nav-item span, .nav-item kbd, .health { display: none; }
+  .brand-word, .nav-item kbd, .health { display: none; }
+  /* The label stays for screen readers; sighted users get it as a tooltip (app.js). */
+  .nav-item > span:first-of-type { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .nav-item .count { display: none; }
   .nav-item { justify-content: center; padding: 0; }
   /* Badges become dots on the icon. */
-  .nav-item .count:not(:empty), .nav-item .nav-badge:not([hidden]), .nav-item .nav-pill:not([hidden]) {
-    display: block; position: absolute; top: 7px; right: 12px; width: 7px; height: 7px; min-width: 0; padding: 0;
+  .nav-item .nav-badge:not([hidden]), .nav-item .nav-pill:not([hidden]) {
+    display: block; position: absolute; top: 7px; right: 12px; width: 8px; height: 8px; min-width: 0; padding: 0;
     border-radius: 50%; font-size: 0; color: transparent; background: var(--warn);
   }
-  .nav-item .count:not(:empty) { background: var(--amber); }
+  .nav-item .nav-pill:not([hidden]) { background: transparent; border: 2px solid var(--warn); }
   .index-mini { padding: 8px; }
   .im-top { display: none; }
   .grid-2 { grid-template-columns: 1fr; }

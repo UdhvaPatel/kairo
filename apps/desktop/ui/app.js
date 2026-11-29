@@ -335,8 +335,11 @@ function renderStatus(s) {
   const none = s.folders.length === 0;
   $("libraryEmpty").hidden = !none;
   $("addFolder").disabled = s.indexing;
-  $("libraryBadge").hidden = issues === 0;
-  $("libraryBadge").title = issues ? `${plural(issues, "file")} could not be read` : "";
+  const badge = $("libraryBadge");
+  badge.hidden = issues === 0;
+  badge.title = issues ? `${plural(issues, "file")} could not be read` : "";
+  clear(badge);
+  if (issues) badge.appendChild(el("span", "sr", `, ${plural(issues, "file")} could not be read`));
 
   // Search empty state
   $("searchEmptyTitle").textContent = none ? "Add a folder to begin" : "What are you looking for?";
@@ -439,7 +442,7 @@ async function removeFolder(folder, li) {
     const n = await invoke("remove_folder", { folderId: folder.id });
     toast(`Removed ${name} · ${plural(n, "file")} forgotten`);
     if (state.viewDoc) closeViewer(false);
-    if ($("progFolder").textContent === folder.path) $("progress").hidden = true;
+    if (state.progFolderId === folder.id) $("progress").hidden = true;
   } catch (e) {
     li.classList.remove("removing");
     showFatal(errText(e));
@@ -450,6 +453,7 @@ async function removeFolder(folder, li) {
 
 function onIndexProgress(ev) {
   const p = ev.payload;
+  state.progFolderId = p.folder_id || null;
   const card = $("progress");
   card.hidden = false;
   card.classList.remove("done");
@@ -589,7 +593,7 @@ function renderHits(out) {
     title.appendChild(el("span", "name", h.title));
     title.appendChild(el("span", `tag ${h.kind}`, h.matched));
     b.appendChild(title);
-    b.appendChild(el("div", "hit-path", h.header && h.header !== h.title ? `${h.path} · ${h.header}` : h.path));
+    b.appendChild(el("div", "hit-path", h.header ? `${h.path} · ${h.header}` : h.path));
     const snip = el("div", "hit-snippet");
     snip.id = `snip-${i}`;
     appendHighlighted(snip, h.snippet, terms);
@@ -720,7 +724,7 @@ async function ask(question) {
   $("thread").appendChild(qa);
   qa.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
 
-  thinking = { ...r, started: Date.now(), stageKey: "searching", tokens: 0 };
+  thinking = { ...r, cloud, started: Date.now(), stageKey: "searching", tokens: 0 };
   thinking.timer = setInterval(paintThinking, 1000);
   paintThinking();
   try {
@@ -766,7 +770,9 @@ async function stopAnswer() {
   state.stopping = true;
   if (thinking) {
     thinking.node.classList.add("stopping");
-    thinking.label.textContent = "Stopping";
+    thinking.label.textContent = thinking.cloud
+      ? `Stopping · waiting for ${state.status?.cloud_provider || "the provider"} to reply`
+      : "Stopping";
     thinking.stop.disabled = true;
   }
   try {
@@ -1068,6 +1074,10 @@ async function refreshProviders(offline, force = false) {
   clear(box);
   if (state.openProvider == null) state.openProvider = (list.find((p) => p.selected && p.has_key) || {}).id || null;
   for (const p of list) box.appendChild(providerCard(p, offline));
+  // One tab stop for the radio group: the chosen provider (or the first one).
+  const radios = [...box.querySelectorAll(".pv-radio")];
+  const current = radios.find((r) => r.getAttribute("aria-checked") === "true") || radios[0];
+  for (const r of radios) r.tabIndex = r === current ? 0 : -1;
   if (state.focusProvider) {
     state.focusProvider = false;
     box.querySelector(`.provider[data-id="${CSS.escape(state.focusId || "")}"] .pv-head`)?.focus();
@@ -1082,10 +1092,27 @@ function providerCard(p, offline) {
   radio.type = "button";
   radio.setAttribute("role", "radio");
   radio.setAttribute("aria-checked", String(p.selected && p.has_key));
-  radio.setAttribute("aria-label", `Use ${p.name} for cloud answers`);
-  radio.disabled = !p.has_key;
+  radio.setAttribute("aria-label", `Use ${p.name} for cloud answers${p.has_key ? "" : " (add a key first)"}`);
+  radio.setAttribute("aria-disabled", String(!p.has_key));
   radio.title = p.has_key ? `Use ${p.name} for cloud answers` : "Add a key first";
+  radio.addEventListener("keydown", (e) => {
+    const keys = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    const all = [...$("providers").querySelectorAll(".pv-radio")];
+    const next = all[(all.indexOf(radio) + keys[e.key] + all.length) % all.length];
+    radio.tabIndex = -1;
+    next.tabIndex = 0;
+    next.focus();
+  });
   radio.addEventListener("click", async () => {
+    if (!p.has_key) {
+      state.openProvider = p.id;
+      state.focusProvider = true;
+      state.focusId = p.id;
+      await refreshProviders(offline, true);
+      return;
+    }
     if (p.selected) return;
     try {
       await invoke("set_cloud_provider", { provider: p.id, model: null, select: true });
@@ -1149,6 +1176,8 @@ function providerCard(p, offline) {
     try {
       await invoke("set_cloud_key", { provider: p.id, key });
       toast(`${p.name} key saved · ${p.name} now answers cloud questions`);
+      state.focusProvider = true;
+      state.focusId = p.id;
       await refreshStatus();
       await refreshProviders(offline, true);
     } catch (err) {
@@ -1397,6 +1426,16 @@ function start() {
     b.addEventListener("click", () => show(b.dataset.view));
   }
   document.querySelectorAll(".nav-item").forEach((b, i) => b.style.setProperty("--i", String(i)));
+  // Tooltips only when the sidebar is collapsed to icons (the label is visible otherwise).
+  const narrow = window.matchMedia("(max-width: 860px)");
+  const navTitles = () => {
+    for (const b of document.querySelectorAll(".nav-item")) {
+      if (narrow.matches) b.title = b.querySelector("span").textContent;
+      else b.removeAttribute("title");
+    }
+  };
+  narrow.addEventListener("change", navTitles);
+  navTitles();
   window.addEventListener("resize", () => {
     const cur = document.querySelector('.nav-item[aria-current="page"]');
     if (cur) moveNavInk(cur);
@@ -1420,7 +1459,8 @@ function start() {
   $("askForm").addEventListener("submit", (e) => {
     e.preventDefault();
     if (state.asking) {
-      stopAnswer();
+      if (e.submitter === $("askBtn")) stopAnswer();
+      else toast("Kairo is still answering. Press Stop, or wait a moment.");
       return;
     }
     const q = $("askInput").value.trim();

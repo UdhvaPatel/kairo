@@ -3,7 +3,6 @@
 "use strict";
 
 (() => {
-  document.documentElement.classList.add("ready"); // js.js: the script is running
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -172,10 +171,28 @@
     };
     show(0);
     if (!("IntersectionObserver" in window)) return;
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) show(Number(e.target.dataset.step));
-    }, { rootMargin: "-45% 0px -45% 0px" });
-    steps.forEach((s) => io.observe(s));
+    const visual = $(".visual");
+    let io = null;
+    const build = () => {
+      io?.disconnect();
+      // Narrow screens: the sticky visual sits on top, so the "reading" band starts just
+      // below it. Keep the band at least 120 px tall, else fall back to the middle.
+      let margin = "-45% 0px -45% 0px";
+      if (matchMedia("(max-width: 820px)").matches && visual) {
+        const top = 64 + visual.offsetHeight + 16;
+        if (innerHeight - top - innerHeight * 0.2 >= 120) margin = `-${top}px 0px -20% 0px`;
+      }
+      io = new IntersectionObserver((entries) => {
+        for (const e of entries) if (e.isIntersecting) show(Number(e.target.dataset.step));
+      }, { rootMargin: margin });
+      steps.forEach((s) => io.observe(s));
+    };
+    build();
+    let t = 0;
+    addEventListener("resize", () => {
+      clearTimeout(t);
+      t = setTimeout(build, 200);
+    });
   }
 
   // Privacy panel: the Offline switch flips while the panel is on screen.
@@ -216,6 +233,7 @@
     if (!WAITLIST_ENDPOINT) return; // the section says the waitlist opens soon; no form
     form.hidden = false;
     $("#betaSoon").hidden = true;
+    for (const a of $$("[data-cta]")) a.textContent = a.dataset.cta;
     $("#betaText").textContent = "Join the private beta for Windows. We'll email an invite when your spot opens.";
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -421,13 +439,19 @@
 
   $$(".hero-title .w").forEach((w, i) => w.style.setProperty("--i", String(i)));
   $$(".hero-in").forEach((w, i) => w.style.setProperty("--i", String(i)));
-  intro();
-  scrollFx();
-  reveals();
-  activeLinks();
-  story();
-  privacyLoop();
-  menu();
-  signup();
-  demo();
+  // Each part runs on its own: one failing never leaves the rest of the page hidden.
+  for (const init of [intro, scrollFx, reveals, activeLinks, story, privacyLoop, menu, signup]) {
+    try {
+      init();
+    } catch (e) {
+      console.error(e);
+      if (init === intro) {
+        document.getElementById("intro")?.remove();
+        document.body.classList.remove("intro-on");
+        document.body.classList.add("go");
+      }
+    }
+  }
+  document.documentElement.classList.add("ready"); // js.js: the page script finished starting
+  demo().catch((e) => console.error(e));
 })();

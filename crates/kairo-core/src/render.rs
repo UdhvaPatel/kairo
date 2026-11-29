@@ -21,6 +21,21 @@ pub const CSP: &str = "default-src 'self'; img-src 'self' data: kairo:; connect-
 /// Standalone export page (`ask --html`): no scripts at all; only its own inline styles.
 const PAGE_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 
+/// Where a passage sits, for display: a chunk's context header (`[file.md › Section › p.3]`,
+/// built by kairo-chunk and also given to the model) without the brackets and without the
+/// file name the UI already shows. `"Section › p.3"`, or empty when there is nothing more.
+pub fn location(header: &str) -> String {
+    let h = header.trim();
+    // Exactly one bracket at each end: a heading like "Schedule [A]" keeps its own.
+    let inner = h
+        .strip_prefix('[')
+        .and_then(|x| x.strip_suffix(']'))
+        .unwrap_or(h);
+    let mut parts = inner.split(" › ");
+    parts.next(); // the document title
+    parts.collect::<Vec<_>>().join(" › ")
+}
+
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for c in s.chars() {
@@ -271,7 +286,7 @@ pub fn answer_html(ans: &Answer, show_path: impl Fn(&str) -> String) -> String {
                 s.n,
                 escape(&s.chunk_id),
                 escape(&show_path(&s.path)),
-                escape(&s.header)
+                escape(&location(&s.header))
             ));
         }
         h.push_str("</ol>");
@@ -301,6 +316,22 @@ body{{font:16px/1.55 system-ui,'Segoe UI',sans-serif;max-width:46rem;margin:2rem
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_drops_brackets_and_title() {
+        assert_eq!(
+            location("[acme.pdf › Termination › p.4]"),
+            "Termination › p.4"
+        );
+        assert_eq!(location("[acme.pdf › p.2]"), "p.2");
+        assert_eq!(location("[notes.md]"), "");
+        assert_eq!(location("[msa.docx › 5. [Reserved]]"), "5. [Reserved]");
+        assert_eq!(
+            location("[msa.docx › Schedule [A] › p.9]"),
+            "Schedule [A] › p.9"
+        );
+        assert_eq!(location(""), "");
+    }
 
     #[test]
     fn html_is_escaped_never_executed() {

@@ -71,12 +71,12 @@
 
       <nav class="nav" aria-label="Main">
         <span class="nav-ink" id="navInk" aria-hidden="true"></span>
-        <button type="button" class="nav-item" data-view="search" id="navSearch" aria-label="Search" title="Search"><svg aria-hidden="true"><use href="#iSearch"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
-        <button type="button" class="nav-item" data-view="ask" id="navAsk" aria-label="Ask" title="Ask"><svg aria-hidden="true"><use href="#iAsk"/></svg><span>Ask</span><span id="askCount" class="count"></span></button>
-        <button type="button" class="nav-item" data-view="library" id="navLibrary" aria-label="Library" title="Library"><svg aria-hidden="true"><use href="#iLibrary"/></svg><span>Library</span><span id="libraryBadge" class="nav-badge" hidden></span></button>
-        <button type="button" class="nav-item" data-view="privacy" id="navPrivacy" aria-label="Privacy" title="Privacy"><svg aria-hidden="true"><use href="#iShield"/></svg><span>Privacy</span><span id="offlineBadge" class="nav-pill" hidden>Offline</span></button>
+        <button type="button" class="nav-item" data-view="search" id="navSearch"><svg aria-hidden="true"><use href="#iSearch"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+        <button type="button" class="nav-item" data-view="ask" id="navAsk"><svg aria-hidden="true"><use href="#iAsk"/></svg><span>Ask</span><span id="askCount" class="count"></span></button>
+        <button type="button" class="nav-item" data-view="library" id="navLibrary"><svg aria-hidden="true"><use href="#iLibrary"/></svg><span>Library</span><span id="libraryBadge" class="nav-badge" hidden></span></button>
+        <button type="button" class="nav-item" data-view="privacy" id="navPrivacy"><svg aria-hidden="true"><use href="#iShield"/></svg><span>Privacy</span><span id="offlineBadge" class="nav-pill" hidden>Offline</span></button>
         <div class="nav-sep" role="separator"></div>
-        <button type="button" class="nav-item" data-view="settings" id="navSettings" aria-label="Settings" title="Settings"><svg aria-hidden="true"><use href="#iGear"/></svg><span>Settings</span></button>
+        <button type="button" class="nav-item" data-view="settings" id="navSettings"><svg aria-hidden="true"><use href="#iGear"/></svg><span>Settings</span></button>
       </nav>
 
       <div class="side-foot">
@@ -268,7 +268,7 @@
             <section class="sec" id="sec-cloud" aria-labelledby="h-cloud">
               <h2 id="h-cloud">Cloud AI</h2>
               <p class="sec-lead">For harder questions, Kairo can ask a cloud model with your own API key. Only the question and the few passages it needs are sent, with secrets and personal data replaced first, and only when you turn on Cloud AI for a question. Keys are encrypted for your Windows account.</p>
-              <div id="providers" class="providers"></div>
+              <div id="providers" class="providers" role="radiogroup" aria-label="Provider for cloud answers"></div>
             </section>
 
             <section class="sec" id="sec-local" aria-labelledby="h-local">

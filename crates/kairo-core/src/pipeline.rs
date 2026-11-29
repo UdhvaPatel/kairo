@@ -154,6 +154,11 @@ fn name_chunk(doc_id: &str, title: &str, rel: &str) -> NewChunk {
     }
 }
 
+/// The id Kairo gives a folder (from its canonical path), as used by the store and the UI.
+pub fn source_id_for(canonical_root: &Path) -> String {
+    short_id("src", &canonical_root.to_string_lossy().to_lowercase())
+}
+
 impl App {
     fn write_doc(&mut self, doc: &NewDocument, chunks: &[NewChunk]) -> Result<(), String> {
         self.store
@@ -193,7 +198,7 @@ impl App {
         let t0 = Instant::now();
         let root = clean_path(root)?;
         let root_s = root.to_string_lossy().to_string();
-        let source_id = short_id("src", &root_s.to_lowercase());
+        let source_id = source_id_for(&root);
         self.store
             .ensure_source(WORKSPACE, &source_id, &root_s)
             .map_err(|e| e.to_string())?;

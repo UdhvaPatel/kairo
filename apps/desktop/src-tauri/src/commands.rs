@@ -230,7 +230,7 @@ pub async fn search(core: State<'_, Core>, query: String) -> Result<SearchOut, S
                     .collect(),
                 doc_id: r.doc_id,
                 chunk_id: r.chunk_id,
-                header: r.header,
+                header: render::location(&r.header),
                 snippet: r.snippet,
             })
             .collect();
@@ -294,7 +294,7 @@ fn answer_out(app: &kairo_core::App, ans: &answer::Answer) -> AnswerOut {
                 chunk_id: s.chunk_id.clone(),
                 title: file_name(&s.path),
                 path: app.relative_path(&s.path),
-                header: s.header.clone(),
+                header: render::location(&s.header),
             })
             .collect(),
     }
@@ -448,7 +448,7 @@ pub async fn open_passage(
                 .map(|p| PassageOut {
                     chunk_id: p.chunk_id,
                     page: p.page,
-                    header: p.header,
+                    header: render::location(&p.header),
                     target: p.target,
                     spans: p
                         .spans
@@ -565,6 +565,8 @@ impl From<&IndexReport> for ReportOut {
 #[derive(Debug, Clone, Serialize)]
 struct IndexEvent {
     folder: String,
+    /// The folder's id (matches `status().folders[].id`), when its path could be resolved.
+    folder_id: Option<String>,
     /// discovering | parsing | embedding | done | error
     phase: &'static str,
     done: usize,
@@ -580,11 +582,15 @@ fn start_indexing(handle: AppHandle, s: Arc<Shared>, folder: PathBuf) -> Result<
     }
     std::thread::spawn(move || {
         let name = folder.display().to_string();
+        let folder_id = kairo_core::app::clean_path(&folder)
+            .ok()
+            .map(|p| kairo_core::pipeline::source_id_for(&p));
         let emit = |phase, done, total, message: Option<String>, report: Option<ReportOut>| {
             let _ = handle.emit(
                 "index-progress",
                 IndexEvent {
                     folder: name.clone(),
+                    folder_id: folder_id.clone(),
                     phase,
                     done,
                     total,

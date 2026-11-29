@@ -153,6 +153,32 @@ impl LocalLlm {
         Ok(())
     }
 
+    /// Like [`LocalLlm::next`], but checks `stop` every 200 ms while waiting, so a long
+    /// prompt evaluation can be abandoned before the first token.
+    fn next_until(&self, secs: u64, stop: &dyn Fn() -> bool) -> Result<Event> {
+        use std::sync::mpsc::RecvTimeoutError;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        loop {
+            if stop() {
+                return Err(Error::Cancelled);
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err(Error::Timeout(secs));
+            }
+            match self
+                .events
+                .recv_timeout(left.min(std::time::Duration::from_millis(200)))
+            {
+                Ok(Ok(Event::Error { msg })) => return Err(Error::Worker(msg)),
+                Ok(Ok(ev)) => return Ok(ev),
+                Ok(Err(e)) => return Err(Error::Worker(e)),
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return Err(Error::Exited),
+            }
+        }
+    }
+
     fn next(&self, secs: u64) -> Result<Event> {
         use std::sync::mpsc::RecvTimeoutError;
         match self
@@ -219,7 +245,7 @@ impl LocalLlm {
         let mut out = Generation::default();
         loop {
             // A long prompt on CPU can take minutes before the first token (ADR-0011).
-            match self.next(600)? {
+            match self.next_until(600, stop)? {
                 Event::Token { text } => {
                     on_token(&text);
                     out.text.push_str(&text);

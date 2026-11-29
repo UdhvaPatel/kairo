@@ -25,6 +25,9 @@ Testers asked for two things the app couldn't do:
 - Refused while indexing runs (the UI disables the button and says why). The UI asks for confirmation in an in-page dialog.
 - Tested end to end: after removal the store has 0 documents and chunks, no row contains the old text, search finds nothing, the index has 0 entries and 0 tombstones, there are 0 vectors, and the original file still exists.
 
+### 3. Stopping an answer (`stop_answer`)
+- A flag set by the UI's Stop button. Local generation checks it while waiting for the worker (200 ms slices, so prompt evaluation can be abandoned too) and after every token; the worker is then shut down. A cloud request already sent can't be recalled: its reply is discarded when it arrives, and the UI says it is waiting for the provider.
+
 ## Consequences
 - ✅ Users can bring the cloud model they already pay for without widening what can leave the machine: one host per request, same redaction, ledger and Offline mode.
 - ✅ "Complete deletion" (README §15.3) is now something a user can trigger per folder.
