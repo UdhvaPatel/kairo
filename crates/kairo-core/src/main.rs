@@ -15,6 +15,7 @@
 //!   kairo-core system [--data DIR]                    hardware tier and disk encryption
 //!   kairo-core update verify <file> <sig> <pubkey>    release QA: check a Tauri update signature
 //!   kairo-core bench <queries.txt> [--json] [--data DIR]   search speed, memory, index size (§19)
+//!   kairo-core license status|activate <key>|remove [--data DIR]   licence key (ADR-0019)
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -471,6 +472,40 @@ fn ledger(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
+fn license_cmd(a: &Args) -> Result<(), String> {
+    use kairo_core::license::Check;
+    let app = App::open(&a.data)?;
+    let show = |c: &Check| match c {
+        Check::Active(l) => format!(
+            "active · {} · {} · {} · expires {}",
+            l.plan,
+            l.licensee,
+            l.id,
+            l.expires.as_deref().unwrap_or("never")
+        ),
+        Check::Expired(l) => format!("expired on {}", l.expires.as_deref().unwrap_or("?")),
+        Check::Invalid(why) => format!("invalid: {why}"),
+        Check::Missing => "not activated".into(),
+        Check::Unconfigured => "this build can't check licence keys".into(),
+    };
+    match a.positional.get(1).map(String::as_str) {
+        Some("activate") => {
+            let key = a
+                .positional
+                .get(2)
+                .ok_or("usage: kairo-core license activate <key>")?;
+            println!("{}", show(&app.activate_license(key)?));
+        }
+        Some("remove") => {
+            app.remove_license()?;
+            println!("Licence removed from this data folder.");
+        }
+        Some("status") | None => println!("{}", show(&app.license_status())),
+        Some(other) => return Err(format!("unknown license command: {other}")),
+    }
+    Ok(())
+}
+
 /// One query per line (blank lines and `#` comments skipped).
 fn bench_cmd(a: &Args) -> Result<(), String> {
     let file = a
@@ -642,6 +677,7 @@ fn main() -> ExitCode {
         Some("system") => system(&args),
         Some("update") => update_cmd(&args),
         Some("bench") => bench_cmd(&args),
+        Some("license") => license_cmd(&args),
         Some(other) => Err(format!("unknown command: {other}")),
     };
     match result {

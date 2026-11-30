@@ -1,0 +1,6 @@
+# `cargo app` runs the desktop app with the encrypted database (SQLCipher), like the installer
+# build. SQLCipher compiles OpenSSL, so Strawberry Perl must be on PATH (manual_steps 2b).
+# Plain `cargo run -p kairo-app` stays unencrypted for quick UI work and shows a warning.
+[alias]
+app = "run -p kairo-app --features sqlcipher"
+app-release = "run -p kairo-app --release --features sqlcipher"

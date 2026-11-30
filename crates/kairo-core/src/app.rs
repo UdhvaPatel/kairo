@@ -27,10 +27,19 @@ pub struct App {
 }
 
 /// `%LOCALAPPDATA%\Kairo\data` (or `./kairo-data` if LOCALAPPDATA is not set).
+///
+/// Builds without database encryption (plain `cargo run`, development only) use
+/// `...\Kairo\data-dev` instead: an encrypted build (the installer, `cargo app`) can't open an
+/// unencrypted database and vice versa, so the two must never share a folder.
 pub fn default_data_dir() -> PathBuf {
+    let name = if kairo_store::encryption_available() {
+        "data"
+    } else {
+        "data-dev"
+    };
     std::env::var_os("LOCALAPPDATA")
-        .map(|b| PathBuf::from(b).join("Kairo").join("data"))
-        .unwrap_or_else(|| PathBuf::from("kairo-data"))
+        .map(|b| PathBuf::from(b).join("Kairo").join(name))
+        .unwrap_or_else(|| PathBuf::from(format!("kairo-{name}")))
 }
 
 impl App {
@@ -38,8 +47,15 @@ impl App {
         kairo_keys::secure_dir(data_dir).map_err(|e| format!("data folder: {e}"))?;
         let key = kairo_keys::load_or_create_master_key(data_dir)
             .map_err(|e| format!("master key: {e}"))?;
-        let store =
-            Store::open(&data_dir.join("kairo.db"), &key).map_err(|e| format!("database: {e}"))?;
+        let store = Store::open(&data_dir.join("kairo.db"), &key).map_err(|e| match e {
+            kairo_store::Error::WrongKeyOrCorrupt => format!(
+                "the data folder {} was created by a different build of Kairo (for example an \
+                 unencrypted development build), so this build can't open it. Close Kairo, \
+                 rename or move that folder, and start Kairo again; it will create a new one",
+                data_dir.display()
+            ),
+            other => format!("database: {other}"),
+        })?;
         let index = KeywordIndex::open(&data_dir.join("keyword-index"), &key)
             .map_err(|e| format!("keyword index: {e}"))?;
         let vectors = VectorStore::open(&data_dir.join("vectors"), &key, kairo_embed::DIM)

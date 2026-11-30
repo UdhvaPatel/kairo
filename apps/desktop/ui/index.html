@@ -300,6 +300,13 @@
                   <p class="muted small">Your private memory for AI. Search and answers run on this computer.</p>
                 </div>
               </div>
+              <div class="card licence-card">
+                <div class="lc-text">
+                  <b>Licence</b>
+                  <p id="licInfo" class="muted"></p>
+                </div>
+                <button type="button" id="licRemove" class="btn small danger">Remove licence</button>
+              </div>
             </section>
           </div>
         </div>
@@ -324,6 +331,22 @@
       <p id="vNote" class="vnote" hidden></p>
       <article id="vBody" class="vbody"></article>
     </aside>
+  </div>
+
+  <!-- Activation: shown until a valid licence key is entered (ADR-0019). -->
+  <div id="activate" class="activate" hidden>
+    <div class="act-card" role="dialog" aria-modal="true" aria-labelledby="actTitle" aria-describedby="actLead">
+      <svg class="act-mark" aria-hidden="true"><use href="#kmark"/></svg>
+      <h1 id="actTitle">Activate Kairo</h1>
+      <p class="act-lead" id="actLead">Paste the licence key from your invitation. It is checked on this computer; nothing is sent anywhere.</p>
+      <form id="actForm" autocomplete="off">
+        <label class="sr" for="actKey">Licence key</label>
+        <textarea id="actKey" class="input mono act-key" rows="4" spellcheck="false" placeholder="KAIRO1-…"></textarea>
+        <p id="actMsg" class="act-msg" role="alert"></p>
+        <button id="actBtn" class="btn primary act-btn" type="submit">Activate</button>
+      </form>
+      <p class="act-foot">No key yet? Kairo is in private beta; keys come with invitations.</p>
+    </div>
   </div>
 
   <!-- Confirmation / list dialog (in-page; never a browser dialog). -->

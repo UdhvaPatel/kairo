@@ -1004,7 +1004,7 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 | **Teams** | ₹1,499 / $20 per user/mo | Firms of 5–100 | Shared workspaces, Kairo Server, admin, connectors |
 | **Enterprise** | Custom (from ~$25k/yr) | 100+ employees, regulated | On-prem GPU, SSO/SCIM, audit, MSI/GPO, SLA, compliance support |
 
-**Local currencies:** the website shows prices in the visitor's currency (detected on their own device from the time zone, then the browser language; no IP lookup). Each currency has a set price point, not a live conversion; the table lives in `apps/web/main.js` (`PRICES`). Countries without a set price see US dollars, and anyone can switch currency.
+**Local currencies:** the website shows prices in the visitor's currency (detected on their own device from the time zone, then the browser language; no IP lookup). Each currency has a set price point, not a live conversion; the table lives in `apps/web/main.js` (`PRICES`). Countries without a set price see US dollars. There is no currency switch: the price always follows the visitor's location.
 
 **Unit economics (Pro, rough):** most work runs locally → near-zero inference cost; cloud credits capped at ≤ 25% of plan revenue with local fallback; target gross margin ≥ 80%.
 
@@ -1191,6 +1191,7 @@ Findings from the architecture review. **P0 = must fix before beta · P1 = befor
 | P23 | Search waits while a large folder is being parsed (one core lock; parsing holds it for the whole pass) | Commit and yield every N files in `index_folder`, or a read-only search handle beside the writer (daemon, ADR-0008) | P1 |
 | P24 | Answers appear only when complete (~25 s on CPU) | Stream sentences to the UI one by one *after* each passes tier 1 (ADR-0014 §5); GPU build (P17) | P1 |
 | X31 | Webview is the largest new attack surface (shows untrusted document and model text) | CSP = core CSP, allowlist rebuild of answers, text nodes only, per-command permissions, navigation guard (ADR-0015); WebDriver UI tests with the attack set (week 10) | P0 (mitigated) |
+| X36 | Licence keys are checked offline: revocation waits for the next release, keys aren't machine-bound, a patched binary skips the check (ADR-0019) | Expiry on beta keys; revocation list in each release; optional opt-in online check and machine binding with paid plans | P2 |
 | X34 | Installers are not Authenticode-signed until a certificate exists (SmartScreen warns testers) | Manual step 7 (certificate) → `KAIRO_SIGN_THUMBPRINT` in `build-installer.ps1`; consider Azure Trusted Signing | P1 |
 | X35 | Update-signing private key compromise would let an attacker ship "valid" updates | Key generated and kept offline by the founder (never in the repo or CI logs), password-protected; rotate by shipping a new pubkey in a signed update; consider a second signature (Authenticode) check before running the installer | P1 |
 | P25 | Hardware detection shells out to PowerShell (~1 s); blocked by some company policies | Native DXGI adapter query + `GetPhysicallyInstalledSystemMemory` in a small unsafe-isolated crate | P2 |

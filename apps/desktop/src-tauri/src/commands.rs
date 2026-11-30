@@ -184,6 +184,7 @@ pub struct SearchOut {
 #[tauri::command]
 pub async fn search(core: State<'_, Core>, query: String) -> Result<SearchOut, String> {
     let s = core.get()?;
+    require_license(&s)?;
     let q = check_query(&query)?;
     blocking(move || {
         let t0 = Instant::now();
@@ -315,6 +316,7 @@ pub async fn ask(
     cloud: bool,
 ) -> Result<AnswerOut, String> {
     let s = core.get()?;
+    require_license(&s)?;
     let q = check_query(&question)?;
     if q.is_empty() {
         return Err("Type a question first.".into());
@@ -380,6 +382,122 @@ pub async fn stop_answer(core: State<'_, Core>) -> Result<bool, String> {
     Ok(was)
 }
 
+// ---------------------------------------------------------------- licence (ADR-0019)
+
+#[derive(Debug, Serialize)]
+pub struct LicenseOut {
+    /// active | expired | invalid | missing | unconfigured
+    state: &'static str,
+    id: String,
+    licensee: String,
+    plan: String,
+    expires: Option<String>,
+    message: Option<String>,
+}
+
+fn license_out(c: &kairo_core::license::Check) -> LicenseOut {
+    use kairo_core::license::Check;
+    let blank = |state, message: Option<String>| LicenseOut {
+        state,
+        id: String::new(),
+        licensee: String::new(),
+        plan: String::new(),
+        expires: None,
+        message,
+    };
+    match c {
+        Check::Active(l) | Check::Expired(l) => LicenseOut {
+            state: if c.is_active() { "active" } else { "expired" },
+            id: l.id.clone(),
+            licensee: l.licensee.clone(),
+            plan: l.plan.clone(),
+            expires: l.expires.clone(),
+            message: None,
+        },
+        Check::Invalid(why) => blank("invalid", Some(why.clone())),
+        Check::Missing => blank("missing", None),
+        Check::Unconfigured => blank(
+            "unconfigured",
+            Some("This build of Kairo can't check licence keys. Install an official build.".into()),
+        ),
+    }
+}
+
+/// Core features refuse to run without an active licence (the UI is locked too; this is the
+/// guarantee).
+pub fn require_license(s: &Shared) -> Result<(), String> {
+    if !s.licensed.load(Ordering::SeqCst) {
+        return Err(kairo_core::license::NOT_ACTIVATED.into());
+    }
+    // A key that expires while Kairo stays open stops working at once.
+    let expires = s.license_expires.lock().ok().and_then(|g| g.clone());
+    // Same rule as at launch: the date never goes back, even if the clock is set back now.
+    let now = kairo_core::license::today();
+    let floor = s
+        .license_floor
+        .lock()
+        .map(|f| f.clone())
+        .unwrap_or_default();
+    let date = if floor > now { floor } else { now };
+    if expires.is_some_and(|e| e < date) {
+        s.licensed.store(false, Ordering::SeqCst);
+        return Err("Your Kairo licence has expired. Enter a new key to continue.".into());
+    }
+    Ok(())
+}
+
+fn remember_license(s: &Shared, c: &kairo_core::license::Check, floor: String) {
+    s.licensed.store(c.is_active(), Ordering::SeqCst);
+    if let Ok(mut f) = s.license_floor.lock() {
+        *f = floor;
+    }
+    if let (Ok(mut slot), kairo_core::license::Check::Active(l)) = (s.license_expires.lock(), c) {
+        *slot = l.expires.clone();
+    }
+}
+
+fn lock_for_license(s: &Shared) -> Result<std::sync::MutexGuard<'_, kairo_core::App>, String> {
+    s.lock_within(Duration::from_secs(5))?
+        .ok_or_else(|| "Kairo is busy indexing; try again in a moment".to_string())
+}
+
+#[tauri::command]
+pub async fn license_status(core: State<'_, Core>) -> Result<LicenseOut, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let app = lock_for_license(&s)?;
+        let check = app.license_status();
+        remember_license(&s, &check, app.license_today());
+        Ok(license_out(&check))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn activate_license(core: State<'_, Core>, key: String) -> Result<LicenseOut, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let app = lock_for_license(&s)?;
+        let check = app.activate_license(&key)?;
+        remember_license(&s, &check, app.license_today());
+        Ok(license_out(&check))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_license(core: State<'_, Core>) -> Result<LicenseOut, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let app = lock_for_license(&s)?;
+        app.remove_license()?;
+        let check = app.license_status();
+        remember_license(&s, &check, app.license_today());
+        Ok(license_out(&check))
+    })
+    .await
+}
+
 // ---------------------------------------------------------------- viewer
 
 #[derive(Debug, Serialize)]
@@ -426,6 +544,7 @@ pub async fn open_passage(
     query: String,
 ) -> Result<ViewOut, String> {
     let s = core.get()?;
+    require_license(&s)?;
     let q = check_query(&query)?;
     blocking(move || {
         let app = s
@@ -489,6 +608,7 @@ pub async fn open_file(
     doc_id: String,
 ) -> Result<(), String> {
     let s = core.get()?;
+    require_license(&s)?;
     blocking(move || {
         let (path, status) = document_path(&s, &doc_id)?;
         let p = path.to_string_lossy().to_string();
@@ -510,6 +630,7 @@ pub async fn show_in_folder(
     doc_id: String,
 ) -> Result<(), String> {
     let s = core.get()?;
+    require_license(&s)?;
     blocking(move || {
         let (path, _) = document_path(&s, &doc_id)?;
         handle
@@ -656,6 +777,7 @@ pub async fn add_folder(
     handle: AppHandle,
 ) -> Result<Option<String>, String> {
     let s = core.get()?;
+    require_license(&s)?;
     blocking(move || {
         let picked = handle
             .dialog()
@@ -680,6 +802,7 @@ pub async fn reindex(
     folder_id: String,
 ) -> Result<(), String> {
     let s = core.get()?;
+    require_license(&s)?;
     blocking(move || {
         let path = s
             .lock_within(Duration::from_secs(3))?
@@ -698,6 +821,7 @@ pub async fn reindex(
 #[tauri::command]
 pub async fn remove_folder(core: State<'_, Core>, folder_id: String) -> Result<usize, String> {
     let s = core.get()?;
+    require_license(&s)?;
     blocking(move || {
         if s.indexing.load(Ordering::SeqCst) {
             return Err("Wait for indexing to finish, then remove the folder.".into());
@@ -728,6 +852,7 @@ pub async fn not_indexed(
     folder_id: String,
 ) -> Result<Vec<NotIndexed>, String> {
     let s = core.get()?;
+    require_license(&s)?;
     blocking(move || {
         let app = s
             .lock_within(Duration::from_secs(3))?

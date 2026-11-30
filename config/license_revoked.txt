@@ -1,0 +1,1 @@
+# Revoked licence ids, one per line (kairo-license export-revoked). Shipped with each release.

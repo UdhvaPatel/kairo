@@ -6,6 +6,7 @@
 
 pub mod answer;
 pub mod app;
+pub mod license;
 pub mod models;
 pub mod net;
 pub mod pipeline;

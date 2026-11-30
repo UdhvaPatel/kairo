@@ -29,6 +29,12 @@ pub struct Shared {
     pub asking: AtomicBool,
     /// Set by `stop_answer`; the answer being written stops at its next token.
     pub stop_ask: AtomicBool,
+    /// A valid licence is active (ADR-0019). Core features refuse to run until it is.
+    pub licensed: AtomicBool,
+    /// Expiry of the active licence (`None` = never), re-checked on every gated call.
+    pub license_expires: Mutex<Option<String>>,
+    /// The licence date floor (latest date seen) when the licence was last checked.
+    pub license_floor: Mutex<String>,
     /// Last status, shown while indexing holds the core.
     pub last_status: Mutex<Option<commands::Status>>,
     /// Hardware tier + disk encryption, detected once in the background.
@@ -92,6 +98,9 @@ fn main() {
             indexing: AtomicBool::new(false),
             asking: AtomicBool::new(false),
             stop_ask: AtomicBool::new(false),
+            licensed: AtomicBool::new(false),
+            license_expires: Mutex::new(None),
+            license_floor: Mutex::new(String::new()),
             last_status: Mutex::new(None),
             system: Mutex::new(None),
             downloading: AtomicBool::new(false),
@@ -121,6 +130,9 @@ fn main() {
             commands::search,
             commands::ask,
             commands::stop_answer,
+            commands::license_status,
+            commands::activate_license,
+            commands::remove_license,
             commands::open_passage,
             commands::open_file,
             commands::show_in_folder,
@@ -193,6 +205,9 @@ mod tests {
             "search",
             "ask",
             "stop_answer",
+            "license_status",
+            "activate_license",
+            "remove_license",
             "open_passage",
             "open_file",
             "show_in_folder",

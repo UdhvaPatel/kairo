@@ -15,6 +15,7 @@ members = [
   "crates/kairo-sandbox",
   "crates/kairo-egress",
   "apps/desktop/src-tauri",
+  "tools/kairo-license",
 ]
 # Spikes are throwaway prototypes with their own workspaces (docs/spikes/README.md)
 exclude = ["spikes", "fuzz"]

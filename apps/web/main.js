@@ -327,58 +327,18 @@
   }
 
   function pricing() {
-    const select = $("#currency");
-    if (!select) return;
-    select.replaceChildren();
-    for (const code of Object.keys(PRICES).sort((a, b) => NAMES[a].localeCompare(NAMES[b]))) {
-      const o = el("option", null, `${NAMES[code][0].toUpperCase()}${NAMES[code].slice(1)} (${code})`);
-      o.value = code;
-      select.appendChild(o);
-    }
-    let saved = "";
-    try {
-      saved = localStorage.getItem("kairo-currency") || "";
-    } catch {
-      saved = "";
-    }
     const country = detectCountry();
-    const detected = COUNTRY_CURRENCY[country] || "USD";
-    const apply = (code, animate) => {
-      if (!PRICES[code]) code = "USD";
-      select.value = code;
-      const locale = code === "INR" ? "en-IN" : navigator.language || "en";
-      const fmt = new Intl.NumberFormat(locale, { style: "currency", currency: code, maximumFractionDigits: 0, minimumFractionDigits: 0 });
-      const values = { free: 0, pro: PRICES[code][0], teams: PRICES[code][1] };
-      const set = () => {
-        for (const n of $$("[data-price]")) n.textContent = fmt.format(values[n.dataset.price]);
-      };
-      const boxes = $$(".plans .price");
-      if (animate && !reduced) {
-        boxes.forEach((b) => b.classList.add("swap"));
-        setTimeout(() => {
-          set();
-          boxes.forEach((b) => b.classList.remove("swap"));
-        }, 200);
-      } else {
-        set();
-      }
-      const note = $("#priceNote");
-      const local = code === detected && country && COUNTRY_CURRENCY[country];
-      note.textContent = !DECIDED.has(code)
-        ? `Approximate prices in ${NAMES[code]}; final local pricing will be set at launch.`
-        : local
-          ? `Prices in ${NAMES[code]}, chosen for your region.`
-          : `Prices in ${NAMES[code]}.`;
-    };
-    apply(PRICES[saved] ? saved : detected, false);
-    select.addEventListener("change", () => {
-      try {
-        localStorage.setItem("kairo-currency", select.value);
-      } catch {
-        // remembered for this visit only
-      }
-      apply(select.value, true);
-    });
+    const code = PRICES[COUNTRY_CURRENCY[country]] ? COUNTRY_CURRENCY[country] : "USD";
+    const locale = code === "INR" ? "en-IN" : navigator.language || "en";
+    const fmt = new Intl.NumberFormat(locale, { style: "currency", currency: code, maximumFractionDigits: 0, minimumFractionDigits: 0 });
+    const values = { free: 0, pro: PRICES[code][0], teams: PRICES[code][1] };
+    for (const n of $$("[data-price]")) n.textContent = fmt.format(values[n.dataset.price]);
+    const local = COUNTRY_CURRENCY[country] === code;
+    $("#priceNote").textContent = !DECIDED.has(code)
+      ? `Approximate prices in ${NAMES[code]}; final local pricing will be set at launch.`
+      : local
+        ? `Prices in ${NAMES[code]} for your region.`
+        : `Prices in ${NAMES[code]}.`;
   }
 
   // ---------------------------------------------------------------- live demo

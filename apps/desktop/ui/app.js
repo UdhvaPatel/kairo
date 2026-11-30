@@ -14,7 +14,18 @@ import { applyPrefs, intro, moveNavInk, prefs, reduced, scrollProgress, setBar, 
 window.__kairoStarted = true; // boot.js: the module loaded
 
 const tauri = window.__TAURI__;
-const invoke = tauri.core.invoke;
+const LICENCE_ERROR = /licence has expired|isn't activated/i;
+// Every command goes through here: if the core says the licence expired (or was never
+// active), the app relocks at once, whichever feature asked.
+async function invoke(cmd, args) {
+  try {
+    return await tauri.core.invoke(cmd, args);
+  } catch (e) {
+    const msg = typeof e === "string" ? e : (e && e.message) || "";
+    if (LICENCE_ERROR.test(msg) && cmd !== "license_status") checkLicense();
+    throw e;
+  }
+}
 const listen = tauri.event.listen;
 const $ = (id) => document.getElementById(id);
 
@@ -36,6 +47,9 @@ const state = {
   viewOpener: null,
   knownFolders: new Set(),
   stopping: false,
+  licensed: false,
+  licenseChecked: false,
+  introDone: false,
   modalResolve: null,
   modalReturn: null,
   devShown: false,
@@ -153,6 +167,7 @@ function safeAnswer(html) {
 // ------------------------------------------------------------------ banner, toast, modal
 
 function showFatal(msg) {
+  if (LICENCE_ERROR.test(msg)) return; // invoke() already relocked the app
   $("fatalText").textContent = msg;
   $("fatal").hidden = false;
 }
@@ -194,7 +209,7 @@ function modal({ title, text, ok = "Remove", cancel = "Cancel", danger = true, r
 function closeModal(result) {
   if ($("modal").hidden) return;
   $("modal").hidden = true;
-  $("app").inert = false;
+  $("app").inert = !state.licensed;
   const r = state.modalResolve;
   state.modalResolve = null;
   if (state.modalReturn && document.contains(state.modalReturn)) state.modalReturn.focus();
@@ -248,6 +263,7 @@ function show(view, opts = {}) {
 // ------------------------------------------------------------------ status & library
 
 async function refreshStatus() {
+  if (!state.licensed) return;
   try {
     const s = await invoke("status");
     state.status = s;
@@ -1384,9 +1400,100 @@ async function installUpdate() {
   }
 }
 
+// ------------------------------------------------------------------ licence (ADR-0019)
+
+async function checkLicense() {
+  try {
+    applyLicense(await invoke("license_status"));
+  } catch (e) {
+    const msg = errText(e);
+    if (/busy/i.test(msg)) {
+      setTimeout(checkLicense, 800);
+      return;
+    }
+    // Not a licence problem (e.g. the data folder can't be opened): say so plainly.
+    showFatal(`Kairo could not start: ${msg}`);
+    applyLicense({ state: "error", message: `Kairo could not start: ${msg}` });
+  }
+}
+
+function lockReason(lic) {
+  if (lic.state === "expired") return `Your licence expired on ${lic.expires}. Paste a new key to continue.`;
+  if (lic.state === "invalid" || lic.state === "unconfigured" || lic.state === "error") return lic.message || "";
+  return "";
+}
+
+function applyLicense(lic) {
+  state.licenseChecked = true;
+  state.licensed = lic.state === "active";
+  const info = $("licInfo");
+  if (state.licensed) {
+    const plan = lic.plan ? lic.plan[0].toUpperCase() + lic.plan.slice(1) : "";
+    info.textContent = `${plan} licence${lic.licensee ? ` for ${lic.licensee}` : ""} · ${lic.expires ? `valid until ${lic.expires}` : "no expiry"}`;
+  } else {
+    info.textContent = "Not activated";
+  }
+  const usable = lic.state !== "unconfigured" && lic.state !== "error";
+  $("actKey").disabled = !usable;
+  $("actBtn").disabled = !usable;
+  showActivation(lockReason(lic));
+  if (state.licensed) refreshStatus();
+}
+
+/** Lock the app behind the activation screen until a valid licence is active. */
+function showActivation(message) {
+  if (message !== undefined) state.lockMessage = message;
+  if (!state.licenseChecked || !state.introDone) return;
+  const locked = !state.licensed;
+  $("activate").hidden = !locked;
+  $("app").inert = locked || !$("modal").hidden;
+  if (locked) {
+    $("actMsg").textContent = state.lockMessage || "";
+    requestAnimationFrame(() => $("actKey").focus());
+  }
+}
+
+async function activate(e) {
+  e.preventDefault();
+  const key = $("actKey").value.trim();
+  const msg = $("actMsg");
+  if (!key) {
+    msg.textContent = "Paste your licence key first.";
+    return;
+  }
+  $("actBtn").disabled = true;
+  msg.textContent = "";
+  try {
+    const lic = await invoke("activate_license", { key });
+    $("actKey").value = "";
+    applyLicense(lic);
+    toast(`Kairo is activated${lic.licensee ? ` for ${lic.licensee}` : ""}`);
+    if (state.view === "search") $("q").focus();
+  } catch (err) {
+    msg.textContent = errText(err);
+  } finally {
+    $("actBtn").disabled = false;
+  }
+}
+
+async function removeLicense() {
+  const yes = await modal({
+    title: "Remove the licence from this computer?",
+    text: "Kairo locks until a licence key is entered again. Your folders and index stay where they are.",
+    ok: "Remove licence",
+  });
+  if (!yes) return;
+  try {
+    applyLicense(await invoke("remove_license"));
+  } catch (e) {
+    showFatal(errText(e));
+  }
+}
+
 // ------------------------------------------------------------------ keyboard
 
 function onKey(e) {
+  if (!state.licensed) return; // only the activation form is usable
   trapFocus(e);
   if (!$("modal").hidden) {
     if (e.key === "Escape") {
@@ -1507,12 +1614,24 @@ function start() {
     $("updateStatus").textContent = `Downloading update: ${size(done)} of ${size(total)}…`;
   });
 
+  $("actForm").addEventListener("submit", activate);
+  $("actKey").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      $("actForm").requestSubmit();
+    }
+  });
+  $("licRemove").addEventListener("click", removeLicense);
+
   show("search", { focus: false });
-  refreshStatus();
+  $("app").inert = true; // until the licence is checked
+  checkLicense();
   intro(() => {
+    state.introDone = true;
     const cur = document.querySelector('.nav-item[aria-current="page"]');
     if (cur) moveNavInk(cur);
-    if (state.view === "search") $("q").focus();
+    showActivation();
+    if (state.licensed && state.view === "search") $("q").focus();
   });
 }
 

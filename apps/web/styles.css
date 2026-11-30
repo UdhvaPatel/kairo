@@ -394,17 +394,6 @@ body.go .stage { animation: stageIn 1.2s var(--ease) .7s forwards; }
 
 /* Pricing */
 .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.currency { display: none; align-items: center; gap: 10px; margin-top: 22px; font-size: 14px; color: var(--muted); }
-.currency select {
-  appearance: none; -webkit-appearance: none; height: 36px; padding: 0 34px 0 12px; border-radius: 10px;
-  border: 1px solid var(--line-2); background: var(--card); color: var(--ink); font: 500 14px var(--sans); cursor: pointer;
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 17px) 15px, calc(100% - 12px) 15px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
-}
-.js .currency { display: inline-flex; }
-.currency select:hover { border-color: var(--ink); }
-.price [data-price] { transition: opacity .25s; }
-.price.swap [data-price] { opacity: 0; }
 .plan { position: relative; padding: 30px 24px; border-radius: 20px; border: 1px solid var(--line); background: var(--paper); transition: transform .5s var(--ease); }
 .plan:hover { transform: translateY(-4px); }
 .plan.featured { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }

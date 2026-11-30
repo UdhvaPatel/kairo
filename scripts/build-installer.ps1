@@ -13,6 +13,7 @@
 #   TAURI_SIGNING_PRIVATE_KEY (+ TAURI_SIGNING_PRIVATE_KEY_PASSWORD)  update-signing key -> .sig files
 #   KAIRO_UPDATE_PUBKEY, KAIRO_UPDATE_URL   compiled into the app so it can check for signed updates
 #   KAIRO_RELEASE_BASE_URL    where the installer will be uploaded; writes latest.json for the update URL
+#   KAIRO_LICENSE_PUBKEY      REQUIRED: production licence public key (ADR-0019)
 param([switch]$NoSqlcipher)
 $ErrorActionPreference = 'Stop'
 
@@ -31,6 +32,14 @@ if (-not $NoSqlcipher) {
   if (Test-Path 'C:\Strawberry\perl\bin\perl.exe') { $env:PATH = "C:\Strawberry\perl\bin;$env:PATH" }
   elseif (-not (Get-Command perl -ErrorAction SilentlyContinue)) { throw "Strawberry Perl is needed for the encrypted database (or pass -NoSqlcipher for a test build)." }
 }
+
+# Licence keys (ADR-0019): a release must trust the production licence public key, or every
+# installation stays locked. Never the development key in config/.
+if (-not $env:KAIRO_LICENSE_PUBKEY) {
+  throw "KAIRO_LICENSE_PUBKEY is not set (manual_steps step 27: kairo-license keygen, then set it to license-signing.pub)."
+}
+$devKey = (Get-Content (Join-Path $root 'config\license_pubkey.dev.txt') -Raw).Trim()
+if ($env:KAIRO_LICENSE_PUBKEY.Trim() -eq $devKey) { throw "KAIRO_LICENSE_PUBKEY is the development key; use your production key." }
 
 Push-Location $root
 try {

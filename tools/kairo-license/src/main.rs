@@ -1,0 +1,423 @@
+//! kairo-license: issue and record Kairo licence keys (ADR-0019). A founder tool; it is never
+//! shipped inside the app, which only carries the public key.
+//!
+//!   kairo-license keygen [--dir DIR] [--no-password]
+//!       Create a signing key pair: DIR/license-signing.key (SECRET, password-protected; you are
+//!       asked for the password) and DIR/license-signing.pub (build releases with
+//!       KAIRO_LICENSE_PUBKEY = its contents). KAIRO_LICENSE_PASSWORD supplies the password
+//!       non-interactively (automation only); --no-password skips encryption (tests, dev keys).
+//!   kairo-license issue --to NAME --plan beta|free|pro|teams|enterprise
+//!                       [--email EMAIL] [--days N | --expires YYYY-MM-DD | --no-expiry]
+//!                       [--note TEXT] [--dir DIR] [--db FILE]
+//!       Sign a key, record it in the ledger, print it.
+//!   kairo-license list [--db FILE]
+//!   kairo-license revoke ID [--db FILE]
+//!   kairo-license export-revoked [--db FILE] [--out FILE]
+//!       Write revoked ids for config/license_revoked.txt (the next release refuses them).
+//!   kairo-license verify KEY [--dir DIR]
+//!
+//! DIR defaults to %USERPROFILE%\.kairo; the ledger (SQLite) to DIR\licenses.sqlite.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+use kairo_core::license::{self, Check, PLANS};
+use rusqlite::{Connection, params};
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const SECRET_FILE: &str = "license-signing.key";
+const PUBLIC_FILE: &str = "license-signing.pub";
+
+struct Args {
+    cmd: String,
+    pos: Vec<String>,
+    opts: std::collections::HashMap<String, String>,
+    flags: std::collections::HashSet<String>,
+}
+
+fn parse(raw: &[String]) -> Result<Args, String> {
+    let mut a = Args {
+        cmd: String::new(),
+        pos: vec![],
+        opts: Default::default(),
+        flags: Default::default(),
+    };
+    let mut it = raw.iter();
+    while let Some(x) = it.next() {
+        if let Some(name) = x.strip_prefix("--") {
+            if name == "no-expiry" || name == "no-password" {
+                a.flags.insert(name.to_string());
+            } else {
+                let v = it.next().ok_or(format!("--{name} needs a value"))?;
+                a.opts.insert(name.to_string(), v.clone());
+            }
+        } else if a.cmd.is_empty() {
+            a.cmd = x.clone();
+        } else {
+            a.pos.push(x.clone());
+        }
+    }
+    Ok(a)
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|h| PathBuf::from(h).join(".kairo"))
+        .unwrap_or_else(|| PathBuf::from(".kairo"))
+}
+
+fn dir(a: &Args) -> PathBuf {
+    a.opts
+        .get("dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(home_dir)
+}
+
+fn db_path(a: &Args) -> PathBuf {
+    a.opts
+        .get("db")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dir(a).join("licenses.sqlite"))
+}
+
+/// The ledger of every key issued: who, which plan, when, until when, revoked or not.
+fn open_db(path: &Path) -> Result<Connection, String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let db = Connection::open(path).map_err(|e| e.to_string())?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS licenses (
+           id TEXT PRIMARY KEY,
+           licensee TEXT NOT NULL,
+           email TEXT,
+           plan TEXT NOT NULL,
+           issued TEXT NOT NULL,
+           expires TEXT,
+           key TEXT NOT NULL,
+           revoked INTEGER NOT NULL DEFAULT 0,
+           note TEXT,
+           created_at INTEGER NOT NULL
+         );",
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(db)
+}
+
+fn date_in(days: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    kairo_core::answer::date_from_ms(now + days * 86_400_000)
+}
+
+fn new_id() -> Result<String, String> {
+    let mut b = [0u8; 6];
+    getrandom::fill(&mut b).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "lic_{}",
+        b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+    ))
+}
+
+fn password() -> Option<String> {
+    std::env::var("KAIRO_LICENSE_PASSWORD")
+        .ok()
+        .filter(|p| !p.is_empty())
+}
+
+fn keygen(a: &Args) -> Result<(), String> {
+    let d = dir(a);
+    let (sk_path, pk_path) = (d.join(SECRET_FILE), d.join(PUBLIC_FILE));
+    if sk_path.exists() || pk_path.exists() {
+        return Err(format!(
+            "{} already has a key pair; refusing to overwrite it (keys already issued depend on it)",
+            d.display()
+        ));
+    }
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let encrypt = !a.flags.contains("no-password");
+    // With no KAIRO_LICENSE_PASSWORD, minisign asks for the password on the terminal.
+    let kp = if encrypt {
+        minisign::KeyPair::generate_encrypted_keypair(password())
+    } else {
+        minisign::KeyPair::generate_unencrypted_keypair()
+    }
+    .map_err(|e| e.to_string())?;
+    let sk_box = kp
+        .sk
+        .to_box(Some(
+            "Kairo licence signing key (SECRET: never commit or share)",
+        ))
+        .map_err(|e| e.to_string())?;
+    std::fs::write(&sk_path, sk_box.to_string()).map_err(|e| e.to_string())?;
+    std::fs::write(&pk_path, format!("{}\n", kp.pk.to_base64())).map_err(|e| e.to_string())?;
+    println!("Secret key: {}", sk_path.display());
+    println!("Public key: {}", pk_path.display());
+    println!(
+        "Build releases with KAIRO_LICENSE_PUBKEY set to: {}",
+        kp.pk.to_base64()
+    );
+    if !encrypt {
+        println!("Note: the secret key is NOT password-protected (--no-password).");
+    }
+    println!(
+        "Back up this folder offline (e.g. an encrypted USB drive) and keep it out of synced folders such as OneDrive."
+    );
+    println!("The ledger (licenses.sqlite) holds names, emails and keys: protect it the same way.");
+    Ok(())
+}
+
+fn load_keys(a: &Args) -> Result<(minisign::SecretKey, minisign::PublicKey, String), String> {
+    let d = dir(a);
+    let sk_text = std::fs::read_to_string(d.join(SECRET_FILE)).map_err(|e| {
+        format!(
+            "{}: {e} (run: kairo-license keygen)",
+            d.join(SECRET_FILE).display()
+        )
+    })?;
+    let pk_text = std::fs::read_to_string(d.join(PUBLIC_FILE)).map_err(|e| e.to_string())?;
+    let parse = || minisign::SecretKeyBox::from_string(&sk_text).map_err(|e| e.to_string());
+    // Unencrypted (--no-password) keys load directly; otherwise the password comes from
+    // KAIRO_LICENSE_PASSWORD or, when that is unset, a terminal prompt.
+    let sk = match parse()?.into_unencrypted_secret_key() {
+        Ok(sk) if !sk.is_encrypted() => sk,
+        _ => parse()?
+            .into_secret_key(password())
+            .map_err(|e| format!("secret key: {e}"))?,
+    };
+    let pk = minisign::PublicKey::from_base64(pk_text.trim()).map_err(|e| e.to_string())?;
+    Ok((sk, pk, pk_text.trim().to_string()))
+}
+
+fn issue(a: &Args) -> Result<(), String> {
+    let licensee = a
+        .opts
+        .get("to")
+        .ok_or("--to NAME is required")?
+        .trim()
+        .to_string();
+    let plan = a
+        .opts
+        .get("plan")
+        .ok_or("--plan is required")?
+        .trim()
+        .to_lowercase();
+    if !PLANS.contains(&plan.as_str()) {
+        return Err(format!("--plan must be one of: {}", PLANS.join(", ")));
+    }
+    let issued = date_in(0);
+    let expires = if a.flags.contains("no-expiry") {
+        None
+    } else if let Some(e) = a.opts.get("expires") {
+        Some(e.clone())
+    } else {
+        let days: i64 = a
+            .opts
+            .get("days")
+            .map(|d| d.parse().map_err(|_| "--days must be a number"))
+            .transpose()?
+            .unwrap_or(90);
+        Some(date_in(days))
+    };
+    let id = new_id()?;
+    let payload = serde_json::json!({
+        "v": 1, "id": id, "licensee": licensee, "plan": plan, "issued": issued, "expires": expires,
+    })
+    .to_string();
+    let (sk, pk, pk_b64) = load_keys(a)?;
+    let sig = minisign::sign(Some(&pk), &sk, Cursor::new(payload.as_bytes()), None, None)
+        .map_err(|e| e.to_string())?;
+    let key = license::encode(&payload, &sig.to_string());
+    // Never hand out a key the app would refuse.
+    match license::check_key(&key, &pk_b64, &issued) {
+        Check::Active(_) => {}
+        other => return Err(format!("self-check failed: {other:?}")),
+    }
+    let db = open_db(&db_path(a))?;
+    db.execute(
+        "INSERT INTO licenses (id, licensee, email, plan, issued, expires, key, note, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, strftime('%s','now'))",
+        params![
+            id,
+            licensee,
+            a.opts.get("email"),
+            plan,
+            issued,
+            expires,
+            key,
+            a.opts.get("note")
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    println!(
+        "Issued {id} · {plan} · {licensee} · expires {}",
+        expires.as_deref().unwrap_or("never")
+    );
+    println!("{key}");
+    Ok(())
+}
+
+fn list(a: &Args) -> Result<(), String> {
+    let db = open_db(&db_path(a))?;
+    let mut st = db
+        .prepare("SELECT id, plan, licensee, issued, coalesce(expires,'never'), revoked FROM licenses ORDER BY created_at")
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map([], |r| {
+            Ok(format!(
+                "{}  {:<10} {:<28} issued {}  expires {}{}",
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                if r.get::<_, i64>(5)? == 1 {
+                    "  REVOKED"
+                } else {
+                    ""
+                }
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut n = 0;
+    for r in rows {
+        println!("{}", r.map_err(|e| e.to_string())?);
+        n += 1;
+    }
+    println!("{n} licence(s)");
+    Ok(())
+}
+
+fn revoke(a: &Args) -> Result<(), String> {
+    let id = a.pos.first().ok_or("usage: kairo-license revoke ID")?;
+    let db = open_db(&db_path(a))?;
+    let n = db
+        .execute("UPDATE licenses SET revoked = 1 WHERE id = ?1", [id])
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err(format!("no licence {id} in the ledger"));
+    }
+    println!(
+        "{id} marked revoked. Keys are checked offline, so run `kairo-license export-revoked`"
+    );
+    println!("and ship the updated config/license_revoked.txt in the next release.");
+    Ok(())
+}
+
+fn export_revoked(a: &Args) -> Result<(), String> {
+    let db = open_db(&db_path(a))?;
+    let mut st = db
+        .prepare("SELECT id FROM licenses WHERE revoked = 1 ORDER BY id")
+        .map_err(|e| e.to_string())?;
+    let ids: Vec<String> = st
+        .query_map([], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(|e| e.to_string())?;
+    let out = a
+        .opts
+        .get("out")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("config/license_revoked.txt"));
+    let mut text =
+        String::from("# Revoked licence ids, one per line (kairo-license export-revoked).\n");
+    for id in &ids {
+        text.push_str(id);
+        text.push('\n');
+    }
+    std::fs::write(&out, text).map_err(|e| e.to_string())?;
+    println!("{} revoked id(s) written to {}", ids.len(), out.display());
+    Ok(())
+}
+
+fn verify(a: &Args) -> Result<(), String> {
+    let key = a.pos.first().ok_or("usage: kairo-license verify KEY")?;
+    let pk = std::fs::read_to_string(dir(a).join(PUBLIC_FILE)).map_err(|e| e.to_string())?;
+    println!("{:?}", license::check_key(key, pk.trim(), &date_in(0)));
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let result = parse(&raw).and_then(|a| match a.cmd.as_str() {
+        "keygen" => keygen(&a),
+        "issue" => issue(&a),
+        "list" => list(&a),
+        "revoke" => revoke(&a),
+        "export-revoked" => export_revoked(&a),
+        "verify" => verify(&a),
+        _ => Err("usage: kairo-license keygen|issue|list|revoke|export-revoked|verify (see --help in the source header)".into()),
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(v: &[&str]) -> Args {
+        parse(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
+    }
+
+    #[test]
+    fn keygen_issue_record_revoke_round_trip() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().to_str().unwrap();
+        keygen(&args(&["keygen", "--dir", dir, "--no-password"])).unwrap();
+        assert!(
+            keygen(&args(&["keygen", "--dir", dir, "--no-password"])).is_err(),
+            "never overwrites"
+        );
+        issue(&args(&[
+            "issue",
+            "--to",
+            "Beta Tester",
+            "--plan",
+            "beta",
+            "--days",
+            "30",
+            "--dir",
+            dir,
+        ]))
+        .unwrap();
+        let db = open_db(&d.path().join("licenses.sqlite")).unwrap();
+        let (id, key): (String, String) = db
+            .query_row("SELECT id, key FROM licenses", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        let pk = std::fs::read_to_string(d.path().join(PUBLIC_FILE)).unwrap();
+        assert!(license::check_key(&key, pk.trim(), &date_in(0)).is_active());
+        assert!(matches!(
+            license::check_key(&key, pk.trim(), &date_in(31)),
+            Check::Expired(_)
+        ));
+        revoke(&args(&["revoke", &id, "--dir", dir])).unwrap();
+        let out = d.path().join("revoked.txt");
+        export_revoked(&args(&[
+            "export-revoked",
+            "--dir",
+            dir,
+            "--out",
+            out.to_str().unwrap(),
+        ]))
+        .unwrap();
+        assert!(std::fs::read_to_string(out).unwrap().contains(&id));
+        assert!(
+            issue(&args(&[
+                "issue", "--to", "X", "--plan", "gold", "--dir", dir
+            ]))
+            .is_err()
+        );
+    }
+}
