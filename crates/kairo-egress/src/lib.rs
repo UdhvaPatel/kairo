@@ -408,6 +408,40 @@ impl Gateway {
         chunk_ids: &[String],
         redactions: usize,
     ) -> Result<serde_json::Value, Error> {
+        self.post_inner(
+            "cloud-llm",
+            url,
+            headers,
+            body,
+            purpose,
+            chunk_ids,
+            redactions,
+        )
+    }
+
+    /// POST a usage report (counts only, no file content): same checks, its own ledger
+    /// channel so the privacy page tells it apart from cloud answers.
+    pub fn post_report(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &serde_json::Value,
+        purpose: &str,
+    ) -> Result<serde_json::Value, Error> {
+        self.post_inner("usage-report", url, headers, body, purpose, &[], 0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn post_inner(
+        &self,
+        channel: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &serde_json::Value,
+        purpose: &str,
+        chunk_ids: &[String],
+        redactions: usize,
+    ) -> Result<serde_json::Value, Error> {
         if self.offline {
             return Err(Error::Offline);
         }
@@ -426,7 +460,7 @@ impl Gateway {
             ));
         }
         (self.ledger)(&LedgerEntry {
-            channel: "cloud-llm".into(),
+            channel: channel.into(),
             destination: host,
             bytes: payload.len(),
             redactions,

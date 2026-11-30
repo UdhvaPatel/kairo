@@ -618,7 +618,7 @@ The MVP **checks whether BitLocker/Device Encryption is on** without admin right
 | Question history | Same, SQLCipher | Yes | User-set (default 90 days) |
 | Privacy ledger | Same | Yes | 1 year (user can clear) |
 | Account info | Kairo Cloud (email, plan) | Yes | Until account deletion |
-| Telemetry | PostHog (opt-in) | n/a | Counts & timings only, **never content** |
+| Usage reports | The founder's Supabase project (ADR-0022) | n/a | Key activation once (random install id, key id, plan, version); weekly counts only if the user opts in; **never content** |
 
 ### 15.3 Lineage and complete deletion
 Every derived item records its sources in a `lineage` table:
@@ -662,7 +662,7 @@ fact ← {chunk | user} · cached_answer ← {chunks}
 | Optional ML worker | Python 3.12 + `uv` | Experiments, L2 extraction prototypes, evaluation |
 | Cloud proxy | Rust (`axum`) or FastAPI + PostgreSQL + Redis | Auth, metering, billing |
 | Auth & billing | Clerk / Supabase Auth + **Stripe** / **Razorpay** | |
-| Telemetry | PostHog (opt-in, no content) | |
+| Usage reports | Supabase `report()` function behind row-level security, sent through the egress gateway (ADR-0022) | |
 | Crash reporting | Sentry with content scrubbing, opt-in | |
 | CI/CD | GitHub Actions; Windows code signing; Apple notarization | |
 | Testing | `cargo test`, `cargo-fuzz`, Vitest, Playwright, eval harness | |
@@ -1070,7 +1070,7 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 | Revenue | Free → Pro conversion (3–5%); MRR; churn (< 3%/mo) |
 | Reliability | Crash-free sessions (> 99.5%); indexing failures per 1k files |
 
-All analytics are **opt-in** and **never include content**.
+Weekly usage counts are **opt-in**; a licence key's activation is reported once. Nothing ever includes content (ADR-0022). The founder's view is `kairo-license dashboard`.
 
 ---
 

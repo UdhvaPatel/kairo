@@ -197,17 +197,18 @@
           <header class="view-head">
             <div>
               <h1>Privacy</h1>
-              <p class="sub">Everything Kairo knows stays on this computer. Here is what it stores, and everything that has ever left.</p>
+              <p class="sub">Everything Kairo knows stays on this computer. Here is what it stores and how it is protected.</p>
             </div>
           </header>
 
           <section class="card offline-card" id="offlineCard">
             <div class="oc-text">
               <h2>Offline mode</h2>
-              <p>When on, Kairo makes <strong>no network connections at all</strong>: no cloud answers, engine downloads or update checks. Search and local answers keep working.</p>
+              <p>When on, Kairo makes <strong>no network connections at all</strong>: no cloud answers, engine downloads, update checks or usage reports. Search and local answers keep working.</p>
             </div>
             <label class="switch big"><input id="offlineToggle" type="checkbox" role="switch" aria-label="Offline mode"><span class="switch-track"><i></i></span></label>
           </section>
+
 
           <div class="grid-2">
             <section class="card">
@@ -221,20 +222,11 @@
                 <li><svg aria-hidden="true"><use href="#iCheck"/></svg><span>Passwords, API keys and card numbers are masked everywhere and never sent.</span></li>
                 <li><svg aria-hidden="true"><use href="#iCheck"/></svg><span>Aadhaar, PAN, phone numbers and emails are replaced before anything goes to a cloud model.</span></li>
                 <li><svg aria-hidden="true"><use href="#iCheck"/></svg><span>Instructions hidden inside documents are removed before any AI reads them.</span></li>
-                <li><svg aria-hidden="true"><use href="#iCheck"/></svg><span>Every network request goes through one gateway and is written below first.</span></li>
+                <li><svg aria-hidden="true"><use href="#iCheck"/></svg><span>Every network request goes through one gateway and is recorded first, in Settings → Data sharing.</span></li>
               </ul>
             </section>
           </div>
 
-          <section class="card">
-            <div class="card-head">
-              <h2>Privacy ledger</h2>
-              <span class="muted small" id="ledgerCount"></span>
-            </div>
-            <p class="muted small">Every request that left this computer: when, where, how much and why. The content itself is never stored here.</p>
-            <div class="ledger-wrap" id="ledgerWrap"><table id="ledger" class="ledger"><thead><tr><th scope="col">When</th><th scope="col">Where</th><th scope="col">Why</th><th scope="col">Sent</th><th scope="col">Redacted</th></tr></thead><tbody></tbody></table></div>
-            <p id="ledgerEmpty" class="ledger-empty"><svg aria-hidden="true"><use href="#iShield"/></svg>Nothing has left this computer.</p>
-          </section>
         </div>
       </section>
 
@@ -247,6 +239,7 @@
             <button type="button" class="sn-item" data-sec="plan">Plan</button>
             <button type="button" class="sn-item" data-sec="cloud" id="snCloud">Cloud AI</button>
             <button type="button" class="sn-item" data-sec="local">Engines</button>
+            <button type="button" class="sn-item" data-sec="data">Data sharing</button>
             <button type="button" class="sn-item" data-sec="updates">Updates</button>
             <button type="button" class="sn-item" data-sec="about">About</button>
           </nav>
@@ -315,6 +308,31 @@
               <ul id="modelList" class="models"></ul>
             </section>
 
+            <section class="sec" id="sec-data" aria-labelledby="h-data">
+              <h2 id="h-data">Data sharing</h2>
+              <p class="sec-lead">What Kairo reports about its use, and every request that has ever left this computer.</p>
+              <section class="card share-card" id="shareCard">
+                <div class="srow">
+                  <div class="srow-text">
+                    <b>Share anonymous usage counts</b>
+                    <span>Once a week: how many searches, questions and files, with your plan and app version. Never file names, questions, answers or anything from your files. Off unless you turn it on.</span>
+                  </div>
+                  <label class="switch"><input id="shareToggle" type="checkbox" role="switch" aria-label="Share anonymous usage counts"><span class="switch-track"><i></i></span></label>
+                </div>
+                <p class="share-note" id="shareNote"></p>
+                <button type="button" id="sharePreview" class="link">See exactly what is sent</button>
+              </section>
+              <section class="card ledger-card">
+                <div class="card-head">
+                  <h2>Privacy ledger</h2>
+                  <span class="muted small" id="ledgerCount"></span>
+                </div>
+                <p class="muted small">Every request that left this computer: when, where, how much and why. The content itself is never stored here.</p>
+                <div class="ledger-wrap" id="ledgerWrap"><table id="ledger" class="ledger"><thead><tr><th scope="col">When</th><th scope="col">Where</th><th scope="col">Why</th><th scope="col">Sent</th><th scope="col">Redacted</th></tr></thead><tbody></tbody></table></div>
+                <p id="ledgerEmpty" class="ledger-empty"><svg aria-hidden="true"><use href="#iShield"/></svg>Nothing has left this computer.</p>
+              </section>
+            </section>
+
             <section class="sec" id="sec-updates" aria-labelledby="h-updates">
               <h2 id="h-updates">Updates</h2>
               <div class="card">
@@ -375,7 +393,7 @@
     <div class="act-card" role="dialog" aria-modal="true" aria-labelledby="actTitle" aria-describedby="actLead">
       <svg class="act-mark" aria-hidden="true"><use href="#kmark"/></svg>
       <h1 id="actTitle">Activate Kairo</h1>
-      <p class="act-lead" id="actLead">Paste the licence key from your invitation. It is checked on this computer; nothing is sent anywhere.</p>
+      <p class="act-lead" id="actLead">Paste the licence key from your invitation. It is checked on this computer. Kairo then reports once that the key is in use (a random install id and the key's id), never anything from your files.</p>
       <form id="actForm" autocomplete="off">
         <label class="sr" for="actKey">Licence key</label>
         <textarea id="actKey" class="input mono act-key" rows="4" spellcheck="false" placeholder="KAIRO1-…"></textarea>

@@ -18,10 +18,17 @@
 //!   kairo-license export-revoked [--db FILE] [--out FILE]
 //!       Write revoked ids for config/license_revoked.txt (the next release refuses them).
 //!   kairo-license verify KEY [--dir DIR]
+//!   kairo-license dashboard [--dir DIR] [--db FILE] [--out FILE]
+//!       Write a private HTML page: keys by plan, every key with its installations and last
+//!       use, and (for users who opted in) which features are used. Usage data comes from the
+//!       usage service when KAIRO_SUPABASE_URL and KAIRO_SUPABASE_SERVICE_KEY are set
+//!       (ADR-0022); the service key is read from the environment only, never stored.
 //!
 //! DIR defaults to %USERPROFILE%\.kairo; the ledger (SQLite) to DIR\licenses.sqlite.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+mod dashboard;
 
 use kairo_core::license::{self, Check, PLANS};
 use rusqlite::{Connection, params};
@@ -395,6 +402,38 @@ fn verify(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
+fn dashboard(a: &Args) -> Result<(), String> {
+    let db = open_db(&db_path(a))?;
+    let mut st = db
+        .prepare("SELECT id, licensee, plan, expires, revoked FROM licenses ORDER BY created_at")
+        .map_err(|e| e.to_string())?;
+    let keys: Vec<dashboard::Key> = st
+        .query_map([], |r| {
+            Ok(dashboard::Key {
+                id: r.get(0)?,
+                licensee: r.get(1)?,
+                plan: r.get(2)?,
+                expires: r.get(3)?,
+                revoked: r.get::<_, i64>(4)? == 1,
+            })
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    let today = date_in(0);
+    let usage = dashboard::fetch(&today)?;
+    let out = a
+        .opts
+        .get("out")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dir(a).join("dashboard.html"));
+    std::fs::write(&out, dashboard::html(&keys, usage.as_ref(), &today))
+        .map_err(|e| format!("{}: {e}", out.display()))?;
+    print!("{}", dashboard::summary(&keys, usage.as_ref(), &today));
+    println!("Dashboard: {}", out.display());
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let result = parse(&raw).and_then(|a| match a.cmd.as_str() {
@@ -404,7 +443,8 @@ fn main() -> ExitCode {
         "revoke" => revoke(&a),
         "export-revoked" => export_revoked(&a),
         "verify" => verify(&a),
-        _ => Err("usage: kairo-license keygen|issue|list|revoke|export-revoked|verify (see --help in the source header)".into()),
+        "dashboard" => dashboard(&a),
+        _ => Err("usage: kairo-license keygen|issue|list|revoke|export-revoked|verify|dashboard (see --help in the source header)".into()),
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,

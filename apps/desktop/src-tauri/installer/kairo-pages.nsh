@@ -92,7 +92,7 @@ Function KairoKeyPage
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 20u "Paste the licence key from your invitation. It is checked on this computer; nothing is sent anywhere."
+  ${NSD_CreateLabel} 0 0 100% 20u "Paste the licence key from your invitation. It is checked on this computer; when Kairo starts, it reports once that the key is in use (never anything from your files)."
   Pop $0
   ; A wrapping multi-line box (NSD_CreateMLText scrolls sideways instead).
   nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${ES_MULTILINE}|${ES_AUTOVSCROLL}|${WS_VSCROLL} ${__NSD_MLText_EXSTYLE} 0 24u 100% 56u "$KairoKey"

@@ -25,6 +25,8 @@ const COMMANDS: &[&str] = &[
     "download_model",
     "check_update",
     "install_update",
+    "usage_sharing",
+    "set_usage_sharing",
 ];
 
 fn main() {

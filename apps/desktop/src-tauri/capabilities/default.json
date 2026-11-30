@@ -31,6 +31,8 @@
     "allow-models",
     "allow-download-model",
     "allow-check-update",
-    "allow-install-update"
+    "allow-install-update",
+    "allow-usage-sharing",
+    "allow-set-usage-sharing"
   ]
 }

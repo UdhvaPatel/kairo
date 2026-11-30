@@ -567,6 +567,10 @@ body.ready.entering .main { animation: fadeUp .6s var(--ease) .18s both; }
 .offline-card { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
 .offline-card h2 { font: 400 22px/1.2 var(--serif); margin-bottom: 6px; }
 .offline-card p { color: var(--text-2); max-width: 560px; }
+.share-card { margin-bottom: 16px; }
+.share-card .srow { padding: 0; border: 0; }
+.share-note { font-size: 12.5px; color: var(--muted); margin: 10px 0 6px; max-width: 640px; line-height: 1.55; }
+.share-preview { margin: 0; padding: 12px 14px; max-height: 300px; overflow: auto; border-radius: var(--r); background: var(--surface-2); font: 12px/1.5 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .offline-card.on { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: linear-gradient(0deg, var(--warn-soft), var(--warn-soft)), var(--surface); }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 9px 18px; margin: 0; font-size: 13px; }
 .facts dt { color: var(--muted); }
@@ -596,7 +600,8 @@ body.ready.entering .main { animation: fadeUp .6s var(--ease) .18s both; }
 .sn-item.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--line); }
 .settings-body { scroll-behavior: smooth; }
 .sec { max-width: 720px; padding-bottom: 40px; margin-bottom: 36px; border-bottom: 1px solid var(--line); scroll-margin-top: 24px; }
-.sec:last-child { border-bottom: 0; }
+.sec:last-child { border-bottom: 0; min-height: calc(100vh - 120px); } /* so "About" can scroll to the top */
+.sec .share-card, .sec .ledger-card { margin-bottom: 16px; }
 .sec > h2 { font: 400 23px/1.2 var(--serif); letter-spacing: -.01em; margin-bottom: 14px; }
 .sec-lead { color: var(--text-2); font-size: 13.5px; line-height: 1.6; margin-bottom: 18px; max-width: 640px; }
 .row-set { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-1); }

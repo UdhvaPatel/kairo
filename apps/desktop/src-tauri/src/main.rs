@@ -32,6 +32,10 @@ pub struct Shared {
     pub stop_ask: AtomicBool,
     /// A valid licence is active (ADR-0019). Core features refuse to run until it is.
     pub licensed: AtomicBool,
+    /// The last search counted for usage reports (refinements while typing count once).
+    pub last_counted_query: Mutex<String>,
+    /// A usage-report pass is running.
+    pub reporting: AtomicBool,
     /// Expiry of the active licence (`None` = never), re-checked on every gated call.
     pub license_expires: Mutex<Option<String>>,
     /// The licence date floor (latest date seen) when the licence was last checked.
@@ -115,6 +119,8 @@ fn main() {
                     asking: AtomicBool::new(false),
                     stop_ask: AtomicBool::new(false),
                     licensed: AtomicBool::new(false),
+                    last_counted_query: Mutex::new(String::new()),
+                    reporting: AtomicBool::new(false),
                     license_expires: Mutex::new(None),
                     license_floor: Mutex::new(String::new()),
                     last_status: Mutex::new(None),
@@ -127,6 +133,15 @@ fn main() {
     );
     if let Ok(shared) = core.get() {
         privacy::start_system_detection(shared.clone());
+        // Usage reports (ADR-0022): shortly after start, then every six hours.
+        let reporter = shared.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            loop {
+                privacy::send_reports(&reporter);
+                std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+            }
+        });
         // Load the embedding model now so the first search is instant (~1 s, background).
         std::thread::spawn(move || {
             if let Ok(app) = shared.lock() {
@@ -167,6 +182,8 @@ fn main() {
             privacy::download_model,
             privacy::check_update,
             privacy::install_update,
+            privacy::usage_sharing,
+            privacy::set_usage_sharing,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

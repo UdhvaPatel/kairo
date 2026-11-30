@@ -62,6 +62,8 @@ pub struct IndexReport {
     pub waiting: usize,
     /// Files left out because their content is Hindi or Gujarati (plan without them).
     pub language_locked: usize,
+    /// Files whose content Kairo read for the first time (not re-reads of changed files).
+    pub new_files: usize,
 }
 
 struct Job {
@@ -78,6 +80,8 @@ struct Job {
     was_waiting: bool,
     /// A file that failed before and hasn't changed: tried again only with a spare slot.
     retry_error: bool,
+    /// Not indexed before this run (a new file, or one that waited, failed or was locked).
+    fresh: bool,
     /// A removed file added back: read without a slot; it counts again only if its content
     /// differs from when it was charged (`slot_hash`).
     readd: bool,
@@ -364,6 +368,7 @@ impl App {
                     charge,
                     was_waiting,
                     retry_error,
+                    fresh: !indexed && !readd,
                     readd,
                     slot_hash: slot.and_then(|sl| sl.hash),
                     recheck,
@@ -569,6 +574,9 @@ impl App {
                         }
                         chunks.push(name_chunk(&job.doc_id, &title, &job.rel));
                         self.write_doc(&doc, &chunks)?;
+                        if has_text && (job.fresh || replaced) {
+                            rep.new_files += 1;
+                        }
                         if let Some((start, _, _)) = &period
                             && has_text
                         {

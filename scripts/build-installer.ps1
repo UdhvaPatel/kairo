@@ -120,6 +120,12 @@ try {
   if (-not $env:KAIRO_UPDATE_PUBKEY -or -not $env:KAIRO_UPDATE_URL) {
     Write-Warning "KAIRO_UPDATE_PUBKEY / KAIRO_UPDATE_URL not set: this build cannot check for updates."
   }
+  # Usage reports (ADR-0022): compiled in from these; without them the build sends none.
+  if (-not $env:KAIRO_TELEMETRY_URL -or -not $env:KAIRO_TELEMETRY_KEY) {
+    Write-Warning "KAIRO_TELEMETRY_URL / KAIRO_TELEMETRY_KEY not set: this build sends no usage reports (manual_steps step 28)."
+  } elseif (-not $env:KAIRO_TELEMETRY_URL.StartsWith('https://')) {
+    throw "KAIRO_TELEMETRY_URL must start with https://"
+  }
   $configPath = Join-Path $root 'target\tauri.bundle.json'
   $config = [ordered]@{ bundle = $bundle }
   if ($plugins) { $config.plugins = $plugins }

@@ -253,6 +253,7 @@ pub async fn search(core: State<'_, Core>, query: String) -> Result<SearchOut, S
                 (r, Some(kairo_core::friendly::friendly(&e)))
             }
         };
+        count_search(&s, &app, &q);
         // Files shown in results count as used (allowance.rs).
         app.mark_used(results.iter().flat_map(|r| {
             std::iter::once(r.doc_id.as_str()).chain(r.duplicates.iter().map(|d| d.doc_id.as_str()))
@@ -288,6 +289,18 @@ pub async fn search(core: State<'_, Core>, query: String) -> Result<SearchOut, S
         })
     })
     .await
+}
+
+/// One search for usage counts: typing "no", "notice", "notice period" counts once.
+fn count_search(s: &Shared, app: &kairo_core::App, q: &str) {
+    let Ok(mut last) = s.last_counted_query.lock() else {
+        return;
+    };
+    let refinement = !last.is_empty() && (q.starts_with(last.as_str()) || last.starts_with(q));
+    if !refinement {
+        app.count("searches", 1);
+    }
+    *last = q.to_string();
 }
 
 // ---------------------------------------------------------------- answers
@@ -389,6 +402,7 @@ pub async fn ask(
         let job = match prepared {
             Prepared::Done(ans) => {
                 let app = s.lock()?;
+                app.count(if cloud { "asks_cloud" } else { "asks_local" }, 1);
                 return Ok(answer_out(&app, &ans));
             }
             Prepared::Generate(job) => job,
@@ -413,6 +427,7 @@ pub async fn ask(
         emit("checking", tokens);
         let app = s.lock()?;
         let ans = app.finish(generated);
+        app.count(if cloud { "asks_cloud" } else { "asks_local" }, 1);
         Ok(answer_out(&app, &ans))
     })
     .await
@@ -553,6 +568,10 @@ pub async fn activate_license(core: State<'_, Core>, key: String) -> Result<Lice
         let check = app.activate_license(&key)?;
         let floor = app.license_today();
         remember_license(&s, &mut app, &check, floor);
+        drop(app);
+        // Report the activation now rather than at the next scheduled pass.
+        let reporter = s.clone();
+        std::thread::spawn(move || crate::privacy::send_reports(&reporter));
         Ok(license_out(&check))
     })
     .await
@@ -626,6 +645,7 @@ pub async fn open_passage(
             .ok_or("Kairo is busy indexing; try again in a moment")?;
         let v: view::DocView = app.view_chunk(&chunk_id, &q)?;
         app.mark_used([v.doc_id.as_str()]);
+        app.count("opens", 1);
         Ok(ViewOut {
             openable: openable(&v.path, &v.status),
             path: app.relative_path(&v.path),
@@ -833,6 +853,11 @@ fn start_indexing(handle: AppHandle, s: Arc<Shared>, folder: PathBuf) -> Result<
                     Progress::Embedded { .. } => {}
                 })?;
             let report = ReportOut::from(&rep);
+            {
+                let app = s.lock()?;
+                app.count("files_read", rep.new_files as u64);
+                app.count("limit_reached", u64::from(rep.waiting > 0));
+            }
             // Deep lane in small steps, so instant search can run in between.
             let total = s.lock()?.pending_vectors()?;
             let mut done = 0usize;

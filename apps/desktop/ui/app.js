@@ -60,6 +60,7 @@ const state = {
   autoRead: false,
   readQueue: [],
   reindexing: false,
+  sharing: null,
 };
 
 // ------------------------------------------------------------------ plans
@@ -1217,6 +1218,7 @@ async function refreshPrivacy() {
     return null;
   }
   $("offlineToggle").checked = p.offline;
+  refreshSharing();
   $("offlineCard").classList.toggle("on", p.offline);
 
   const dl = $("dataFacts");
@@ -1255,6 +1257,49 @@ async function refreshPrivacy() {
   return p;
 }
 
+// ------------------------------------------------------------------ usage reports (ADR-0022)
+
+function renderSharing(u) {
+  state.sharing = u;
+  const t = $("shareToggle");
+  t.checked = u.on;
+  t.disabled = !u.configured;
+  $("shareCard").classList.toggle("off", !u.configured);
+  $("shareNote").textContent = u.configured
+    ? "When a licence key is activated, Kairo also reports once that the key is in use: a random install id, the key's id, the plan and the version. Every report appears in the ledger below, and Offline mode stops them."
+    : "This copy of Kairo doesn't send usage reports.";
+}
+
+async function refreshSharing() {
+  try {
+    renderSharing(await invoke("usage_sharing"));
+  } catch {
+    // Busy (indexing): the card keeps its last state.
+  }
+}
+
+async function setSharing(on) {
+  try {
+    renderSharing(await invoke("set_usage_sharing", { on }));
+    toast(on ? "Thank you · weekly counts will be shared" : "Usage counts off · nothing more will be sent");
+  } catch (e) {
+    showFatal(errText(e));
+    refreshSharing();
+  }
+}
+
+function showSharingPreview() {
+  const u = state.sharing;
+  if (!u) return;
+  const li = el("li");
+  li.appendChild(el("pre", "share-preview", u.preview));
+  modal({
+    title: "What a weekly report contains",
+    text: "This is the complete report, with this week's counts so far. The install id is random; the key id lets whoever issued your key see it is in use.",
+    rows: [li],
+  });
+}
+
 async function setOffline(on) {
   try {
     await invoke("set_offline", { on });
@@ -1289,22 +1334,37 @@ function initPrefsUi() {
 
 function initSettingsNav() {
   const items = [...document.querySelectorAll(".sn-item")];
+  const scroller = $("settingsScroll");
   const mark = (id) => items.forEach((b) => b.classList.toggle("on", b.dataset.sec === id));
+  // While a click scrolls to a section, the sections it glides past must not take the
+  // highlight (that made the menu flicker, e.g. on "About").
+  let clickedUntil = 0;
+  const release = () => (clickedUntil = 0);
+  scroller.addEventListener("scrollend", release);
   for (const b of items) {
     b.addEventListener("click", () => {
       mark(b.dataset.sec);
+      clickedUntil = Date.now() + 1200;
       $(`sec-${b.dataset.sec}`).scrollIntoView({ block: "start" });
     });
   }
   mark("general");
-  if (!("IntersectionObserver" in window)) return;
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) if (e.isIntersecting) mark(e.target.id.slice(4));
-    },
-    { root: $("settingsScroll"), rootMargin: "0px 0px -70% 0px" },
-  );
-  document.querySelectorAll(".sec").forEach((s) => io.observe(s));
+  // The section whose top is nearest above the reading line is the current one.
+  const update = () => {
+    if (Date.now() < clickedUntil) return;
+    const top = scroller.getBoundingClientRect().top + 80;
+    let current = "general";
+    for (const sec of document.querySelectorAll(".sec")) {
+      if (sec.hidden) continue;
+      if (sec.getBoundingClientRect().top <= top) current = sec.id.slice(4);
+    }
+    mark(current);
+  };
+  let raf = 0;
+  scroller.addEventListener("scroll", () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(update);
+  });
 }
 
 async function refreshSettings() {
@@ -1880,6 +1940,8 @@ function start() {
   }
 
   $("offlineToggle").addEventListener("change", (e) => setOffline(e.target.checked));
+  $("shareToggle").addEventListener("change", (e) => setSharing(e.target.checked));
+  $("sharePreview").addEventListener("click", showSharingPreview);
   $("updateCheck").addEventListener("click", checkUpdate);
   $("updateInstall").addEventListener("click", installUpdate);
   $("vClose").addEventListener("click", closeViewer);

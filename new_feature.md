@@ -294,7 +294,7 @@ To know **active installations** and **feature usage** without breaking the priv
 | **A** | Key v2 (plan, features, allowance in the signature), plan gates in the core, per-plan sidebar, Settings → Plan, error-message rules, Legal notices page | 3–4 days | **Done** (ADR-0020) |
 | **B** | Monthly allowance (counting, waiting list, used-file tracking, refund rule, usage ring, at-limit card) | 3 days | **Done** (ADR-0020) |
 | **C** | Guided installer: key page, features page, engine downloads through the helper, pre-activated first launch | 4–5 days | **Done** (ADR-0021) |
-| **D** | Opt-in usage reporting, activation ping, founder dashboard | 3–4 days | Needs your endpoint choice (Supabase account) |
+| **D** | Opt-in usage reporting, activation ping, founder dashboard | 3–4 days | **Built** (ADR-0022); goes live when you create the Supabase project (manual_steps step 28) |
 | **E** | Website and README pricing updated to Starter / Plus / Pro | 0.5 day | **Done** |
 
 Each phase is reviewed by the reviewer agent until it reports zero issues, as before.

@@ -350,6 +350,7 @@ pub async fn download_model(
                 // Let the running core pick the model up (no restart).
                 if let Ok(mut app) = s.lock() {
                     app.reload_models();
+                    app.count("engine_downloads", 1);
                 }
                 emit("done", "", 0, 0, None);
             }
@@ -426,4 +427,102 @@ pub async fn install_update(core: State<'_, Core>, handle: AppHandle) -> Result<
     r?;
     handle.exit(0);
     Ok(())
+}
+
+// ---------------------------------------------------------------- usage reports (ADR-0022)
+
+#[derive(Debug, Serialize)]
+pub struct SharingOut {
+    on: bool,
+    /// This build has a report endpoint (release builds); otherwise nothing is ever sent.
+    configured: bool,
+    /// Exactly what a weekly report from this computer contains, with this week's counts.
+    preview: String,
+}
+
+fn sharing_out(app: &kairo_core::App) -> SharingOut {
+    SharingOut {
+        on: app.share_usage(),
+        configured: kairo_core::telemetry::config().is_some(),
+        preview: serde_json::to_string_pretty(&app.usage_preview()).unwrap_or_default(),
+    }
+}
+
+#[tauri::command]
+pub async fn usage_sharing(core: State<'_, Core>) -> Result<SharingOut, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let app = lock(&s)?;
+        Ok(sharing_out(&app))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_usage_sharing(core: State<'_, Core>, on: bool) -> Result<SharingOut, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let app = lock(&s)?;
+        app.set_share_usage(on)?;
+        Ok(sharing_out(&app))
+    })
+    .await
+}
+
+/// One pass: send the reports that are due (activation, finished weeks if sharing is on).
+/// The core is held only to list and mark reports, never during the network call.
+pub fn send_reports(s: &Arc<Shared>) {
+    let Some((url, _)) = kairo_core::telemetry::config() else {
+        return;
+    };
+    let Some(host) = kairo_core::telemetry::host(url) else {
+        return;
+    };
+    if !s.licensed.load(Ordering::SeqCst) || s.reporting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let prepared = s
+        .lock_within(Duration::from_secs(5))
+        .ok()
+        .flatten()
+        .map(|app| {
+            let due = app.due_reports();
+            let gw = if due.is_empty() {
+                None
+            } else {
+                app.gateway(&[host.as_str()]).ok()
+            };
+            (due, gw)
+        });
+    if let Some((due, Some(gw))) = prepared {
+        for r in due {
+            if r.id.starts_with("week:") {
+                let still_on = s.lock().map(|app| app.share_usage()).unwrap_or(false);
+                if !still_on {
+                    continue; // sharing was turned off during this pass
+                }
+            }
+            match kairo_core::telemetry::send(&gw, &r) {
+                Ok(()) => {
+                    if let Ok(app) = s.lock() {
+                        app.report_sent(&r.id);
+                    }
+                }
+                // Refused by the service (a malformed or out-of-range report): drop it, so
+                // it doesn't block the reports after it or retry forever.
+                Err(kairo_core::telemetry::SendError::Rejected(e)) => {
+                    eprintln!("kairo: usage report refused, dropped: {e}");
+                    if let Ok(app) = s.lock() {
+                        app.report_sent(&r.id);
+                    }
+                }
+                // Offline, or the service is down: try again at the next pass.
+                Err(kairo_core::telemetry::SendError::Later(e)) => {
+                    eprintln!("kairo: usage report not sent: {e}");
+                    break;
+                }
+            }
+        }
+    }
+    s.reporting.store(false, Ordering::SeqCst);
 }

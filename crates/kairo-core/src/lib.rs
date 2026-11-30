@@ -17,6 +17,7 @@ pub mod render;
 pub mod scrub;
 pub mod search;
 pub mod system;
+pub mod telemetry;
 pub mod update;
 pub mod verify;
 pub mod view;
