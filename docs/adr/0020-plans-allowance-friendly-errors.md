@@ -77,4 +77,4 @@
 - **Reinstalling:** offline, a fresh data folder starts a fresh counter. The optional activation ping (`new_feature.md` §9.2, phase D) is the planned audit trail.
 - **Grandfathered files:** files indexed before this change count as already read.
 - **Language detection:** decided by script share per passage, not a language model.
-- **Still to build:** the guided installer (phase C) and opt-in usage reporting (phase D).
+- **Still to build:** opt-in usage reporting (phase D). The guided installer is ADR-0021.

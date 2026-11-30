@@ -78,7 +78,9 @@ struct Job {
     was_waiting: bool,
     /// A file that failed before and hasn't changed: tried again only with a spare slot.
     retry_error: bool,
-    /// Content hash when this path was last charged (a removed file added back).
+    /// A removed file added back: read without a slot; it counts again only if its content
+    /// differs from when it was charged (`slot_hash`).
+    readd: bool,
     slot_hash: Option<Vec<u8>>,
     /// A changed file charged in an earlier period (or before plans): counts again if its new
     /// content is a different document.
@@ -332,14 +334,18 @@ impl App {
             };
             let indexed = state.as_ref().is_some_and(|s| s.status == "indexed");
             let waiting = has_reason(crate::allowance::WAITING_REASON);
-            let charge = period.is_some()
+            let charge = period.is_some() && !indexed && (waiting || slot.is_none());
+            let readd = period.is_some()
                 && !indexed
-                && (waiting || slot.as_ref().is_none_or(|sl| sl.removed));
+                && !waiting
+                && slot.as_ref().is_some_and(|sl| sl.removed);
+            // A changed file counts again if it is now a different document, unless it was
+            // charged this period and never searched (new_feature.md §4).
             let recheck = indexed
                 && !reread_lang
-                && period
-                    .as_ref()
-                    .is_some_and(|(start, _, _)| slot.as_ref().is_none_or(|sl| sl.period < *start));
+                && period.as_ref().is_some_and(|(start, _, _)| {
+                    slot.as_ref().is_none_or(|sl| sl.period < *start || sl.used)
+                });
             let retry_error = unchanged_meta && state.as_ref().is_some_and(|s| s.status == "error");
             let was_waiting = unchanged_meta && waiting;
             if let Some(kind) = kind {
@@ -358,7 +364,8 @@ impl App {
                     charge,
                     was_waiting,
                     retry_error,
-                    slot_hash: slot.and_then(|sl| sl.removed.then_some(sl.hash).flatten()),
+                    readd,
+                    slot_hash: slot.and_then(|sl| sl.hash),
                     recheck,
                 });
             }
@@ -528,11 +535,14 @@ impl App {
                         doc.skip_reason = Some(crate::allowance::LANG_PARTIAL.into());
                     }
                     // A changed file whose text is now a different document counts again.
-                    let replaced = job.recheck && !chunks.is_empty() && {
-                        let old = self.document_text(&job.doc_id)?;
-                        let new: Vec<&str> = chunks.iter().map(|c| c.text.as_str()).collect();
-                        crate::allowance::is_new_content(&old, &new.join("\n"))
-                    };
+                    let replaced = !chunks.is_empty()
+                        && ((job.readd && job.slot_hash.as_deref() != doc.content_hash.as_deref())
+                            || (job.recheck && {
+                                let old = self.document_text(&job.doc_id)?;
+                                let new: Vec<&str> =
+                                    chunks.iter().map(|c| c.text.as_str()).collect();
+                                crate::allowance::is_new_content(&old, &new.join("\n"))
+                            }));
                     if replaced && left == 0 {
                         // No slot left: it waits like any new file.
                         rep.waiting += 1;
@@ -563,14 +573,14 @@ impl App {
                             && has_text
                         {
                             let hash = doc.content_hash.as_deref().unwrap_or_default();
-                            if job.charge && job.slot_hash.as_deref() == Some(hash) {
-                                // The same file added back: it already counted.
-                                self.restore_slot(&job.doc_id)?;
-                            } else if job.charge {
+                            if job.charge {
                                 self.charge(&job.doc_id, start, hash)?;
                             } else if replaced {
                                 left -= 1;
                                 self.charge(&job.doc_id, start, hash)?;
+                            } else if job.readd {
+                                // The same file added back: it already counted.
+                                self.restore_slot(&job.doc_id)?;
                             }
                         }
                         rep.parsed += 1;

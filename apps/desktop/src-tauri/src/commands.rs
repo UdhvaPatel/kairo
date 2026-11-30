@@ -66,6 +66,8 @@ pub struct Folder {
     indexed: u64,
     name_only: u64,
     errors: u64,
+    /// Read, with a note (no text found, or passages left out for the plan).
+    partial: u64,
     /// This period's counted files in the folder that were used (they keep counting after
     /// removal) and that weren't (removing gives their slots back).
     used: u32,
@@ -141,6 +143,7 @@ fn read_status(s: &Shared) -> Result<Status, String> {
                 indexed: f.indexed,
                 name_only: f.name_only,
                 errors: f.errors,
+                partial: f.partial,
                 used,
                 refundable,
             }

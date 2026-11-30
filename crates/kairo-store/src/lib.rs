@@ -94,6 +94,20 @@ impl Store {
             tx.pragma_update(None, "user_version", (i + 1) as i64)?;
             tx.commit()?;
         }
+        self.repair()
+    }
+
+    /// Columns added to a migration after some data folders had already run it (development
+    /// builds): added here if missing, so those folders keep working.
+    fn repair(&mut self) -> Result<()> {
+        let has_hash: bool = self
+            .conn
+            .prepare("SELECT 1 FROM pragma_table_info('file_usage') WHERE name = 'hash'")?
+            .exists([])?;
+        if !has_hash && self.schema_version()? >= 3 {
+            self.conn
+                .execute_batch("ALTER TABLE file_usage ADD COLUMN hash BLOB;")?;
+        }
         Ok(())
     }
 
@@ -406,7 +420,8 @@ impl Store {
                     count(d.id),
                     coalesce(sum(d.status = 'indexed'), 0),
                     coalesce(sum(d.status = 'name_only'), 0),
-                    coalesce(sum(d.status = 'error'), 0)
+                    coalesce(sum(d.status = 'error'), 0),
+                    coalesce(sum(d.status = 'indexed' AND d.skip_reason IS NOT NULL), 0)
              FROM sources s LEFT JOIN documents d ON d.source_id = s.id
              GROUP BY s.id ORDER BY s.added_at",
         )?;
@@ -418,6 +433,7 @@ impl Store {
                 indexed: r.get::<_, i64>(3)? as u64,
                 name_only: r.get::<_, i64>(4)? as u64,
                 errors: r.get::<_, i64>(5)? as u64,
+                partial: r.get::<_, i64>(6)? as u64,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -428,8 +444,9 @@ impl Store {
     pub fn not_fully_indexed(&self, source_id: &str, limit: usize) -> Result<Vec<DocumentInfo>> {
         let mut st = self.conn.prepare(
             "SELECT id, path, title, status, skip_reason, mtime_ms FROM documents
-             WHERE source_id = ?1 AND status <> 'indexed'
-             ORDER BY status = 'name_only', path LIMIT ?2",
+             WHERE source_id = ?1 AND (status <> 'indexed' OR skip_reason IS NOT NULL)
+             ORDER BY CASE status WHEN 'error' THEN 0 WHEN 'indexed' THEN 1 ELSE 2 END, path
+             LIMIT ?2",
         )?;
         let rows = st.query_map(params![source_id, limit as i64], DocumentInfo::from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -553,6 +570,8 @@ pub struct SourceInfo {
     pub indexed: u64,
     pub name_only: u64,
     pub errors: u64,
+    /// Indexed, but with a note: no text found, or passages left out for the plan.
+    pub partial: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -665,6 +684,30 @@ mod tests {
                ('chunk','c1','document','d1'), ('chunk','c2','document','d1'), ('chunk','c3','document','d2');",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_v3_folder_without_the_hash_column_is_repaired() {
+        let dir = std::env::temp_dir().join(format!("kairo-store-repair-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("k.db");
+        let _ = std::fs::remove_file(&db);
+        let key = KEY;
+        {
+            let s = Store::open(&db, &key).unwrap();
+            s.conn()
+                .execute_batch("ALTER TABLE file_usage DROP COLUMN hash;")
+                .unwrap();
+        }
+        let s = Store::open(&db, &key).unwrap();
+        s.conn()
+            .execute(
+                "INSERT INTO file_usage (doc_id, period, hash) VALUES ('d', '2026-01-01', x'00')",
+                [],
+            )
+            .unwrap();
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

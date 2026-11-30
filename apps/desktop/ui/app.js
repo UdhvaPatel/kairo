@@ -366,7 +366,7 @@ function renderStatus(s) {
   clear(list);
   let issues = 0;
   for (const f of s.folders) {
-    const notFull = Number(f.name_only) + Number(f.errors);
+    const notFull = Number(f.name_only) + Number(f.errors) + Number(f.partial || 0);
     issues += Number(f.errors);
     const li = el("li", state.knownFolders.has(f.id) ? "folder" : "folder new");
     li.dataset.id = f.id;
@@ -664,7 +664,8 @@ async function showNotIndexed(folder) {
     rows = items.map((r) => {
       const li = el("li", r.status === "error" ? "err" : null);
       li.appendChild(el("div", null, r.path));
-      li.appendChild(el("div", "why", r.status === "error" ? r.reason : `Name only: ${r.reason}`));
+      const why = r.status === "error" ? r.reason : r.status === "indexed" ? `Partly read: ${r.reason}` : `Name only: ${r.reason}`;
+      li.appendChild(el("div", "why", why));
       return li;
     });
     if (!rows.length) rows = [el("li", "why", "Nothing to show.")];
@@ -673,7 +674,7 @@ async function showNotIndexed(folder) {
   }
   modal({
     title: `Not fully read · ${baseName(folder.path)}`,
-    text: "These files are searchable by name only, or could not be read. Kairo never skips a file silently.",
+    text: "These files are searchable by name only, partly read, or could not be read. Kairo never skips a file silently.",
     rows,
   });
 }

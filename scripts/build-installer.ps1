@@ -14,7 +14,11 @@
 #   KAIRO_UPDATE_PUBKEY, KAIRO_UPDATE_URL   compiled into the app so it can check for signed updates
 #   KAIRO_RELEASE_BASE_URL    where the installer will be uploaded; writes latest.json for the update URL
 #   KAIRO_LICENSE_PUBKEY      REQUIRED: production licence public key (ADR-0019)
-param([switch]$NoSqlcipher)
+#
+# Setup asks for the licence key and shows the plan's features (installer/kairo-pages.nsh,
+# ADR-0021). -DevLicenseKey builds a TEST installer that trusts the development licence key
+# (config/license_pubkey.dev.txt); it is renamed *-DEV-KEY-setup.exe and must never be shipped.
+param([switch]$NoSqlcipher, [switch]$DevLicenseKey)
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -35,11 +39,16 @@ if (-not $NoSqlcipher) {
 
 # Licence keys (ADR-0019): a release must trust the production licence public key, or every
 # installation stays locked. Never the development key in config/.
-if (-not $env:KAIRO_LICENSE_PUBKEY) {
-  throw "KAIRO_LICENSE_PUBKEY is not set (manual_steps step 27: kairo-license keygen, then set it to license-signing.pub)."
-}
 $devKey = (Get-Content (Join-Path $root 'config\license_pubkey.dev.txt') -Raw).Trim()
-if ($env:KAIRO_LICENSE_PUBKEY.Trim() -eq $devKey) { throw "KAIRO_LICENSE_PUBKEY is the development key; use your production key." }
+if ($DevLicenseKey) {
+  $env:KAIRO_LICENSE_PUBKEY = $devKey
+  Write-Warning "TEST installer: trusts the development licence key. Never ship it."
+} else {
+  if (-not $env:KAIRO_LICENSE_PUBKEY) {
+    throw "KAIRO_LICENSE_PUBKEY is not set (manual_steps step 27: kairo-license keygen, then set it to license-signing.pub)."
+  }
+  if ($env:KAIRO_LICENSE_PUBKEY.Trim() -eq $devKey) { throw "KAIRO_LICENSE_PUBKEY is the development key; use your production key." }
+}
 
 Push-Location $root
 try {
@@ -71,7 +80,13 @@ try {
   }
 
   $windows = [ordered]@{
-    nsis = [ordered]@{ installMode = 'currentUser'; displayLanguageSelector = $false }
+    nsis = [ordered]@{
+      installMode = 'currentUser'
+      displayLanguageSelector = $false
+      # Licence key and plan features pages (ADR-0021).
+      template = ((Join-Path $appDir 'installer\installer.nsi') -replace '\\', '/')
+      installerHooks = ((Join-Path $appDir 'installer\kairo-pages.nsh') -replace '\\', '/')
+    }
     webviewInstallMode = [ordered]@{ type = 'downloadBootstrapper' }
   }
   if ($env:KAIRO_SIGN_THUMBPRINT) {
@@ -120,8 +135,13 @@ try {
   } finally { Pop-Location }
 
   Write-Host "4/4 Result"
-  $setup = Get-ChildItem (Join-Path $rel 'bundle\nsis') -Filter '*-setup.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  $setup = Get-ChildItem (Join-Path $rel 'bundle\nsis') -Filter '*-setup.exe' | Where-Object { $_.Name -notlike '*-DEV-KEY-*' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if (-not $setup) { throw "installer not found" }
+  if ($DevLicenseKey) {
+    $devPath = Join-Path $setup.DirectoryName ($setup.Name -replace '-setup\.exe$', '-DEV-KEY-setup.exe')
+    Move-Item -Force $setup.FullName $devPath
+    $setup = Get-Item $devPath
+  }
   $mb = [math]::Round($setup.Length / 1MB, 1)
   Write-Host ("    {0}  {1} MB  sha256 {2}" -f $setup.FullName, $mb, (Get-Sha $setup.FullName))
   if ($mb -gt 50) { Write-Warning "Installer is over the 50 MB budget (README perf budgets)." }

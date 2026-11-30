@@ -412,7 +412,10 @@ pub async fn install_update(core: State<'_, Core>, handle: AppHandle) -> Result<
                     let _ = handle.emit("update-progress", (done, total));
                 }
             })?;
+            // Passive update: no setup pages (the licence and engines are in place), then
+            // start Kairo again (ADR-0021).
             std::process::Command::new(&installer)
+                .args(["/P", "/UPDATE", "/R"])
                 .spawn()
                 .map_err(|e| format!("could not start the installer: {e}"))?;
             Ok(())

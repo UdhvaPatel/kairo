@@ -51,6 +51,7 @@ impl Usage {
 pub(crate) struct Slot {
     pub period: String,
     pub removed: bool,
+    pub used: bool,
     pub hash: Option<Vec<u8>>,
 }
 
@@ -103,13 +104,14 @@ impl App {
         use kairo_store::rusqlite::OptionalExtension;
         self.store
             .conn()
-            .prepare_cached("SELECT period, removed, hash FROM file_usage WHERE doc_id = ?1")
+            .prepare_cached("SELECT period, removed, hash, used FROM file_usage WHERE doc_id = ?1")
             .and_then(|mut st| {
                 st.query_row([doc_id], |r| {
                     Ok(Slot {
                         period: r.get(0)?,
                         removed: r.get::<_, i64>(1)? == 1,
                         hash: r.get(2)?,
+                        used: r.get::<_, i64>(3)? == 1,
                     })
                 })
                 .optional()
@@ -117,19 +119,26 @@ impl App {
             .map_err(|e| e.to_string())
     }
 
-    /// Count `doc_id` in the period starting `period` (a new file, or new content at a path
-    /// charged in an earlier period).
+    /// Count `doc_id` in the period starting `period`: a new file, or new content at a path
+    /// already charged. An earlier charge of the path keeps counting where it was (it is
+    /// retired under a unique id), so replacing a searched file in the same month uses a
+    /// second slot.
     pub(crate) fn charge(&self, doc_id: &str, period: &str, hash: &[u8]) -> Result<(), String> {
-        self.store
-            .conn()
-            .execute(
-                "INSERT INTO file_usage (doc_id, period, hash) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(doc_id) DO UPDATE SET
-                   period = excluded.period, hash = excluded.hash, used = 0, removed = 0",
+        let conn = self.store.conn();
+        conn.execute(
+            "UPDATE file_usage SET doc_id = doc_id || ':replaced:' || lower(hex(randomblob(6))),
+                    removed = 1
+             WHERE doc_id = ?1",
+            [doc_id],
+        )
+        .and_then(|_| {
+            conn.execute(
+                "INSERT INTO file_usage (doc_id, period, hash) VALUES (?1, ?2, ?3)",
                 kairo_store::rusqlite::params![doc_id, period, hash],
             )
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
     }
 
     /// The same file, added back after removal: counted where it was, not again.
@@ -488,6 +497,62 @@ mod tests {
             app.usage().unwrap().unwrap().used,
             1,
             "the swapped file counts, the same one doesn't"
+        );
+    }
+
+    #[test]
+    fn a_removed_folder_added_back_with_no_slots_left_is_read_again() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let mut app = App::open(data.path()).unwrap();
+        let mut e = starter(&crate::license::today());
+        e.files_per_month = Some(2);
+        app.set_entitlements(e);
+        write(docs.path(), "a.txt", LEASE, 300);
+        write(docs.path(), "b.txt", INVOICE, 200);
+        app.index_folder(docs.path(), 1).unwrap();
+        let ids = [
+            doc_id(&app, docs.path(), "a.txt"),
+            doc_id(&app, docs.path(), "b.txt"),
+        ];
+        app.mark_used(ids.iter().map(String::as_str));
+        let src = crate::pipeline::source_id_for(&crate::app::clean_path(docs.path()).unwrap());
+        app.remove_source(&src).unwrap();
+        assert_eq!(
+            app.usage().unwrap().unwrap().used,
+            2,
+            "used files still count"
+        );
+        let rep = app.index_folder(docs.path(), 1).unwrap();
+        assert_eq!(
+            (rep.parsed, rep.waiting),
+            (2, 0),
+            "the same files read again: {rep:?}"
+        );
+        assert_eq!(
+            app.usage().unwrap().unwrap().used,
+            2,
+            "and not counted twice"
+        );
+    }
+
+    #[test]
+    fn replacing_a_searched_file_in_the_same_month_counts_but_unsearched_edits_dont() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let mut app = App::open(data.path()).unwrap();
+        app.set_entitlements(starter(&crate::license::today()));
+        write(docs.path(), "searched.txt", LEASE, 300);
+        write(docs.path(), "fresh.txt", LEASE, 300);
+        app.index_folder(docs.path(), 1).unwrap();
+        app.mark_used([doc_id(&app, docs.path(), "searched.txt").as_str()]);
+        write(docs.path(), "searched.txt", INVOICE, 10);
+        write(docs.path(), "fresh.txt", INVOICE, 10);
+        app.index_folder(docs.path(), 1).unwrap();
+        assert_eq!(
+            app.usage().unwrap().unwrap().used,
+            3,
+            "the searched file's replacement takes a second slot; the unsearched one doesn't"
         );
     }
 

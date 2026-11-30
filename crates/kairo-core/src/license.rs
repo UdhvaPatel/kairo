@@ -132,6 +132,25 @@ pub fn judge_date(today: &str, issued: Option<&str>, seen: Option<&str>, limit: 
 }
 
 /// Verify a key against `pubkey` (minisign base64 public key) on `today`.
+/// Check a key that isn't activated yet (the installer, before any data folder exists): judged
+/// by the later of today and its signed issue date, as [`App::activate_license`] does.
+pub fn check_new_key(key: &str) -> Check {
+    let Some(pk) = public_key() else {
+        return Check::Unconfigured;
+    };
+    let key = normalize(key);
+    let now = today();
+    let issued = match check_key(&key, pk, &now) {
+        Check::Active(l) | Check::Expired(l) => Some(l.issued),
+        _ => None,
+    };
+    check_key(
+        &key,
+        pk,
+        &judge_date(&now, issued.as_deref(), None, &date_in_days(2)),
+    )
+}
+
 pub fn check_key(key: &str, pubkey: &str, today: &str) -> Check {
     let key = normalize(key);
     let Some(body) = key.strip_prefix(PREFIX) else {

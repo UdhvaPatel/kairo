@@ -13,6 +13,7 @@
 
 mod commands;
 mod privacy;
+mod setup;
 
 use kairo_core::App;
 use std::path::PathBuf;
@@ -87,6 +88,10 @@ pub fn is_app_url(url: &tauri::Url) -> bool {
 }
 
 fn main() {
+    // Run by the installer (licence check, activation, engine downloads): no window.
+    if let Some(code) = setup::run_cli() {
+        std::process::exit(code);
+    }
     // KAIRO_DATA_DIR: a separate index for testing; default is the CLI's data folder.
     let data_dir = std::env::var_os("KAIRO_DATA_DIR")
         .map(PathBuf::from)

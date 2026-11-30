@@ -144,8 +144,8 @@ Precise rules matter here: they decide what users feel is fair.
 
 ### How it fits the current build
 - Tauri's NSIS bundler supports a custom installer template. The extra pages (key, features, progress) are written in it.
-- The installer runs a small bundled helper, `kairo-setup-helper.exe`, to verify the key and download engines. That keeps all signature and network logic in the same Rust code as the app: the allowlist, hash pins and resume.
-- **Handing the key to the app:** the helper writes the verified key and the chosen features to a one-time file, protected for the current Windows user. On first launch the app moves them into its encrypted database and deletes the file.
+- **As built (ADR-0021):** there is no separate helper program. The installer runs Kairo's own executable with `--setup-verify`, `--setup-status` or `--setup-apply`. It exits before opening a window, so the signature check, the allowlist, the hash pins and the ledger are the app's own code.
+- **Activation:** happens during setup, straight into the user's encrypted data folder, so no hand-off file is needed.
 - Installing for one user (no admin) stays as it is.
 
 ---
@@ -293,7 +293,7 @@ To know **active installations** and **feature usage** without breaking the priv
 |---|---|---|---|
 | **A** | Key v2 (plan, features, allowance in the signature), plan gates in the core, per-plan sidebar, Settings → Plan, error-message rules, Legal notices page | 3–4 days | **Done** (ADR-0020) |
 | **B** | Monthly allowance (counting, waiting list, used-file tracking, refund rule, usage ring, at-limit card) | 3 days | **Done** (ADR-0020) |
-| **C** | Guided installer: key page, features page, engine downloads through the helper, pre-activated first launch | 4–5 days | Next |
+| **C** | Guided installer: key page, features page, engine downloads through the helper, pre-activated first launch | 4–5 days | **Done** (ADR-0021) |
 | **D** | Opt-in usage reporting, activation ping, founder dashboard | 3–4 days | Needs your endpoint choice (Supabase account) |
 | **E** | Website and README pricing updated to Starter / Plus / Pro | 0.5 day | **Done** |
 
