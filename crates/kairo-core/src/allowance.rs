@@ -70,7 +70,8 @@ pub(crate) fn is_new_content(old: &str, new: &str) -> bool {
 impl App {
     /// Replace what this installation may do (from the activated licence).
     pub fn set_entitlements(&mut self, e: plan::Entitlements) {
-        self.rerank_top = if e.has(plan::RANKING) { 5 } else { 0 };
+        // Better ranking is applied to answers (answer.rs), never to instant search: the
+        // cross-encoder costs ~100 ms per passage and search runs as the user types.
         self.entitlements = e;
     }
 
@@ -287,7 +288,7 @@ mod tests {
         let mut app = App::open(dir.path()).unwrap();
         assert!(app.check_ask(false).is_ok(), "dev builds are unrestricted");
         app.set_entitlements(starter(&crate::license::today()));
-        assert_eq!(app.rerank_top, 0);
+        assert_eq!(app.rerank_top, 0, "instant search never reranks");
         assert_eq!(app.check_ask(true).unwrap_err(), NEEDS_PLUS_ASK);
         assert_eq!(
             app.check_query_language("बजट").unwrap_err(),
@@ -301,7 +302,8 @@ mod tests {
             files_per_month: n,
             anchor: None,
         });
-        assert_eq!(app.rerank_top, 5);
+        assert_eq!(app.rerank_top, 0, "instant search never reranks");
+        assert!(app.entitlements().has(plan::RANKING));
         assert!(app.check_ask(true).is_ok());
         assert_eq!(app.check_ask(false).unwrap_err(), NEEDS_PRO_LOCAL);
         assert!(app.check_query_language("बजट").is_ok());

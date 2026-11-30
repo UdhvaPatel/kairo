@@ -400,7 +400,8 @@ impl App {
             Mode::Vector => vec,
             Mode::Hybrid => rrf(&[(&kw, self.keyword_weight), (&vec, 1.0)]),
         };
-        // Better ranking (Plus and Pro): skipped while its engine isn't installed.
+        // Reranking in search: developer CLI only (`--rerank`); the app never sets
+        // rerank_top (instant search runs on every keystroke). Skipped without the engine.
         if self.rerank_top > 0 && self.reranker().is_ok() {
             self.rerank(query, &mut best)?;
         }

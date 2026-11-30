@@ -14,6 +14,18 @@ use ort::value::Tensor;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+/// An ONNX Runtime session for CPU inference. The CPU memory arena is off: it kept the peak
+/// of every batch reserved for the life of the process (+650 MB with both models in the
+/// Phase 1 exit check) for no measurable speed gain.
+fn cpu_session(threads: usize) -> Result<ort::session::builder::SessionBuilder> {
+    Ok(Session::builder()?
+        .with_optimization_level(GraphOptimizationLevel::Level3)?
+        .with_intra_threads(threads.max(1))?
+        .with_execution_providers([ort::execution_providers::CPUExecutionProvider::default()
+            .with_arena_allocator(false)
+            .build()])?)
+}
 use tokenizers::{PaddingParams, PaddingStrategy, Tokenizer, TruncationParams};
 
 /// Model id stored with each chunk (`chunks.embedding_model_id`).
@@ -182,10 +194,7 @@ impl Embedder {
             strategy: PaddingStrategy::BatchLongest,
             ..Default::default()
         }));
-        let session = Session::builder()?
-            .with_optimization_level(GraphOptimizationLevel::Level3)?
-            .with_intra_threads(cfg.threads.max(1))?
-            .commit_from_file(&model)?;
+        let session = cpu_session(cfg.threads)?.commit_from_file(&model)?;
         let needs_token_type_ids = session.inputs.iter().any(|i| i.name == "token_type_ids");
         Ok(Self {
             session: Mutex::new(session),
@@ -311,6 +320,7 @@ impl Reranker {
             Tokenizer::from_file(&tok_path).map_err(|e| Error::Tokenizer(e.to_string()))?;
         tokenizer
             .with_truncation(Some(TruncationParams {
+                // 256 was ~30% faster at p95 but lowered MRR 0.952 → 0.938 (exit-check set).
                 max_length: 512,
                 ..Default::default()
             }))
@@ -319,10 +329,7 @@ impl Reranker {
             strategy: PaddingStrategy::BatchLongest,
             ..Default::default()
         }));
-        let session = Session::builder()?
-            .with_optimization_level(GraphOptimizationLevel::Level3)?
-            .with_intra_threads(threads.max(1))?
-            .commit_from_file(&model)?;
+        let session = cpu_session(threads)?.commit_from_file(&model)?;
         let needs_token_type_ids = session.inputs.iter().any(|i| i.name == "token_type_ids");
         Ok(Self {
             session: Mutex::new(session),

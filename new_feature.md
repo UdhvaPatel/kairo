@@ -35,7 +35,7 @@ Names are proposals. **Starter** works as the trial; **Pro** is the full product
 | English | ✓ | ✓ | ✓ |
 | **हिन्दी, ગુજરાતી** (search, meaning search and answers in Hindi and Gujarati, mixed-language documents) | | ✓ | ✓ |
 | Privacy dashboard, Offline mode, ledger, encryption, secret masking | ✓ | ✓ | ✓ |
-| **Better ranking** (best passage first, and answer ranking) | | ✓ | ✓ |
+| **Better answer ranking** (the best passages first in answers) | | ✓ | ✓ |
 | **Ask: cited answers with your own cloud key** (NVIDIA, Anthropic, OpenAI, …) | | ✓ | ✓ |
 | Answer checking (citations verified, "I don't know") | | ✓ | ✓ |
 | **Local AI answers** (written on this computer, no internet) | | | ✓ |
@@ -127,7 +127,7 @@ Precise rules matter here: they decide what users feel is fair.
   [x] Instant search                         included
   [x] Search by meaning           135 MB     included
  Answers
-  [x] Better ranking              360 MB     included
+  [x] Better answer ranking       360 MB     included
   [x] Ask with your cloud key                included
   [ ] Local AI answers            2.0 GB     Pro plan required
  Advanced
@@ -181,7 +181,7 @@ Add plan details inside the signed payload, so the app and installer never guess
 |---|---|---|---|
 | Sidebar | Search · Library · Privacy · Settings | + **Ask** | + **Ask** (with "On this computer" option) |
 | Enter in the search bar | Opens the passage of the top result | Asks the question | Asks the question |
-| Search results | Match labels | + better ordering | + better ordering |
+| Search results | Match labels | Match labels (instant search stays instant; ranking applies to answers) | Same as Plus |
 | Ask composer | (no Ask page) | Cloud AI only; it says which provider | Local by default, Cloud optional |
 | Sidebar footer | Plan chip **Starter** · usage ring "38/50" | **Plus** · "120/200" | **Pro** · "210/500" |
 

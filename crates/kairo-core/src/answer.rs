@@ -463,7 +463,13 @@ impl App {
             })
             .collect();
         let mut top = None;
-        if let Ok(rr) = self.reranker() {
+        // Better ranking (Plus, Pro): the cross-encoder orders the candidates.
+        let ranker = if self.entitlements().has(crate::plan::RANKING) {
+            self.reranker().ok()
+        } else {
+            None
+        };
+        if let Some(rr) = ranker {
             let texts: Vec<String> = cands
                 .iter()
                 .map(|(s, t)| format!("{}\n{t}", s.header))

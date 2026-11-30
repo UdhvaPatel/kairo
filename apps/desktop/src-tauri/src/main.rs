@@ -34,6 +34,8 @@ pub struct Shared {
     pub licensed: AtomicBool,
     /// The last search counted for usage reports (refinements while typing count once).
     pub last_counted_query: Mutex<String>,
+    /// When the last answer finished (seconds since 1970): the ranking engine unloads when idle.
+    pub last_answer: std::sync::atomic::AtomicU64,
     /// A usage-report pass is running.
     pub reporting: AtomicBool,
     /// Expiry of the active licence (`None` = never), re-checked on every gated call.
@@ -120,6 +122,7 @@ fn main() {
                     stop_ask: AtomicBool::new(false),
                     licensed: AtomicBool::new(false),
                     last_counted_query: Mutex::new(String::new()),
+                    last_answer: std::sync::atomic::AtomicU64::new(0),
                     reporting: AtomicBool::new(false),
                     license_expires: Mutex::new(None),
                     license_floor: Mutex::new(String::new()),
@@ -133,6 +136,14 @@ fn main() {
     );
     if let Ok(shared) = core.get() {
         privacy::start_system_detection(shared.clone());
+        // The answer-ranking engine (~600 MB) leaves memory after three idle minutes.
+        let idle = shared.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                commands::unload_idle_ranker(&idle);
+            }
+        });
         // Usage reports (ADR-0022): shortly after start, then every six hours.
         let reporter = shared.clone();
         std::thread::spawn(move || {

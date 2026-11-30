@@ -20,7 +20,7 @@
 `App::entitlements` (unrestricted for the CLI, set from the licence by the desktop app; `locked()` without one) drives:
 
 - **Ask:** `check_ask(cloud)`. Plus uses only Cloud AI; Pro may answer locally.
-- **Better ranking:** `rerank_top = 5` in search when the plan has it and the engine is installed.
+- **Better answer ranking:** answers rerank their candidate passages with the cross-encoder when the plan has it and the engine is installed. Instant search never reranks: it runs on every keystroke, and the cross-encoder costs about 140 ms per passage (Phase 1 exit follow-up, 2026-11-30).
 - **Hindi and Gujarati (Plus and Pro):**
   - Starter refuses queries in Devanagari or Gujarati script.
   - It leaves passages that are mostly Hindi or Gujarati out of the index.

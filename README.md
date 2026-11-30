@@ -785,7 +785,7 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 | Metric | Target | Notes |
 |---|---|---|
 | Installer size | **< 50 MB** (models downloaded separately) | Rust + Tauri + ONNX Runtime + pdfium |
-| Core idle memory | **< 150 MB** (excluding loaded LLM) | |
+| Core memory (no LLM) | **< 500 MB idle** with meaning search loaded · **< 1.1 GB while answering** (+ ranking engine, unloaded after 3 idle minutes) | Was < 150 MB. The multilingual embedder's 250k-token vocabulary alone is ~400 MB (Phase 1 exit follow-up, `eval/reports/phase1-exit.md`) |
 | Hotkey → command bar visible | **< 150 ms** | App resident in tray |
 | Keystroke → instant results (p95, 100k chunks) | **< 100 ms** | Instant lane |
 | File-name search after install | **< 1 minute** | Parallel walk (SP-4: 227k files in ≤ 2 s on NVMe; HDD to be measured in SP-8) |
@@ -793,10 +793,10 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 | Indexing 10,000 mixed files | **< 90 min**, PC stays responsive | Resource governor. Keyword index first (minutes), embeddings after |
 | Embedding throughput (SP-2, SP-8) | **Lite ≥ 8 chunks/s** (2 slow cores) · **Standard CPU ≥ 30/s** (4 threads, int8) · **GPU ≥ 80/s** (DirectML) | Was 200/s, revised after measurement (ADR-0005, ADR-0011) |
 | Query embedding latency | **< 10 ms** (CPU) | SP-2: 3.6 ms p50 |
-| Full search, answer lane retrieval (p95) | **< 300 ms** | |
+| Answer-lane retrieval (hybrid + rerank, CPU) | **p50 < 1.2 s · p95 < 2.5 s** | Was < 300 ms p95. The cross-encoder costs ~140 ms per passage on CPU (8 passages). A smaller multilingual reranker was 1.7× faster but lost quality (MRR 0.952 → 0.912; Hindi/Gujarati 0.992 → 0.910), so quality wins. Generation (seconds) dominates the wait anyway |
 | First answer token, local warm (Standard) | **< 1.5 s** | SP-1: ~0.8 s derived for a 1,850-token prompt (3B, Vulkan, RTX 3050 4 GB) |
 | First answer token, cloud | **< 1.5 s** | |
-| Index size on disk | **≤ 30% of extracted text size** | int8/binary vectors |
+| Index size on disk | **≤ 30% of extracted text on real documents** (~2,400-character chunks) | int8 vectors are 384 bytes per chunk. On the synthetic exit-check corpus (~560-byte chunks) the ratio is 119%, which isn't representative; re-measure on real documents |
 | Battery impact (idle, indexed) | Negligible | No polling; event-based watcher |
 
 **Performance budgets in CI:** benchmarks for instant search, indexing throughput and memory run on every PR. A regression beyond 10% fails the build.
@@ -1000,7 +1000,7 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 | Plan | Price | For | Includes |
 |---|---|---|---|
 | **Starter** | ₹0 / $0 | Trying Kairo | 50 new files a month, instant search, search by meaning, viewer, English |
-| **Plus** | ₹499/mo / $8/mo | Daily work | 200 new files a month, Hindi and Gujarati, better ranking, cited and checked answers with your own cloud key |
+| **Plus** | ₹499/mo / $8/mo | Daily work | 200 new files a month, Hindi and Gujarati, better answer ranking, cited and checked answers with your own cloud key |
 | **Pro** | ₹799/mo / $12/mo (yearly ~20% off) | Professionals, fully offline | 500 new files a month, answers written on this computer, every advanced feature as it ships (email, OCR, graph, MCP server, high-stakes mode) |
 | **Teams** | ₹1,499 / $20 per user/mo | Firms of 5–100 | Shared workspaces, Kairo Server, admin, connectors |
 | **Enterprise** | Custom (from ~$25k/yr) | 100+ employees, regulated | On-prem GPU, SSO/SCIM, audit, MSI/GPO, SLA, compliance support |

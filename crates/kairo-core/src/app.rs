@@ -99,11 +99,23 @@ impl App {
         self.reranker = OnceLock::new();
     }
 
+    /// Whether the reranker is in memory now.
+    pub fn reranker_loaded(&self) -> bool {
+        self.reranker.get().is_some_and(Result::is_ok)
+    }
+
+    /// Free the reranker (~600 MB); the next answer loads it again (~1 s).
+    pub fn unload_reranker(&mut self) {
+        self.reranker = OnceLock::new();
+    }
+
     /// The optional reranker, loaded (and hash-verified) on first call.
     pub fn reranker(&self) -> Result<&Reranker, String> {
         self.reranker
             .get_or_init(|| {
-                Reranker::open_default(kairo_ingest::walk::usable_cpus().clamp(1, 4))
+                // Compute-bound and used only while answering: up to 8 threads (p50 1.75 s at
+                // 4 threads → 0.99 s at 8 on the exit-check set; the embedder stays at 4, SP-2).
+                Reranker::open_default(kairo_ingest::walk::usable_cpus().clamp(1, 8))
                     .map_err(|e| format!("reranker: {e}"))
             })
             .as_ref()

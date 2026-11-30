@@ -29,7 +29,7 @@ pub fn engine_feature(key: &str) -> &'static str {
 /// What an engine does, one line.
 pub fn engine_purpose(key: &str) -> &'static str {
     match engine_name(key) {
-        "Answer ranking engine" => "Puts the best passage first in results and answers",
+        "Answer ranking engine" => "Puts the best passages first in answers",
         "Local answer engine" => "Writes answers on this computer, without the internet",
         _ => "Finds passages by meaning, not only by exact words",
     }
@@ -40,7 +40,7 @@ pub const LOCAL_MISSING: &str =
     "Kairo's local answer engine is missing. Reinstall Kairo to restore it. (K-302)";
 pub const MEANING_NOT_INSTALLED: &str = "Search by meaning isn't installed yet. Install it in Settings → Engines; word search works meanwhile. (K-201)";
 pub const RANKING_UNAVAILABLE: &str =
-    "Better ranking is unavailable right now. Install it in Settings → Engines. (K-202)";
+    "Better answer ranking is unavailable right now. Install it in Settings → Engines. (K-202)";
 pub const ENGINE_TAMPERED: &str = "A downloaded engine failed its safety check and wasn't used. Download it again in Settings → Engines. (K-203)";
 pub const READER_MISSING: &str =
     "Kairo's file reader is missing. Reinstall Kairo to restore it. (K-101)";

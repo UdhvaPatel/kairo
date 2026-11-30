@@ -248,7 +248,7 @@ Function KairoFeaturesPage
   !insertmacro KAIRO_ROW viewer "Built-in viewer, passage highlighted" 32u 0 "" "" ""
   !insertmacro KAIRO_ROW multilingual "Hindi and Gujarati" 43u 0 "" "" ""
   !insertmacro KAIRO_GROUP "Answers" 56u
-  !insertmacro KAIRO_ROW ranking "Better ranking" 66u 1 $KairoCbRanking $KairoWantRanking $KairoOldRanking
+  !insertmacro KAIRO_ROW ranking "Better answer ranking" 66u 1 $KairoCbRanking $KairoWantRanking $KairoOldRanking
   !insertmacro KAIRO_ROW ask_cloud "Ask, with your own Cloud AI key" 77u 0 "" "" ""
   !insertmacro KAIRO_ROW verify "Answers checked sentence by sentence" 88u 0 "" "" ""
   !insertmacro KAIRO_ROW local_ai "Answers written on this computer" 99u 1 $KairoCbLocal $KairoWantLocal $KairoOldLocal

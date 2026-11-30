@@ -363,7 +363,31 @@ fn answer_out(app: &kairo_core::App, ans: &answer::Answer) -> AnswerOut {
 struct AskGuard(Arc<Shared>);
 impl Drop for AskGuard {
     fn drop(&mut self) {
+        self.0.last_answer.store(unix_now(), Ordering::SeqCst);
         self.0.asking.store(false, Ordering::SeqCst);
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Seconds without a question before the ranking engine leaves memory.
+const RANKER_IDLE_SECS: u64 = 180;
+
+/// Free the answer-ranking engine after a few idle minutes (it is only used for answers).
+pub fn unload_idle_ranker(s: &Shared) {
+    if s.asking.load(Ordering::SeqCst)
+        || unix_now().saturating_sub(s.last_answer.load(Ordering::SeqCst)) < RANKER_IDLE_SECS
+    {
+        return;
+    }
+    if let Ok(Some(mut app)) = s.lock_within(Duration::from_millis(200))
+        && app.reranker_loaded()
+    {
+        app.unload_reranker();
     }
 }
 

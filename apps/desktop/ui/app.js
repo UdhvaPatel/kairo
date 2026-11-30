@@ -76,7 +76,7 @@ const PLAN_ROWS = [
   ["English", "starter"],
   ["Privacy dashboard, Offline mode, encryption", "starter"],
   ["Hindi and Gujarati", "plus"],
-  ["Better ranking", "plus"],
+  ["Better answer ranking", "plus"],
   ["Ask, with your own Cloud AI key", "plus"],
   ["Answers checked sentence by sentence", "plus"],
   ["Answers written on this computer", "pro"],
