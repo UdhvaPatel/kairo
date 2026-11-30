@@ -33,9 +33,10 @@ pub enum Tier {
 impl Tier {
     pub fn label(self) -> &'static str {
         match self {
-            Tier::Lite => "Lite",
+            // Not "Pro": that is a plan name (plan.rs).
+            Tier::Lite => "Light",
             Tier::Standard => "Standard",
-            Tier::Pro => "Pro",
+            Tier::Pro => "High-end",
         }
     }
 
@@ -43,13 +44,13 @@ impl Tier {
     pub fn advice(self) -> &'static str {
         match self {
             Tier::Lite => {
-                "Instant search and cited passages run well here. Local AI answers take 15-30 s on this hardware; Cloud AI answers in a few seconds if you add a key."
+                "Search runs well here. Answers written on this computer take 15–30 s on this hardware; Cloud AI answers in a few seconds."
             }
             Tier::Standard => {
-                "Your graphics card can run the local AI (3B model) in about 1-2 s per answer once the GPU build is installed."
+                "Your graphics card can write answers on this computer in a few seconds each."
             }
             Tier::Pro => {
-                "Your graphics card has room for larger local models (7-8B) in a later version; the 3B model runs fully on the GPU."
+                "Your graphics card writes answers on this computer in about a second, with room for larger engines in later versions."
             }
         }
     }

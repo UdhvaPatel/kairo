@@ -13,9 +13,12 @@ use tauri::{AppHandle, Emitter, State};
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
+    // Every error leaves in plain words (no engine names, paths or commands; friendly.rs).
     tauri::async_runtime::spawn_blocking(f)
         .await
-        .map_err(|e| format!("internal error: {e}"))?
+        .map_err(|e| format!("internal error: {e}"))
+        .and_then(|r| r)
+        .map_err(|e| kairo_core::friendly::friendly(&e))
 }
 
 fn lock(s: &Shared) -> Result<std::sync::MutexGuard<'_, kairo_core::App>, String> {
@@ -67,7 +70,6 @@ pub struct SystemOut {
 pub struct PrivacyOut {
     offline: bool,
     data_dir: String,
-    models_dir: String,
     database_encrypted: bool,
     /// The chosen cloud provider has a key (Cloud AI can be ticked).
     cloud_ready: bool,
@@ -134,7 +136,6 @@ pub async fn privacy(core: State<'_, Core>) -> Result<PrivacyOut, String> {
         Ok(PrivacyOut {
             offline,
             data_dir: s.data_dir.display().to_string(),
-            models_dir: kairo_embed::default_models_dir().display().to_string(),
             database_encrypted: kairo_store::encryption_available(),
             cloud_ready,
             cloud_provider,
@@ -238,32 +239,41 @@ pub async fn set_cloud_provider(
 
 #[derive(Debug, Serialize)]
 pub struct ModelOut {
+    /// The feature the engine serves (meaning | ranking | local_ai): the only id the webview
+    /// sees. Engine (model) names never reach the screen (new_feature.md §8).
     key: String,
-    purpose: String,
-    license: String,
-    optional: bool,
+    name: &'static str,
+    purpose: &'static str,
     total: u64,
     have: u64,
     installed: bool,
+    /// Part of the activated plan; otherwise `required_plan` is shown.
+    included: bool,
+    required_plan: &'static str,
 }
 
 #[tauri::command]
 pub async fn models(core: State<'_, Core>) -> Result<Vec<ModelOut>, String> {
-    let _ = core.get()?;
+    let s = core.get()?;
     blocking(move || {
+        let ent = lock(&s)?.entitlements().clone();
         let mut out: Vec<ModelOut> = models::status()?
             .into_iter()
-            .map(|m| ModelOut {
-                total: m.spec.total_bytes(),
-                key: m.spec.key,
-                purpose: m.spec.purpose,
-                license: m.spec.license,
-                optional: m.spec.optional,
-                have: m.have_bytes,
-                installed: m.installed,
+            .map(|m| {
+                let feature = kairo_core::friendly::engine_feature(&m.spec.key);
+                ModelOut {
+                    total: m.spec.total_bytes(),
+                    key: feature.to_string(),
+                    name: kairo_core::friendly::engine_name(&m.spec.key),
+                    purpose: kairo_core::friendly::engine_purpose(&m.spec.key),
+                    have: m.have_bytes,
+                    installed: m.installed,
+                    included: ent.has(feature),
+                    required_plan: kairo_core::plan::required_plan(feature),
+                }
             })
             .collect();
-        out.sort_by_key(|m| (m.optional, m.total));
+        out.sort_by_key(|m| m.total);
         Ok(out)
     })
     .await
@@ -288,8 +298,21 @@ pub async fn download_model(
     key: String,
 ) -> Result<(), String> {
     let s = core.get()?;
-    if !models::specs()?.iter().any(|m| m.key == key) {
-        return Err("unknown model".into());
+    crate::commands::require_license(&s)?;
+    // `key` is the feature the engine serves (see ModelOut).
+    let Some(spec_key) = models::specs()?
+        .into_iter()
+        .map(|m| m.key)
+        .find(|k| kairo_core::friendly::engine_feature(k) == key)
+    else {
+        return Err("Unknown engine.".into());
+    };
+    let allowed = lock(&s)?.entitlements().has(&key);
+    if !allowed {
+        return Err(format!(
+            "This engine is part of the {} plan. Upgrade in Settings → Plan.",
+            kairo_core::plan::required_plan(&key)
+        ));
     }
     if s.downloading.swap(true, Ordering::SeqCst) {
         return Err("Kairo is already downloading a model.".into());
@@ -316,10 +339,10 @@ pub async fn download_model(
             );
         };
         let mut last = Instant::now();
-        let r = models::download(&gw, &key, &mut |file, done, total| {
+        let r = models::download(&gw, &spec_key, &mut |_file, done, total| {
             if done == total || last.elapsed() >= Duration::from_millis(200) {
                 last = Instant::now();
-                emit("downloading", file, done, total, None);
+                emit("downloading", "", done, total, None);
             }
         });
         match r {
@@ -330,7 +353,7 @@ pub async fn download_model(
                 }
                 emit("done", "", 0, 0, None);
             }
-            Err(e) => emit("error", "", 0, 0, Some(e)),
+            Err(e) => emit("error", "", 0, 0, Some(kairo_core::friendly::friendly(&e))),
         }
         s.downloading.store(false, Ordering::SeqCst);
     });

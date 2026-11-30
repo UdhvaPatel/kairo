@@ -999,10 +999,13 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 
 | Plan | Price | For | Includes |
 |---|---|---|---|
-| **Free** | ₹0 / $0 | Individuals | 1 workspace, 2,000 files, instant search, local models, bring-your-own NVIDIA key |
-| **Pro** | ₹799/mo / $12/mo (yearly ~20% off) | Professionals | Unlimited files & workspaces, email, OCR, graph, cloud credits, MCP server, high-stakes mode |
+| **Starter** | ₹0 / $0 | Trying Kairo | 50 new files a month, instant search, search by meaning, viewer, English |
+| **Plus** | ₹499/mo / $8/mo | Daily work | 200 new files a month, Hindi and Gujarati, better ranking, cited and checked answers with your own cloud key |
+| **Pro** | ₹799/mo / $12/mo (yearly ~20% off) | Professionals, fully offline | 500 new files a month, answers written on this computer, every advanced feature as it ships (email, OCR, graph, MCP server, high-stakes mode) |
 | **Teams** | ₹1,499 / $20 per user/mo | Firms of 5–100 | Shared workspaces, Kairo Server, admin, connectors |
 | **Enterprise** | Custom (from ~$25k/yr) | 100+ employees, regulated | On-prem GPU, SSO/SCIM, audit, MSI/GPO, SLA, compliance support |
+
+**Plans in the app (`new_feature.md`):** the licence key carries the plan, its features and the monthly file allowance under its signature (key version 2; `crates/kairo-core/src/plan.rs`). A file counts once, in the month its content is first read; files over the allowance wait for next month, searchable by name. Removing a file you haven't searched yet gives its slot back; removing one that already appeared in results doesn't. Removal is always allowed. Beta keys get Pro.
 
 **Local currencies:** the website shows prices in the visitor's currency (detected on their own device from the time zone, then the browser language; no IP lookup). Each currency has a set price point, not a live conversion; the table lives in `apps/web/main.js` (`PRICES`). Countries without a set price see US dollars. There is no currency switch: the price always follows the visitor's location.
 

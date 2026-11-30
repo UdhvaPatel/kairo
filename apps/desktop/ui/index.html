@@ -80,6 +80,10 @@
       </nav>
 
       <div class="side-foot">
+        <button type="button" id="planChip" class="plan-chip" hidden>
+          <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-bg" cx="18" cy="18" r="15"/><circle class="ring-fg" id="ringFg" cx="18" cy="18" r="15" pathLength="100"/></svg>
+          <span class="pchip-text"><b id="planName"></b><span id="planUse"></span></span>
+        </button>
         <button type="button" id="indexMini" class="index-mini" hidden>
           <span class="im-top"><span class="im-label" id="imLabel">Indexing</span><span class="im-num" id="imNum"></span></span>
           <span class="im-bar"><i id="imBar"></i></span>
@@ -97,7 +101,7 @@
           <form id="searchForm" class="searchbar" autocomplete="off" role="search">
             <svg class="sb-ico" aria-hidden="true"><use href="#iSearch"/></svg>
             <input id="q" type="search" maxlength="500" spellcheck="false" placeholder="Search your files" aria-label="Search your files" aria-describedby="resultsInfo">
-            <span class="sb-hint" aria-hidden="true"><kbd>Enter</kbd> asks</span>
+            <span class="sb-hint" aria-hidden="true"><kbd>Enter</kbd> <span id="sbHintText">asks</span></span>
             <span class="sb-line" aria-hidden="true"></span>
           </form>
           <p id="resultsInfo" class="results-info" aria-live="polite"></p>
@@ -112,7 +116,7 @@
             <dl class="keys" aria-label="Shortcuts">
               <div><dt><kbd>Ctrl</kbd><kbd>K</kbd></dt><dd>Search</dd></div>
               <div><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Move through results</dd></div>
-              <div><dt><kbd>Enter</kbd></dt><dd>Ask as a question</dd></div>
+              <div><dt><kbd>Enter</kbd></dt><dd id="keyEnter">Ask as a question</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Clear or close</dd></div>
             </dl>
           </div>
@@ -160,6 +164,12 @@
             <button type="button" id="addFolder" class="btn primary"><svg aria-hidden="true"><use href="#iPlus"/></svg>Add folder</button>
           </header>
 
+          <section id="limitCard" class="card limit-card" hidden>
+            <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-bg" cx="18" cy="18" r="15"/><circle class="ring-fg" id="limRing" cx="18" cy="18" r="15" pathLength="100"/></svg>
+            <div class="lim-text"><b id="limTitle"></b><p id="limText"></p></div>
+            <button type="button" id="limPlan" class="btn small">See plans</button>
+          </section>
+
           <section id="progress" class="card progress-card" hidden aria-live="polite">
             <div class="pc-top">
               <span class="pc-spin" aria-hidden="true"></span>
@@ -194,7 +204,7 @@
           <section class="card offline-card" id="offlineCard">
             <div class="oc-text">
               <h2>Offline mode</h2>
-              <p>When on, Kairo makes <strong>no network connections at all</strong>: no cloud answers, model downloads or update checks. Search and local answers keep working.</p>
+              <p>When on, Kairo makes <strong>no network connections at all</strong>: no cloud answers, engine downloads or update checks. Search and local answers keep working.</p>
             </div>
             <label class="switch big"><input id="offlineToggle" type="checkbox" role="switch" aria-label="Offline mode"><span class="switch-track"><i></i></span></label>
           </section>
@@ -234,8 +244,9 @@
           <nav class="settings-nav" aria-label="Settings sections">
             <h1>Settings</h1>
             <button type="button" class="sn-item" data-sec="general">General</button>
-            <button type="button" class="sn-item" data-sec="cloud">Cloud AI</button>
-            <button type="button" class="sn-item" data-sec="local">Local AI &amp; models</button>
+            <button type="button" class="sn-item" data-sec="plan">Plan</button>
+            <button type="button" class="sn-item" data-sec="cloud" id="snCloud">Cloud AI</button>
+            <button type="button" class="sn-item" data-sec="local">Engines</button>
             <button type="button" class="sn-item" data-sec="updates">Updates</button>
             <button type="button" class="sn-item" data-sec="about">About</button>
           </nav>
@@ -265,6 +276,32 @@
               </div>
             </section>
 
+            <section class="sec" id="sec-plan" aria-labelledby="h-plan">
+              <h2 id="h-plan">Plan</h2>
+              <div class="card plan-card">
+                <div class="pl-main">
+                  <span class="pl-label">Your plan</span>
+                  <b class="pl-name" id="plName"></b>
+                  <p id="licInfo" class="muted"></p>
+                </div>
+                <div class="pl-meter">
+                  <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-bg" cx="18" cy="18" r="15"/><circle class="ring-fg" id="plRing" cx="18" cy="18" r="15" pathLength="100"/></svg>
+                  <div><b id="plCount"></b><span id="plReset" class="muted"></span></div>
+                </div>
+              </div>
+              <div class="plans" id="plans" role="list" aria-label="Plans"></div>
+              <form class="card plan-key" id="planKeyForm" autocomplete="off">
+                <div class="srow-text"><b>Change plan</b><span>Paste the new licence key you received. Your folders and index stay as they are.</span></div>
+                <label class="sr" for="planKey">New licence key</label>
+                <textarea id="planKey" class="input mono act-key" rows="3" spellcheck="false" placeholder="KAIRO1-…"></textarea>
+                <p id="planKeyMsg" class="pv-msg" role="alert"></p>
+                <div class="pv-actions">
+                  <button type="submit" id="planKeyBtn" class="btn primary small">Apply key</button>
+                  <button type="button" id="licRemove" class="btn small danger">Remove licence</button>
+                </div>
+              </form>
+            </section>
+
             <section class="sec" id="sec-cloud" aria-labelledby="h-cloud">
               <h2 id="h-cloud">Cloud AI</h2>
               <p class="sec-lead">For harder questions, Kairo can ask a cloud model with your own API key. Only the question and the few passages it needs are sent, with secrets and personal data replaced first, and only when you turn on Cloud AI for a question. Keys are encrypted for your Windows account.</p>
@@ -272,9 +309,9 @@
             </section>
 
             <section class="sec" id="sec-local" aria-labelledby="h-local">
-              <h2 id="h-local">Local AI &amp; models</h2>
+              <h2 id="h-local">Engines</h2>
               <div class="card sys-card" id="systemBox"></div>
-              <p class="sec-lead">Models download from Hugging Face over HTTPS and are checked against a pinned SHA-256 fingerprint before use. Downloads resume if interrupted.</p>
+              <p class="sec-lead">The engines behind Kairo's features run on this computer. Each download is checked against a pinned fingerprint before Kairo uses it, and resumes if interrupted.</p>
               <ul id="modelList" class="models"></ul>
             </section>
 
@@ -302,10 +339,10 @@
               </div>
               <div class="card licence-card">
                 <div class="lc-text">
-                  <b>Licence</b>
-                  <p id="licInfo" class="muted"></p>
+                  <b>Legal notices</b>
+                  <p class="muted">Open-source software and engines Kairo is built with, and their licences.</p>
                 </div>
-                <button type="button" id="licRemove" class="btn small danger">Remove licence</button>
+                <button type="button" id="legalBtn" class="btn small">View</button>
               </div>
             </section>
           </div>

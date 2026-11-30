@@ -31,9 +31,12 @@ const OPENABLE: &[&str] = &[
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
+    // Every error leaves in plain words (no engine names, paths or commands; friendly.rs).
     tauri::async_runtime::spawn_blocking(f)
         .await
-        .map_err(|e| format!("internal error: {e}"))?
+        .map_err(|e| format!("internal error: {e}"))
+        .and_then(|r| r)
+        .map_err(|e| kairo_core::friendly::friendly(&e))
 }
 
 fn check_query(q: &str) -> Result<String, String> {
@@ -63,6 +66,19 @@ pub struct Folder {
     indexed: u64,
     name_only: u64,
     errors: u64,
+    /// This period's counted files in the folder that were used (they keep counting after
+    /// removal) and that weren't (removing gives their slots back).
+    used: u32,
+    refundable: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UsageOut {
+    limit: u32,
+    used: u32,
+    remaining: u32,
+    waiting: u32,
+    resets: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -82,6 +98,12 @@ pub struct Status {
     /// Name of the chosen cloud provider.
     cloud_provider: String,
     offline: bool,
+    /// The plan id, its display name and the features it includes (plan.rs ids).
+    plan: String,
+    plan_name: String,
+    features: Vec<String>,
+    /// This period's file allowance; `None` when the plan has no limit.
+    usage: Option<UsageOut>,
     /// Debug builds only: open this tab at start (`KAIRO_DEV_TAB`), for screenshots in
     /// development without driving the UI.
     dev_tab: Option<String>,
@@ -110,15 +132,21 @@ fn read_status(s: &Shared) -> Result<Status, String> {
         .sources()
         .map_err(|e| e.to_string())?
         .into_iter()
-        .map(|f| Folder {
-            id: f.id,
-            path: f.path,
-            documents: f.documents,
-            indexed: f.indexed,
-            name_only: f.name_only,
-            errors: f.errors,
+        .map(|f| {
+            let (used, refundable) = app.folder_slots(&f.id).unwrap_or((0, 0));
+            Folder {
+                id: f.id,
+                path: f.path,
+                documents: f.documents,
+                indexed: f.indexed,
+                name_only: f.name_only,
+                errors: f.errors,
+                used,
+                refundable,
+            }
         })
         .collect();
+    let ent = app.entitlements().clone();
     let st = Status {
         version: env!("CARGO_PKG_VERSION").to_string(),
         data_dir: s.data_dir.display().to_string(),
@@ -133,6 +161,16 @@ fn read_status(s: &Shared) -> Result<Status, String> {
         cloud_key: app.cloud_ready(),
         cloud_provider: app.cloud_provider().name.to_string(),
         offline: app.offline().unwrap_or(true),
+        plan_name: kairo_core::plan::plan_name(&ent.plan).to_string(),
+        plan: ent.plan,
+        features: ent.features.into_iter().collect(),
+        usage: app.usage().ok().flatten().map(|u| UsageOut {
+            limit: u.limit,
+            used: u.used,
+            remaining: u.remaining(),
+            waiting: u.waiting,
+            resets: u.resets,
+        }),
         dev_tab: if cfg!(debug_assertions) {
             std::env::var("KAIRO_DEV_TAB").ok()
         } else {
@@ -209,9 +247,13 @@ pub async fn search(core: State<'_, Core>, query: String) -> Result<SearchOut, S
             Ok(r) => (r, None),
             Err(e) => {
                 let r = app.search_mode(&q, 10, kairo_core::search::Mode::Keyword)?;
-                (r, Some(format!("Showing keyword matches only ({e}).")))
+                (r, Some(kairo_core::friendly::friendly(&e)))
             }
         };
+        // Files shown in results count as used (allowance.rs).
+        app.mark_used(results.iter().flat_map(|r| {
+            std::iter::once(r.doc_id.as_str()).chain(r.duplicates.iter().map(|d| d.doc_id.as_str()))
+        }));
         let hits = results
             .into_iter()
             .map(|r| Hit {
@@ -278,6 +320,7 @@ struct AskProgress {
 }
 
 fn answer_out(app: &kairo_core::App, ans: &answer::Answer) -> AnswerOut {
+    app.mark_used(ans.sources.iter().map(|s| s.doc_id.as_str()));
     AnswerOut {
         html: render::answer_html(ans, |p| app.relative_path(p)),
         abstained: ans.abstained,
@@ -327,6 +370,8 @@ pub async fn ask(
     s.stop_ask.store(false, Ordering::SeqCst);
     blocking(move || {
         let _guard = AskGuard(s.clone());
+        // The plan decides whether this computer or Cloud AI may answer.
+        s.lock()?.check_ask(cloud)?;
         let emit = |stage: &'static str, tokens: usize| {
             let _ = handle.emit("ask-progress", AskProgress { stage, tokens });
         };
@@ -391,6 +436,10 @@ pub struct LicenseOut {
     id: String,
     licensee: String,
     plan: String,
+    plan_name: String,
+    features: Vec<String>,
+    /// New files per period; `None` = unlimited.
+    files_per_month: Option<u32>,
     expires: Option<String>,
     message: Option<String>,
 }
@@ -402,6 +451,9 @@ fn license_out(c: &kairo_core::license::Check) -> LicenseOut {
         id: String::new(),
         licensee: String::new(),
         plan: String::new(),
+        plan_name: String::new(),
+        features: Vec::new(),
+        files_per_month: None,
         expires: None,
         message,
     };
@@ -411,6 +463,9 @@ fn license_out(c: &kairo_core::license::Check) -> LicenseOut {
             id: l.id.clone(),
             licensee: l.licensee.clone(),
             plan: l.plan.clone(),
+            plan_name: kairo_core::plan::plan_name(&l.plan).to_string(),
+            features: l.features.clone(),
+            files_per_month: l.files_per_month,
             expires: l.expires.clone(),
             message: None,
         },
@@ -446,8 +501,21 @@ pub fn require_license(s: &Shared) -> Result<(), String> {
     Ok(())
 }
 
-fn remember_license(s: &Shared, c: &kairo_core::license::Check, floor: String) {
+fn remember_license(
+    s: &Shared,
+    app: &mut kairo_core::App,
+    c: &kairo_core::license::Check,
+    floor: String,
+) {
     s.licensed.store(c.is_active(), Ordering::SeqCst);
+    // What the core allows follows the licence (plan features, file allowance).
+    app.set_entitlements(match c {
+        kairo_core::license::Check::Active(l) => kairo_core::plan::Entitlements::from_license(l),
+        _ => kairo_core::plan::Entitlements::locked(),
+    });
+    if let Ok(mut c) = s.last_status.lock() {
+        *c = None;
+    }
     if let Ok(mut f) = s.license_floor.lock() {
         *f = floor;
     }
@@ -465,9 +533,10 @@ fn lock_for_license(s: &Shared) -> Result<std::sync::MutexGuard<'_, kairo_core::
 pub async fn license_status(core: State<'_, Core>) -> Result<LicenseOut, String> {
     let s = core.get()?;
     blocking(move || {
-        let app = lock_for_license(&s)?;
+        let mut app = lock_for_license(&s)?;
         let check = app.license_status();
-        remember_license(&s, &check, app.license_today());
+        let floor = app.license_today();
+        remember_license(&s, &mut app, &check, floor);
         Ok(license_out(&check))
     })
     .await
@@ -477,9 +546,10 @@ pub async fn license_status(core: State<'_, Core>) -> Result<LicenseOut, String>
 pub async fn activate_license(core: State<'_, Core>, key: String) -> Result<LicenseOut, String> {
     let s = core.get()?;
     blocking(move || {
-        let app = lock_for_license(&s)?;
+        let mut app = lock_for_license(&s)?;
         let check = app.activate_license(&key)?;
-        remember_license(&s, &check, app.license_today());
+        let floor = app.license_today();
+        remember_license(&s, &mut app, &check, floor);
         Ok(license_out(&check))
     })
     .await
@@ -489,10 +559,11 @@ pub async fn activate_license(core: State<'_, Core>, key: String) -> Result<Lice
 pub async fn remove_license(core: State<'_, Core>) -> Result<LicenseOut, String> {
     let s = core.get()?;
     blocking(move || {
-        let app = lock_for_license(&s)?;
+        let mut app = lock_for_license(&s)?;
         app.remove_license()?;
         let check = app.license_status();
-        remember_license(&s, &check, app.license_today());
+        let floor = app.license_today();
+        remember_license(&s, &mut app, &check, floor);
         Ok(license_out(&check))
     })
     .await
@@ -551,13 +622,20 @@ pub async fn open_passage(
             .lock_within(Duration::from_secs(3))?
             .ok_or("Kairo is busy indexing; try again in a moment")?;
         let v: view::DocView = app.view_chunk(&chunk_id, &q)?;
+        app.mark_used([v.doc_id.as_str()]);
         Ok(ViewOut {
             openable: openable(&v.path, &v.status),
             path: app.relative_path(&v.path),
             doc_id: v.doc_id,
             title: v.title,
+            skip_reason: if v.status == "error" {
+                v.skip_reason
+                    .as_deref()
+                    .map(kairo_core::friendly::read_failure)
+            } else {
+                v.skip_reason
+            },
             status: v.status,
-            skip_reason: v.skip_reason,
             modified: v.modified,
             masked: v.masked,
             truncated: v.truncated,
@@ -656,6 +734,9 @@ struct ReportOut {
     secs: f64,
     skipped: Vec<(String, usize)>,
     name_only_reasons: Vec<(String, usize)>,
+    /// Files waiting for next period's allowance; files left out for their language.
+    waiting: usize,
+    language_locked: usize,
     /// First failures (relative path, reason); the full list is in `not_indexed`.
     failures: Vec<(String, String)>,
 }
@@ -678,7 +759,14 @@ impl From<&IndexReport> for ReportOut {
                 .iter()
                 .map(|(k, v)| (k.clone(), *v))
                 .collect(),
-            failures: r.rejected.iter().take(20).cloned().collect(),
+            waiting: r.waiting,
+            language_locked: r.language_locked,
+            failures: r
+                .rejected
+                .iter()
+                .take(20)
+                .map(|(path, why)| (path.clone(), kairo_core::friendly::read_failure(why)))
+                .collect(),
         }
     }
 }
@@ -752,9 +840,7 @@ fn start_indexing(handle: AppHandle, s: Arc<Shared>, folder: PathBuf) -> Result<
                     Ok(r) if r.embedded == 0 => break,
                     Ok(r) => done += r.embedded,
                     Err(e) => {
-                        warning = Some(format!(
-                            "Meaning-based search is unavailable ({e}); keyword search works."
-                        ));
+                        warning = Some(kairo_core::friendly::friendly(&format!("embeddings: {e}")));
                         break;
                     }
                 }
@@ -763,7 +849,13 @@ fn start_indexing(handle: AppHandle, s: Arc<Shared>, folder: PathBuf) -> Result<
             Ok(())
         };
         if let Err(e) = run() {
-            emit("error", 0, 0, Some(e), None);
+            emit(
+                "error",
+                0,
+                0,
+                Some(kairo_core::friendly::friendly(&e)),
+                None,
+            );
         }
         s.indexing.store(false, Ordering::SeqCst);
     });
@@ -864,8 +956,12 @@ pub async fn not_indexed(
             .into_iter()
             .map(|d| NotIndexed {
                 path: app.relative_path(&d.path),
+                reason: if d.status == "error" {
+                    kairo_core::friendly::read_failure(d.skip_reason.as_deref().unwrap_or_default())
+                } else {
+                    d.skip_reason.unwrap_or_default()
+                },
                 status: d.status,
-                reason: d.skip_reason.unwrap_or_default(),
             })
             .collect())
     })

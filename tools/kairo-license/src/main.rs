@@ -6,10 +6,13 @@
 //!       asked for the password) and DIR/license-signing.pub (build releases with
 //!       KAIRO_LICENSE_PUBKEY = its contents). KAIRO_LICENSE_PASSWORD supplies the password
 //!       non-interactively (automation only); --no-password skips encryption (tests, dev keys).
-//!   kairo-license issue --to NAME --plan beta|free|pro|teams|enterprise
+//!   kairo-license issue --to NAME --plan starter|plus|pro|beta|teams|enterprise
 //!                       [--email EMAIL] [--days N | --expires YYYY-MM-DD | --no-expiry]
+//!                       [--files N|unlimited] [--features a,b,…]
 //!                       [--note TEXT] [--dir DIR] [--db FILE]
-//!       Sign a key, record it in the ledger, print it.
+//!       Sign a key, record it in the ledger, print it. The plan sets the features and the
+//!       monthly file allowance (Starter 50, Plus 200, Pro 500); --files / --features override
+//!       them for one customer.
 //!   kairo-license list [--db FILE]
 //!   kairo-license revoke ID [--db FILE]
 //!   kairo-license export-revoked [--db FILE] [--out FILE]
@@ -103,6 +106,18 @@ fn open_db(path: &Path) -> Result<Connection, String> {
          );",
     )
     .map_err(|e| e.to_string())?;
+    // Ledgers made before key version 2 gain the plan-detail columns.
+    let has_files: bool = db
+        .prepare("SELECT 1 FROM pragma_table_info('licenses') WHERE name = 'files_per_month'")
+        .and_then(|mut st| st.exists([]))
+        .map_err(|e| e.to_string())?;
+    if !has_files {
+        db.execute_batch(
+            "ALTER TABLE licenses ADD COLUMN files_per_month INTEGER;
+             ALTER TABLE licenses ADD COLUMN features TEXT;",
+        )
+        .map_err(|e| e.to_string())?;
+    }
     Ok(db)
 }
 
@@ -223,9 +238,39 @@ fn issue(a: &Args) -> Result<(), String> {
             .unwrap_or(90);
         Some(date_in(days))
     };
+    let (default_features, default_files) = kairo_core::plan::plan_defaults(&plan);
+    let files_per_month: Option<u32> = match a.opts.get("files").map(|f| f.trim()) {
+        None => default_files,
+        Some("unlimited") => None,
+        Some(n) => Some(
+            n.parse()
+                .map_err(|_| "--files must be a number or `unlimited`")?,
+        ),
+    };
+    let features: Vec<String> = match a.opts.get("features") {
+        None => default_features.iter().map(|f| f.to_string()).collect(),
+        Some(list) => {
+            let fs: Vec<String> = list
+                .split(',')
+                .map(|f| f.trim().to_lowercase())
+                .filter(|f| !f.is_empty())
+                .collect();
+            if let Some(bad) = fs
+                .iter()
+                .find(|f| !kairo_core::plan::ALL_FEATURES.contains(&f.as_str()))
+            {
+                return Err(format!(
+                    "unknown feature `{bad}`; known: {}",
+                    kairo_core::plan::ALL_FEATURES.join(", ")
+                ));
+            }
+            fs
+        }
+    };
     let id = new_id()?;
     let payload = serde_json::json!({
-        "v": 1, "id": id, "licensee": licensee, "plan": plan, "issued": issued, "expires": expires,
+        "v": 2, "id": id, "licensee": licensee, "plan": plan, "issued": issued, "expires": expires,
+        "files_per_month": files_per_month, "features": features,
     })
     .to_string();
     let (sk, pk, pk_b64) = load_keys(a)?;
@@ -239,8 +284,9 @@ fn issue(a: &Args) -> Result<(), String> {
     }
     let db = open_db(&db_path(a))?;
     db.execute(
-        "INSERT INTO licenses (id, licensee, email, plan, issued, expires, key, note, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, strftime('%s','now'))",
+        "INSERT INTO licenses (id, licensee, email, plan, issued, expires, key, note, created_at,
+                               files_per_month, features)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, strftime('%s','now'), ?9, ?10)",
         params![
             id,
             licensee,
@@ -249,12 +295,15 @@ fn issue(a: &Args) -> Result<(), String> {
             issued,
             expires,
             key,
-            a.opts.get("note")
+            a.opts.get("note"),
+            files_per_month,
+            features.join(",")
         ],
     )
     .map_err(|e| e.to_string())?;
     println!(
-        "Issued {id} · {plan} · {licensee} · expires {}",
+        "Issued {id} · {plan} · {licensee} · {} files/month · expires {}",
+        files_per_month.map_or("unlimited".to_string(), |n| n.to_string()),
         expires.as_deref().unwrap_or("never")
     );
     println!("{key}");
@@ -264,17 +313,22 @@ fn issue(a: &Args) -> Result<(), String> {
 fn list(a: &Args) -> Result<(), String> {
     let db = open_db(&db_path(a))?;
     let mut st = db
-        .prepare("SELECT id, plan, licensee, issued, coalesce(expires,'never'), revoked FROM licenses ORDER BY created_at")
+        .prepare(
+            "SELECT id, plan, licensee, issued, coalesce(expires,'never'), revoked,
+                    coalesce(CAST(files_per_month AS TEXT), CASE WHEN features IS NULL THEN 'plan default' ELSE 'unlimited' END)
+             FROM licenses ORDER BY created_at",
+        )
         .map_err(|e| e.to_string())?;
     let rows = st
         .query_map([], |r| {
             Ok(format!(
-                "{}  {:<10} {:<28} issued {}  expires {}{}",
+                "{}  {:<10} {:<28} issued {}  expires {}  files/month {}{}",
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, String>(4)?,
+                r.get::<_, String>(6)?,
                 if r.get::<_, i64>(5)? == 1 {
                     "  REVOKED"
                 } else {
@@ -419,5 +473,38 @@ mod tests {
             ]))
             .is_err()
         );
+        issue(&args(&[
+            "issue", "--to", "Custom", "--plan", "plus", "--files", "300", "--dir", dir,
+        ]))
+        .unwrap();
+        assert!(
+            issue(&args(&[
+                "issue",
+                "--to",
+                "X",
+                "--plan",
+                "plus",
+                "--features",
+                "teleport",
+                "--dir",
+                dir,
+            ]))
+            .is_err()
+        );
+        let key: String = db
+            .query_row(
+                "SELECT key FROM licenses WHERE licensee = 'Custom'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        match license::check_key(&key, pk.trim(), &date_in(0)) {
+            Check::Active(l) => {
+                assert_eq!(l.files_per_month, Some(300));
+                assert!(l.features.iter().any(|f| f == "multilingual"));
+                assert!(!l.features.iter().any(|f| f == "local_ai"));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

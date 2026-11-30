@@ -58,6 +58,10 @@ pub struct IndexReport {
     pub secret_chunks: usize,
     pub worker_spawns: u32,
     pub secs: f64,
+    /// Files over this period's allowance: searchable by name, read in a later period.
+    pub waiting: usize,
+    /// Files left out because their content is Hindi or Gujarati (plan without them).
+    pub language_locked: usize,
 }
 
 struct Job {
@@ -68,6 +72,17 @@ struct Job {
     size: u64,
     mtime_ms: i64,
     prev_hash: Option<Vec<u8>>,
+    /// Needs a slot in this period's allowance (a new file on a plan with a limit).
+    charge: bool,
+    /// Already recorded as waiting with these size and date (no need to rewrite it).
+    was_waiting: bool,
+    /// A file that failed before and hasn't changed: tried again only with a spare slot.
+    retry_error: bool,
+    /// Content hash when this path was last charged (a removed file added back).
+    slot_hash: Option<Vec<u8>>,
+    /// A changed file charged in an earlier period (or before plans): counts again if its new
+    /// content is a different document.
+    recheck: bool,
 }
 
 enum Outcome {
@@ -223,6 +238,9 @@ impl App {
         };
         let mut jobs: Vec<Job> = Vec::new();
         let mut since_commit = 0usize;
+        // Plan rules (allowance.rs): the allowance period, and Hindi/Gujarati on Starter.
+        let period = self.period_now();
+        let multilingual = self.entitlements.has(crate::plan::MULTILINGUAL);
 
         for FileEntry {
             path,
@@ -247,9 +265,21 @@ impl App {
                 .store
                 .document_state(&doc_id)
                 .map_err(|e| e.to_string())?;
-            let unchanged_meta = state
-                .as_ref()
-                .is_some_and(|s| s.size == size && s.mtime_ms == mtime_ms);
+            // After an upgrade, files with passages left out for their language are read again.
+            let reread_lang = multilingual
+                && state.as_ref().is_some_and(|s| {
+                    s.status == "indexed"
+                        && s.skip_reason.as_deref() == Some(crate::allowance::LANG_PARTIAL)
+                });
+            let unchanged_meta = !reread_lang
+                && state
+                    .as_ref()
+                    .is_some_and(|s| s.size == size && s.mtime_ms == mtime_ms);
+            let has_reason = |r: &str| {
+                state
+                    .as_ref()
+                    .is_some_and(|s| s.status == "name_only" && s.skip_reason.as_deref() == Some(r))
+            };
             let kind = path
                 .extension()
                 .and_then(|e| e.to_str())
@@ -287,6 +317,31 @@ impl App {
                 rep.unchanged += 1;
                 continue;
             }
+            if !multilingual && unchanged_meta && has_reason(crate::allowance::LANG_REASON) {
+                rep.name_only += 1;
+                rep.language_locked += 1;
+                *rep.name_only_reasons
+                    .entry(crate::allowance::LANG_REASON.to_string())
+                    .or_default() += 1;
+                continue;
+            }
+            // A file counts once, in the period its content is first read (allowance.rs).
+            let slot = match &period {
+                Some(_) => self.slot(&doc_id)?,
+                None => None,
+            };
+            let indexed = state.as_ref().is_some_and(|s| s.status == "indexed");
+            let waiting = has_reason(crate::allowance::WAITING_REASON);
+            let charge = period.is_some()
+                && !indexed
+                && (waiting || slot.as_ref().is_none_or(|sl| sl.removed));
+            let recheck = indexed
+                && !reread_lang
+                && period
+                    .as_ref()
+                    .is_some_and(|(start, _, _)| slot.as_ref().is_none_or(|sl| sl.period < *start));
+            let retry_error = unchanged_meta && state.as_ref().is_some_and(|s| s.status == "error");
+            let was_waiting = unchanged_meta && waiting;
             if let Some(kind) = kind {
                 jobs.push(Job {
                     doc_id,
@@ -295,8 +350,73 @@ impl App {
                     kind,
                     size,
                     mtime_ms,
-                    prev_hash: state.and_then(|s| s.hash),
+                    prev_hash: if reread_lang {
+                        None
+                    } else {
+                        state.and_then(|s| s.hash)
+                    },
+                    charge,
+                    was_waiting,
+                    retry_error,
+                    slot_hash: slot.and_then(|sl| sl.removed.then_some(sl.hash).flatten()),
+                    recheck,
                 });
+            }
+        }
+
+        // Files that disappeared since the last run (first: an unused one frees its slot).
+        for (doc_id, _path) in std::mem::take(&mut existing) {
+            self.forget_document(&doc_id)?;
+            rep.deleted += 1;
+        }
+
+        // The allowance: new files are read newest first while slots remain; the rest wait
+        // (searchable by name) for the next period. Files that failed before go last, and keep
+        // their error when no slot is left.
+        let mut left = 0usize;
+        if let Some((start, _, limit)) = &period {
+            left = limit.saturating_sub(self.period_count(start)?) as usize;
+            let (mut charged, free): (Vec<Job>, Vec<Job>) =
+                jobs.into_iter().partition(|j| j.charge);
+            charged.sort_by(|a, b| {
+                a.retry_error
+                    .cmp(&b.retry_error)
+                    .then(b.mtime_ms.cmp(&a.mtime_ms))
+                    .then(a.rel.cmp(&b.rel))
+            });
+            jobs = free;
+            for j in charged {
+                if left > 0 {
+                    left -= 1;
+                    jobs.push(j);
+                    continue;
+                }
+                if j.retry_error {
+                    continue;
+                }
+                rep.waiting += 1;
+                if j.was_waiting {
+                    continue;
+                }
+                let title = j
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let doc = NewDocument {
+                    id: j.doc_id.clone(),
+                    source_id: source_id.clone(),
+                    path: j.path.to_string_lossy().to_string(),
+                    title: title.clone(),
+                    mime: None,
+                    size: j.size,
+                    mtime_ms: j.mtime_ms,
+                    content_hash: None,
+                    status: "name_only".into(),
+                    skip_reason: Some(crate::allowance::WAITING_REASON.into()),
+                };
+                self.write_doc(&doc, &[name_chunk(&j.doc_id, &title, &j.rel)])?;
+                since_commit += 1;
             }
         }
 
@@ -399,10 +519,62 @@ impl App {
                             }
                         })
                         .collect();
-                    rep.chunks_written += chunks.len();
-                    chunks.push(name_chunk(&job.doc_id, &title, &job.rel));
-                    self.write_doc(&doc, &chunks)?;
-                    rep.parsed += 1;
+                    // Hindi/Gujarati passages stay out on a plan without those languages.
+                    let before = chunks.len();
+                    if !multilingual {
+                        chunks.retain(|c| !crate::plan::is_mostly_indic(&c.text));
+                    }
+                    if !chunks.is_empty() && chunks.len() < before {
+                        doc.skip_reason = Some(crate::allowance::LANG_PARTIAL.into());
+                    }
+                    // A changed file whose text is now a different document counts again.
+                    let replaced = job.recheck && !chunks.is_empty() && {
+                        let old = self.document_text(&job.doc_id)?;
+                        let new: Vec<&str> = chunks.iter().map(|c| c.text.as_str()).collect();
+                        crate::allowance::is_new_content(&old, &new.join("\n"))
+                    };
+                    if replaced && left == 0 {
+                        // No slot left: it waits like any new file.
+                        rep.waiting += 1;
+                        doc.content_hash = None;
+                        doc.status = "name_only".into();
+                        doc.skip_reason = Some(crate::allowance::WAITING_REASON.into());
+                        self.write_doc(&doc, &[name_chunk(&job.doc_id, &title, &job.rel)])?;
+                    } else if chunks.is_empty() && before > 0 {
+                        doc.content_hash = None;
+                        doc.status = "name_only".into();
+                        doc.skip_reason = Some(crate::allowance::LANG_REASON.into());
+                        rep.name_only += 1;
+                        rep.language_locked += 1;
+                        *rep.name_only_reasons
+                            .entry(crate::allowance::LANG_REASON.to_string())
+                            .or_default() += 1;
+                        self.write_doc(&doc, &[name_chunk(&job.doc_id, &title, &job.rel)])?;
+                    } else {
+                        rep.chunks_written += chunks.len();
+                        let has_text = !chunks.is_empty();
+                        if !has_text {
+                            // Nothing to read (a scan without OCR, an empty file): not counted.
+                            doc.skip_reason = Some(crate::allowance::NO_TEXT_REASON.into());
+                        }
+                        chunks.push(name_chunk(&job.doc_id, &title, &job.rel));
+                        self.write_doc(&doc, &chunks)?;
+                        if let Some((start, _, _)) = &period
+                            && has_text
+                        {
+                            let hash = doc.content_hash.as_deref().unwrap_or_default();
+                            if job.charge && job.slot_hash.as_deref() == Some(hash) {
+                                // The same file added back: it already counted.
+                                self.restore_slot(&job.doc_id)?;
+                            } else if job.charge {
+                                self.charge(&job.doc_id, start, hash)?;
+                            } else if replaced {
+                                left -= 1;
+                                self.charge(&job.doc_id, start, hash)?;
+                            }
+                        }
+                        rep.parsed += 1;
+                    }
                 }
             }
             since_commit += 1;
@@ -419,19 +591,33 @@ impl App {
             }
         }
 
-        // Files that disappeared since the last run.
-        for (doc_id, _path) in existing {
-            self.forget_document(&doc_id)?;
-            rep.deleted += 1;
-        }
         self.commit_deletions(rep.deleted)?;
         rep.secs = t0.elapsed().as_secs_f64();
         Ok(rep)
     }
 
+    /// The text Kairo holds for a document (its passages, file name excluded).
+    fn document_text(&self, doc_id: &str) -> Result<String, String> {
+        let mut st = self
+            .store
+            .conn()
+            .prepare("SELECT text FROM chunks WHERE document_id = ?1 AND id NOT LIKE '%:name' ORDER BY ord")
+            .map_err(|e| e.to_string())?;
+        let rows = st
+            .query_map([doc_id], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut out = String::new();
+        for r in rows {
+            out.push_str(&r.map_err(|e| e.to_string())?);
+            out.push('\n');
+        }
+        Ok(out)
+    }
+
     /// Remove one document everywhere: store rows (lineage cascade), its file-name chunk,
     /// keyword-index entries and vectors. Call [`App::commit_deletions`] afterwards.
     fn forget_document(&mut self, doc_id: &str) -> Result<(), String> {
+        self.release_slot(doc_id)?;
         self.store
             .delete_document(doc_id)
             .map_err(|e| e.to_string())?;

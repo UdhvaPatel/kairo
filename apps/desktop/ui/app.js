@@ -53,7 +53,61 @@ const state = {
   modalResolve: null,
   modalReturn: null,
   devShown: false,
+  // Plan (new_feature.md): the licence, its features and this month's file allowance.
+  plan: null,
+  features: [],
+  usage: null,
+  autoRead: false,
+  readQueue: [],
+  reindexing: false,
 };
+
+// ------------------------------------------------------------------ plans
+const PLANS = [
+  { id: "starter", name: "Starter", files: 50, tag: "Try Kairo on your own files" },
+  { id: "plus", name: "Plus", files: 200, tag: "Daily work, with cited answers" },
+  { id: "pro", name: "Pro", files: 500, tag: "Everything, fully offline" },
+];
+// [feature, first plan that includes it]
+const PLAN_ROWS = [
+  ["Instant search and search by meaning", "starter"],
+  ["Built-in viewer, passage highlighted", "starter"],
+  ["English", "starter"],
+  ["Privacy dashboard, Offline mode, encryption", "starter"],
+  ["Hindi and Gujarati", "plus"],
+  ["Better ranking", "plus"],
+  ["Ask, with your own Cloud AI key", "plus"],
+  ["Answers checked sentence by sentence", "plus"],
+  ["Answers written on this computer", "pro"],
+  ["Advanced features as they ship", "pro"],
+];
+const PLAN_RANK = { starter: 0, free: 0, plus: 1, pro: 2, beta: 2 };
+const LEGAL = [
+  ["Local answer engine (Pro)", "Built with Llama. Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved."],
+  ["Meaning search engine", "Based on multilingual-e5-small, MIT License."],
+  ["Answer ranking engine", "Based on gte-multilingual-reranker-base, Apache License 2.0."],
+  ["Open-source software", "Kairo uses Tauri, SQLite and SQLCipher, Tantivy, ONNX Runtime, llama.cpp and other open-source components under the MIT, Apache-2.0 and BSD licences. Their full texts are in THIRD_PARTY_LICENSES, installed with Kairo."],
+];
+
+function has(feature) {
+  return (state.features || []).includes(feature);
+}
+function canAsk() {
+  return has("ask_cloud") || has("local_ai");
+}
+/** "2026-12-29" → "29 Dec" in the user's language. */
+function shortDate(iso) {
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+function longDate(iso) {
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+function setRing(node, frac) {
+  const f = Number.isFinite(frac) ? Math.max(0, Math.min(1, frac)) : 0;
+  node.style.setProperty("--p", String(Math.round(f * 100)));
+}
 
 // ------------------------------------------------------------------ helpers
 
@@ -280,7 +334,12 @@ function devHooks(s) {
   if (state.devShown) return;
   state.devShown = true;
   const tabs = { results: "search", chat: "ask", privacy: "privacy", settings: "settings", library: "library", search: "search", ask: "ask" };
-  if (s.dev_tab && tabs[s.dev_tab]) show(tabs[s.dev_tab], { focus: false });
+  const [devTab, devSec] = (s.dev_tab || "").split(":");
+  if (devTab === "settings" && devSec) {
+    openSettings(devSec);
+    setTimeout(() => $(`sec-${devSec}`)?.scrollIntoView({ block: "start" }), 2500); // after it loads
+  }
+  else if (tabs[devTab]) show(tabs[devTab], { focus: false });
   if (s.dev_query) {
     const q = s.dev_query;
     setTimeout(() => {
@@ -297,6 +356,11 @@ function devHooks(s) {
 }
 
 function renderStatus(s) {
+  state.features = s.features || [];
+  state.usage = s.usage || null;
+  renderUsage(s);
+  applyPlan();
+  maybeReadWaiting(s);
   // Library
   const list = $("folders");
   clear(list);
@@ -361,7 +425,7 @@ function renderStatus(s) {
   $("searchEmptyTitle").textContent = none ? "Add a folder to begin" : "What are you looking for?";
   $("searchEmptyText").textContent = none
     ? "Kairo searches the folders you choose, on this computer. Your files are never moved or changed."
-    : `Search ${plural(s.documents, "document")} by words and by meaning. Press Enter to ask it as a question instead.`;
+    : `Search ${plural(s.documents, "document")} by words and by meaning.${canAsk() ? " Press Enter to ask it as a question instead." : ""}`;
   $("emptyAdd").hidden = !none;
 
   // Sidebar health
@@ -374,16 +438,23 @@ function renderStatus(s) {
     health.appendChild(li);
   };
   if (s.pending_vectors > 0) item("amber", `Understanding ${plural(s.pending_vectors, "passage")}`, "Meaning-based search improves as this finishes; keyword search works now.");
-  item(s.local_ai ? "warn" : "ok", s.local_ai ? "Local AI unavailable" : "Local AI ready", s.local_ai || "Answers are written on this computer.");
-  item(s.cloud_key && !s.offline ? "ok" : "", s.offline ? "Cloud AI off (offline)" : s.cloud_key ? `Cloud AI: ${s.cloud_provider}` : "Cloud AI not set up");
+  if (has("local_ai")) item(s.local_ai ? "warn" : "ok", s.local_ai ? "Local AI unavailable" : "Local AI ready", s.local_ai || "Answers are written on this computer.");
+  if (has("ask_cloud")) item(s.cloud_key && !s.offline ? "ok" : "", s.offline ? "Cloud AI off (offline)" : s.cloud_key ? `Cloud AI: ${s.cloud_provider}` : "Cloud AI not set up");
   item(s.database_encrypted ? "ok" : "warn", s.database_encrypted ? "Encrypted on disk" : "Database not encrypted (dev build)");
   $("offlineBadge").hidden = !s.offline;
 
   // Composer engine toggle
   const cloud = $("cloud");
   const usable = s.cloud_key && !s.offline;
-  cloud.disabled = !usable;
-  if (!usable) cloud.checked = false;
+  $("cloudLabel").hidden = !has("ask_cloud");
+  if (has("ask_cloud") && !has("local_ai")) {
+    // Plus: answers always come from Cloud AI.
+    cloud.checked = true;
+    cloud.disabled = true;
+  } else {
+    cloud.disabled = !usable || !has("ask_cloud");
+    if (cloud.disabled) cloud.checked = false;
+  }
   $("cloudText").textContent = s.cloud_key ? `Cloud AI · ${s.cloud_provider}` : "Cloud AI";
   updateEngineNote();
 }
@@ -393,6 +464,23 @@ function updateEngineNote() {
   const note = $("engineNote");
   clear(note);
   if (!s) return;
+  const addKey = () => {
+    const b = el("button", "link", "Add a cloud key");
+    b.type = "button";
+    b.addEventListener("click", () => openSettings("cloud"));
+    note.appendChild(b);
+  };
+  if (has("ask_cloud") && !has("local_ai")) {
+    if (s.offline) {
+      note.textContent = "Offline mode is on. On your plan, answers come from Cloud AI: turn Offline mode off to ask.";
+    } else if (!s.cloud_key) {
+      note.appendChild(document.createTextNode("Answers use your Cloud AI key. "));
+      addKey();
+    } else {
+      note.textContent = `The question and a few redacted passages go to ${s.cloud_provider}.`;
+    }
+    return;
+  }
   if (s.offline) {
     note.textContent = "Offline mode: answers are written on this computer.";
   } else if (!s.cloud_key) {
@@ -408,6 +496,167 @@ function updateEngineNote() {
   }
 }
 
+/** Sidebar plan chip and the Library allowance card. */
+function renderUsage(s) {
+  const u = s.usage;
+  const chip = $("planChip");
+  chip.hidden = !s.plan_name || s.plan === "none";
+  $("planName").textContent = s.plan_name || "";
+  const card = $("limitCard");
+  if (!u) {
+    $("planUse").textContent = "Unlimited files";
+    setRing($("ringFg"), 0);
+    chip.classList.remove("full");
+    chip.setAttribute("aria-label", `${s.plan_name} plan, unlimited files. Open plan settings`);
+    card.hidden = true;
+    return;
+  }
+  const frac = u.limit ? u.used / u.limit : 1;
+  const full = u.remaining === 0;
+  const resets = shortDate(u.resets);
+  $("planUse").textContent = `${u.used.toLocaleString()} / ${u.limit.toLocaleString()} files`;
+  chip.title = `${u.used.toLocaleString()} of ${u.limit.toLocaleString()} new files this month · resets ${resets}`;
+  chip.setAttribute("aria-label", `${s.plan_name} plan, ${chip.title}. Open plan settings`);
+  setRing($("ringFg"), frac);
+  chip.classList.toggle("full", full);
+  card.hidden = false;
+  card.classList.toggle("full", full);
+  setRing($("limRing"), frac);
+  const next = PLANS.find((p) => p.files > u.limit);
+  if (full) {
+    $("limTitle").textContent = `You've used this month's ${u.limit.toLocaleString()} files`;
+    const waiting = u.waiting ? ` ${plural(u.waiting, "file")} ${u.waiting === 1 ? "is" : "are"} waiting, searchable by name.` : "";
+    $("limText").textContent = `Files you add now are read on ${resets}${next ? `, or move to ${next.name} for ${next.files} a month` : ""}.${waiting}`;
+    $("limPlan").textContent = next ? `See ${next.name}` : "See plans";
+  } else {
+    $("limTitle").textContent = `${u.used.toLocaleString()} of ${u.limit.toLocaleString()} new files this month`;
+    $("limText").textContent = `${plural(u.remaining, "file")} left · resets on ${resets}. Files you've already added stay searchable.`;
+    $("limPlan").textContent = "See plans";
+  }
+}
+
+/** What the plan shows: Ask only when the plan answers questions, Cloud AI only when it uses it. */
+function applyPlan() {
+  const ask = canAsk();
+  $("navAsk").hidden = !ask;
+  if (!ask && state.view === "ask") show("search", { focus: false });
+  $("sbHintText").textContent = ask ? "asks" : "opens the top result";
+  $("keyEnter").textContent = ask ? "Ask as a question" : "Open the top result";
+  $("snCloud").hidden = !has("ask_cloud");
+  $("sec-cloud").hidden = !has("ask_cloud");
+  const cur = document.querySelector('.nav-item[aria-current="page"]');
+  if (cur && state.introDone) moveNavInk(cur);
+  renderPlanCard();
+}
+
+/** Settings → Plan: current plan, this month's files, and the three plans side by side. */
+function renderPlanCard() {
+  const lic = state.plan || {};
+  const u = state.usage;
+  $("plName").textContent = lic.state === "active" ? lic.plan_name : "Not activated";
+  $("plRing").parentElement.classList.toggle("full", Boolean(u && u.remaining === 0));
+  if (u) {
+    setRing($("plRing"), u.limit ? u.used / u.limit : 1);
+    $("plCount").textContent = `${u.used.toLocaleString()} of ${u.limit.toLocaleString()} files`;
+    $("plReset").textContent = `New files this month · resets ${shortDate(u.resets)}`;
+  } else {
+    setRing($("plRing"), 0);
+    $("plCount").textContent = lic.state === "active" ? "Unlimited files" : "";
+    $("plReset").textContent = "";
+  }
+  const box = $("plans");
+  clear(box);
+  const cur = PLAN_RANK[lic.plan];
+  PLANS.forEach((p, i) => {
+    const col = el("div", cur === i ? "plan-col current" : "plan-col");
+    col.setAttribute("role", "listitem");
+    const head = el("div", "pc-head");
+    head.appendChild(el("b", "pc-name", p.name));
+    if (cur === i) head.appendChild(el("span", "pc-badge", "Your plan"));
+    col.appendChild(head);
+    col.appendChild(el("p", "pc-tag", p.tag));
+    col.appendChild(el("p", "pc-files", `${p.files} new files a month`));
+    const ul = el("ul");
+    for (const [label, from] of PLAN_ROWS) {
+      const ok = PLAN_RANK[from] <= i;
+      const li = el("li", ok ? "yes" : "no", label);
+      if (!ok) li.appendChild(el("span", "sr", " (not included)"));
+      ul.appendChild(li);
+    }
+    col.appendChild(ul);
+    box.appendChild(col);
+  });
+}
+
+/** In a new period, read the files that waited for the allowance (once per session). */
+function maybeReadWaiting(s) {
+  const u = s.usage;
+  if (state.autoRead || !u || !u.waiting || !u.remaining || s.indexing || !s.folders.length) return;
+  state.autoRead = true;
+  queueReindex(s.folders.map((f) => f.id));
+}
+/** Re-index folders one after another. Joins a queue already running instead of starting a
+ *  second indexing run (the core indexes one folder at a time). */
+function queueReindex(ids) {
+  const running = state.reindexing || (state.status && state.status.indexing);
+  for (const id of ids) if (!state.readQueue.includes(id)) state.readQueue.push(id);
+  if (!running) nextReindex();
+}
+function nextReindex() {
+  const id = state.readQueue.shift();
+  state.reindexing = Boolean(id);
+  if (id) {
+    reindex(id).then((ok) => {
+      if (ok) return;
+      state.reindexing = false; // no progress events will come: try the next folder
+      if (state.readQueue.length) setTimeout(nextReindex, 300);
+    });
+  }
+}
+
+function showLegal() {
+  const rows = LEGAL.map(([name, text]) => {
+    const li = el("li");
+    li.appendChild(el("div", null, name));
+    li.appendChild(el("div", "why", text));
+    return li;
+  });
+  modal({ title: "Legal notices", text: "Kairo is built with these engines and open-source components.", rows });
+}
+
+async function applyPlanKey(e) {
+  e.preventDefault();
+  const key = $("planKey").value.trim();
+  const msg = $("planKeyMsg");
+  msg.className = "pv-msg";
+  if (!key) {
+    msg.textContent = "Paste the new licence key first.";
+    msg.classList.add("err");
+    return;
+  }
+  const hadLanguages = has("multilingual");
+  $("planKeyBtn").disabled = true;
+  msg.textContent = "";
+  try {
+    const lic = await invoke("activate_license", { key });
+    $("planKey").value = "";
+    applyLicense(lic);
+    msg.textContent = `You're on ${lic.plan_name} now.`;
+    msg.classList.add("ok");
+    toast(`Plan updated · ${lic.plan_name}`);
+    await refreshStatus();
+    // Hindi and Gujarati passages left out before are read now.
+    const folders = state.status ? state.status.folders : [];
+    if (!hadLanguages && has("multilingual") && folders.length) queueReindex(folders.map((f) => f.id));
+    if (state.view === "settings") refreshModels(state.status ? state.status.offline : false);
+  } catch (err) {
+    msg.textContent = errText(err);
+    msg.classList.add("err");
+  } finally {
+    $("planKeyBtn").disabled = false;
+  }
+}
+
 async function showNotIndexed(folder) {
   let rows;
   try {
@@ -415,7 +664,7 @@ async function showNotIndexed(folder) {
     rows = items.map((r) => {
       const li = el("li", r.status === "error" ? "err" : null);
       li.appendChild(el("div", null, r.path));
-      li.appendChild(el("div", "why", r.status === "error" ? `Could not read: ${r.reason}` : `Name only: ${r.reason}`));
+      li.appendChild(el("div", "why", r.status === "error" ? r.reason : `Name only: ${r.reason}`));
       return li;
     });
     if (!rows.length) rows = [el("li", "why", "Nothing to show.")];
@@ -440,16 +689,26 @@ async function addFolder() {
 async function reindex(id) {
   try {
     await invoke("reindex", { folderId: id });
+    return true;
   } catch (e) {
     showFatal(errText(e));
+    return false;
   }
 }
 
 async function removeFolder(folder, li) {
   const name = baseName(folder.path);
+  const u = state.status && state.status.usage;
+  let allowance = "";
+  if (u && (folder.used || folder.refundable)) {
+    const parts = [];
+    if (folder.refundable) parts.push(`${plural(folder.refundable, "file")} you haven't searched yet go back to this month's allowance`);
+    if (folder.used) parts.push(`${plural(folder.used, "file")} already appeared in results or answers, so ${folder.used === 1 ? "it still counts" : "they still count"} toward this month's ${u.limit.toLocaleString()}`);
+    allowance = ` ${parts.join(". ")}.`;
+  }
   const yes = await modal({
     title: `Remove “${name}”?`,
-    text: `Kairo stops searching this folder and permanently deletes its index of ${plural(folder.documents, "file")} from this computer. The files themselves are not touched, and you can add the folder again any time.`,
+    text: `Kairo stops searching this folder and permanently deletes its index of ${plural(folder.documents, "file")} from this computer. The files themselves are not touched, and you can add the folder again any time.${allowance}`,
     ok: "Remove folder",
   });
   if (!yes) return;
@@ -513,12 +772,16 @@ function onIndexProgress(ev) {
     mini.hidden = true;
     refreshStatus();
     if (state.query) runSearch(state.query);
+    state.reindexing = false;
+    if (state.readQueue.length) setTimeout(nextReindex, 300);
   } else if (p.phase === "error") {
     frac = 0;
     $("progTitle").textContent = "Indexing stopped";
     text.textContent = p.message;
     mini.hidden = true;
     refreshStatus();
+    state.reindexing = false;
+    if (state.readQueue.length) setTimeout(nextReindex, 300);
   }
   setBar(wrap, bar, frac);
   setBar(miniBar, $("imBar"), frac);
@@ -535,6 +798,10 @@ function renderReport(r) {
   clear(box);
   box.appendChild(el("p", null, `${plural(r.files_seen, "file")} found · ${r.parsed.toLocaleString()} read · ${r.unchanged.toLocaleString()} unchanged · ${r.deleted.toLocaleString()} removed`));
   if (r.secret_chunks) box.appendChild(el("p", null, `${plural(r.secret_chunks, "passage")} contain secrets; they are masked everywhere.`));
+  if (r.waiting) {
+    const resets = state.usage ? ` on ${shortDate(state.usage.resets)}` : " next month";
+    box.appendChild(el("p", "report-wait", `${plural(r.waiting, "file")} will be read${resets}: this month's file limit is reached. Their names are searchable now.`));
+  }
   const group = (title, rows) => {
     if (!rows.length) return;
     box.appendChild(el("p", null, title));
@@ -598,7 +865,7 @@ function renderHits(out) {
   }
   info.textContent = out.hits.length
     ? `${plural(out.hits.length, "result")} · ${out.ms} ms${out.note ? " · " + out.note : ""}`
-    : `No matching files.${out.note ? " " + out.note : ""} Press Enter to ask anyway.`;
+    : `No matching files.${out.note ? " " + out.note : ""}${canAsk() ? " Press Enter to ask anyway." : ""}`;
   const terms = queryTerms(state.query);
   out.hits.forEach((h, i) => {
     const li = el("li");
@@ -889,7 +1156,8 @@ function renderView(v) {
   $("vShow").hidden = false;
   const notes = [];
   if (v.status === "name_only") notes.push(`Only the file name is searchable: ${v.skip_reason || "content not read"}.`);
-  if (v.status === "error") notes.push(`Kairo could not read this file: ${v.skip_reason || "unknown error"}.`);
+  if (v.status === "error") notes.push(v.skip_reason || "Kairo couldn't read this file.");
+  if (v.status === "indexed" && v.skip_reason) notes.push(`${v.skip_reason}.`);
   if (v.masked) notes.push(`Secrets in ${plural(v.masked, "passage")} are masked.`);
   if (v.truncated) notes.push("This document is long; the viewer shows the first part.");
   const note = $("vNote");
@@ -953,7 +1221,6 @@ async function refreshPrivacy() {
   const dl = $("dataFacts");
   clear(dl);
   fact(dl, "Data folder", p.data_dir);
-  fact(dl, "Models folder", p.models_dir);
   fact(dl, "Search index & vectors", "Encrypted (XChaCha20-Poly1305)", "good");
   fact(dl, "Database", p.database_encrypted ? "Encrypted (SQLCipher)" : "Not encrypted (development build)", p.database_encrypted ? "good" : "bad");
   const sys = p.system;
@@ -1043,9 +1310,10 @@ async function refreshSettings() {
   const p = await refreshPrivacy();
   await refreshProviders(p ? p.offline : false);
   if (!p) return;
-  // This computer
+  // This computer (advice about answers written locally: only on plans that include them)
   const box = $("systemBox");
   clear(box);
+  box.hidden = !has("local_ai");
   const sys = p.system;
   if (!sys) {
     box.appendChild(el("p", "muted", "Checking your hardware…"));
@@ -1308,10 +1576,13 @@ async function refreshModels(offline) {
     const li = el("li");
     li.dataset.key = m.key;
     const info = el("div");
-    info.appendChild(el("div", "m-name", m.purpose || m.key));
-    info.appendChild(el("div", "m-meta", `${m.key} · ${size(m.total)} · ${m.license}`));
+    info.appendChild(el("div", "m-name", m.name));
+    info.appendChild(el("div", "m-meta", `${m.purpose} · ${size(m.total)}`));
     li.appendChild(info);
-    if (m.installed) {
+    if (!m.included) {
+      li.classList.add("locked");
+      li.appendChild(el("span", "m-lock", `${m.required_plan} plan required`));
+    } else if (m.installed) {
       const ok = el("span", "m-ok");
       ok.appendChild(icon("iCheck"));
       ok.appendChild(document.createTextNode("Installed"));
@@ -1363,7 +1634,7 @@ function onModelProgress(ev) {
   } else if (p.phase === "done" || p.phase === "error") {
     downloads.delete(p.key);
     if (p.phase === "error") showFatal(`Download failed: ${p.message}`);
-    else toast("Model downloaded and verified");
+    else toast("Engine downloaded and verified");
     refreshModels(false);
     refreshStatus();
   }
@@ -1418,7 +1689,7 @@ async function checkLicense() {
 }
 
 function lockReason(lic) {
-  if (lic.state === "expired") return `Your licence expired on ${lic.expires}. Paste a new key to continue.`;
+  if (lic.state === "expired") return `Your licence expired on ${longDate(lic.expires)}. Paste a new key to continue.`;
   if (lic.state === "invalid" || lic.state === "unconfigured" || lic.state === "error") return lic.message || "";
   return "";
 }
@@ -1426,13 +1697,17 @@ function lockReason(lic) {
 function applyLicense(lic) {
   state.licenseChecked = true;
   state.licensed = lic.state === "active";
+  state.plan = lic;
   const info = $("licInfo");
   if (state.licensed) {
-    const plan = lic.plan ? lic.plan[0].toUpperCase() + lic.plan.slice(1) : "";
-    info.textContent = `${plan} licence${lic.licensee ? ` for ${lic.licensee}` : ""} · ${lic.expires ? `valid until ${lic.expires}` : "no expiry"}`;
+    state.features = lic.features || [];
+    info.textContent = `${lic.licensee ? `For ${lic.licensee} · ` : ""}${lic.expires ? `valid until ${longDate(lic.expires)}` : "no expiry"}`;
   } else {
-    info.textContent = "Not activated";
+    state.features = [];
+    state.usage = null;
+    info.textContent = "Enter a licence key to use Kairo.";
   }
+  applyPlan();
   const usable = lic.state !== "unconfigured" && lic.state !== "error";
   $("actKey").disabled = !usable;
   $("actBtn").disabled = !usable;
@@ -1549,10 +1824,21 @@ function start() {
   });
 
   $("q").addEventListener("input", onInput);
-  $("searchForm").addEventListener("submit", (e) => {
+  $("searchForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const q = $("q").value.trim();
     if (!q) return;
+    if (!canAsk()) {
+      // Plans without Ask: Enter opens the top result of exactly what was typed.
+      clearTimeout(searchTimer);
+      state.query = q;
+      await runSearch(q);
+      if ($("q").value.trim() !== q) return; // typing went on meanwhile
+      const top = $("hits").querySelector(".hit");
+      if (top) top.click();
+      else toast("No matching files.");
+      return;
+    }
     if (state.asking) {
       show("ask", { focus: false });
       toast("Kairo is still answering the previous question. Stop it or wait a moment.");
@@ -1622,6 +1908,10 @@ function start() {
     }
   });
   $("licRemove").addEventListener("click", removeLicense);
+  $("planKeyForm").addEventListener("submit", applyPlanKey);
+  $("planChip").addEventListener("click", () => openSettings("plan"));
+  $("limPlan").addEventListener("click", () => openSettings("plan"));
+  $("legalBtn").addEventListener("click", showLegal);
 
   show("search", { focus: false });
   $("app").inert = true; // until the licence is checked

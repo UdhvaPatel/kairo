@@ -758,3 +758,68 @@ body.ready.entering .main { animation: fadeUp .6s var(--ease) .18s both; }
   animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
 }
 :root[data-motion="reduced"] .app { opacity: 1; }
+
+/* ================================================================== plan (new_feature.md §7) */
+/* Usage ring: --p (0–100) is set through the CSSOM. */
+.ring { width: 36px; height: 36px; flex: none; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 3.2; }
+.ring-bg { stroke: var(--line-2); }
+.ring-fg { stroke: var(--amber); stroke-linecap: round; stroke-dasharray: var(--p, 0) 100; transition: stroke-dasharray .9s var(--ease); }
+.full .ring-fg { stroke: var(--warn); }
+
+.plan-chip {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow-1);
+  cursor: pointer; transition: border-color .2s, transform .2s var(--ease);
+}
+.plan-chip:hover { border-color: var(--line-2); transform: translateY(-1px); }
+.plan-chip .ring { width: 30px; height: 30px; }
+.pchip-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pchip-text b { font: 400 16px/1.1 var(--serif); letter-spacing: -.005em; }
+.pchip-text span { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.limit-card { display: flex; align-items: center; gap: 16px; padding: 16px 20px; }
+.limit-card .ring { width: 42px; height: 42px; }
+.lim-text { flex: 1; min-width: 0; }
+.lim-text b { font: 400 18px/1.25 var(--serif); letter-spacing: -.005em; }
+.lim-text p { font-size: 13px; color: var(--text-2); margin-top: 3px; line-height: 1.5; }
+.limit-card.full { border-color: color-mix(in srgb, var(--warn) 30%, var(--line)); background: linear-gradient(0deg, var(--warn-soft), var(--warn-soft)), var(--surface); }
+
+.plan-card { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; }
+.pl-label { display: block; font: 600 10.5px/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.pl-name { display: block; font: 400 34px/1.05 var(--serif); letter-spacing: -.015em; }
+.pl-main p { font-size: 13px; margin-top: 6px; }
+.pl-meter { display: flex; align-items: center; gap: 14px; }
+.pl-meter .ring { width: 56px; height: 56px; }
+.pl-meter .ring circle { stroke-width: 2.6; }
+.pl-meter b { display: block; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pl-meter span { display: block; font-size: 12px; margin-top: 2px; }
+
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.plan-col { position: relative; padding: 18px 18px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-1); }
+.plan-col.current { border-color: color-mix(in srgb, var(--amber) 65%, var(--line)); box-shadow: 0 0 0 3px var(--amber-soft), var(--shadow-2); }
+.pc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pc-name { font: 400 22px/1.15 var(--serif); letter-spacing: -.01em; }
+.pc-badge { font: 600 10px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; padding: 5px 8px; border-radius: 99px; background: var(--amber-soft); color: var(--amber-ink); white-space: nowrap; }
+.pc-tag { font-size: 12.5px; color: var(--text-2); margin-top: 4px; min-height: 2.6em; }
+.pc-files { font-size: 13px; font-weight: 600; margin: 10px 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.plan-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.plan-col li { position: relative; padding-left: 20px; font-size: 12.5px; line-height: 1.4; color: var(--text); }
+.plan-col li::before { content: ""; position: absolute; left: 2px; top: .45em; width: 9px; height: 5px; border-left: 1.6px solid var(--ok); border-bottom: 1.6px solid var(--ok); transform: rotate(-45deg); }
+.plan-col li.no { color: var(--muted); }
+.plan-col li.no::before { top: .65em; width: 8px; height: 0; border-left: 0; border-bottom: 1.4px solid var(--muted); transform: none; }
+
+.plan-key { display: flex; flex-direction: column; gap: 10px; }
+.plan-key .act-key { min-height: 72px; }
+
+.models li.locked .m-name, .models li.locked .m-meta { opacity: .55; }
+.m-lock { font: 600 11px/1 var(--sans); letter-spacing: .02em; padding: 6px 9px; border-radius: 99px; background: var(--amber-soft); color: var(--amber-ink); white-space: nowrap; }
+.report-wait { color: var(--warn); }
+
+@media (max-width: 860px) {
+  .plan-chip { justify-content: center; padding: 6px; }
+  .pchip-text { display: none; }
+}
+@media (max-width: 1100px) { .plans { grid-template-columns: 1fr; } .pc-tag { min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { .ring-fg { transition: none; } }
+:root[data-motion="reduced"] .ring-fg { transition: none; }

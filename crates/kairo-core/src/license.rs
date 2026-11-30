@@ -1,8 +1,9 @@
 //! Licence keys (ADR-0019). Checked **on this computer**: no network, no account.
 //!
 //! A key is `KAIRO1-<payload>.<signature>`, both base64url:
-//! - payload: JSON `{"v":1,"id","licensee","plan","issued","expires"}` (dates `YYYY-MM-DD`,
-//!   `expires` may be null);
+//! - payload: JSON `{"v":2,"id","licensee","plan","issued","expires","files_per_month",
+//!   "features"}` (dates `YYYY-MM-DD`, `expires` and `files_per_month` may be null; version-1
+//!   keys have no `features`/`files_per_month` and get their plan's defaults, `plan.rs`);
 //! - signature: the minisign signature text over the exact payload bytes, made with Kairo's
 //!   licence signing key (`tools/kairo-license`, kept by the founder, never in the repo).
 //!
@@ -23,7 +24,15 @@ const LAST_SEEN: &str = "license_last_seen";
 const EXPIRED_IDS: &str = "license_expired_ids";
 const DEV_PUBKEY: &str = include_str!("../../../config/license_pubkey.dev.txt");
 const REVOKED: &str = include_str!("../../../config/license_revoked.txt");
-pub const PLANS: &[&str] = &["beta", "free", "pro", "teams", "enterprise"];
+pub const PLANS: &[&str] = &[
+    "starter",
+    "plus",
+    "pro",
+    "beta",
+    "free",
+    "teams",
+    "enterprise",
+];
 /// Shown when a feature is used without a valid licence.
 pub const NOT_ACTIVATED: &str = "Kairo isn't activated. Enter your licence key to start.";
 
@@ -34,6 +43,10 @@ pub struct License {
     pub plan: String,
     pub issued: String,
     pub expires: Option<String>,
+    /// Features this key unlocks (`plan.rs` ids).
+    pub features: Vec<String>,
+    /// New files per allowance period; `None` = unlimited.
+    pub files_per_month: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,14 +159,48 @@ pub fn check_key(key: &str, pubkey: &str, today: &str) -> Check {
         return Check::Invalid("This licence key is damaged.".into());
     };
     let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let version = v["v"].as_u64().unwrap_or(0);
+    let plan = text("plan");
+    let (default_features, default_files) = crate::plan::plan_defaults(&plan);
+    // Version 2 carries features and allowance under the signature; version 1 uses the plan's
+    // defaults.
+    let (features, files_per_month, extras_ok) = if version == 2 {
+        let feats: Option<Vec<String>> = v["features"].as_array().map(|a| {
+            a.iter()
+                .filter_map(|f| f.as_str().map(str::to_string))
+                .collect()
+        });
+        let files = match &v["files_per_month"] {
+            serde_json::Value::Null => Some(None),
+            n => n.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some),
+        };
+        match (feats, files) {
+            (Some(f), Some(n)) => {
+                let known = f
+                    .iter()
+                    .all(|x| crate::plan::ALL_FEATURES.contains(&x.as_str()));
+                (f, n, known)
+            }
+            _ => (vec![], None, false),
+        }
+    } else {
+        (
+            default_features.iter().map(|s| s.to_string()).collect(),
+            default_files,
+            true,
+        )
+    };
     let lic = License {
         id: text("id"),
         licensee: text("licensee"),
-        plan: text("plan"),
+        plan,
         issued: text("issued"),
         expires: v["expires"].as_str().map(str::to_string),
+        features,
+        files_per_month,
     };
-    if v["v"] != 1
+    if !(version == 1 || version == 2)
+        || !extras_ok
         || lic.id.is_empty()
         || !PLANS.contains(&lic.plan.as_str())
         || !valid_date(&lic.issued)
@@ -322,6 +369,50 @@ mod tests {
             "issued": "2026-11-29", "expires": expires,
         })
         .to_string()
+    }
+
+    #[test]
+    fn v2_keys_carry_features_and_allowance_v1_keys_get_defaults() {
+        let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let pk = kp.pk.to_base64();
+        let v2 = serde_json::json!({
+            "v": 2, "id": "lic_v2", "licensee": "", "plan": "plus", "issued": "2026-11-29",
+            "expires": null, "files_per_month": 300, "features": ["instant", "meaning", "ranking"],
+        })
+        .to_string();
+        match check_key(&issue(&kp, &v2), &pk, "2026-12-01") {
+            Check::Active(l) => {
+                assert_eq!(l.files_per_month, Some(300), "custom allowance");
+                assert_eq!(l.features, vec!["instant", "meaning", "ranking"]);
+            }
+            other => panic!("{other:?}"),
+        }
+        // v1 beta key = Pro defaults.
+        match check_key(&issue(&kp, &payload(None)), &pk, "2026-12-01") {
+            Check::Active(l) => {
+                assert_eq!(l.files_per_month, Some(500));
+                assert!(l.features.iter().any(|f| f == crate::plan::LOCAL_AI));
+            }
+            other => panic!("{other:?}"),
+        }
+        let unknown = serde_json::json!({
+            "v": 2, "id": "lic_x", "licensee": "", "plan": "plus", "issued": "2026-11-29",
+            "expires": null, "files_per_month": 200, "features": ["teleport"],
+        })
+        .to_string();
+        assert!(matches!(
+            check_key(&issue(&kp, &unknown), &pk, "2026-12-01"),
+            Check::Invalid(_)
+        ));
+        let unlimited = serde_json::json!({
+            "v": 2, "id": "lic_u", "licensee": "", "plan": "teams", "issued": "2026-11-29",
+            "expires": null, "files_per_month": null, "features": ["instant"],
+        })
+        .to_string();
+        match check_key(&issue(&kp, &unlimited), &pk, "2026-12-01") {
+            Check::Active(l) => assert_eq!(l.files_per_month, None),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

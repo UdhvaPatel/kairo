@@ -22,6 +22,8 @@ pub struct App {
     pub keyword_weight: f32,
     /// Rerank this many top results with the cross-encoder (0 = off; SP-9).
     pub rerank_top: usize,
+    /// What the activated plan allows (unrestricted until the app sets a licence).
+    pub(crate) entitlements: crate::plan::Entitlements,
     embedder: OnceLock<Result<Embedder, String>>,
     reranker: OnceLock<Result<Reranker, String>>,
 }
@@ -70,6 +72,7 @@ impl App {
             master_key: key,
             keyword_weight: crate::search::DEFAULT_KEYWORD_WEIGHT,
             rerank_top: 0,
+            entitlements: crate::plan::Entitlements::unrestricted(),
             embedder: OnceLock::new(),
             reranker: OnceLock::new(),
         })

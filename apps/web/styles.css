@@ -277,6 +277,8 @@ body.go .stage { animation: stageIn 1.2s var(--ease) .7s forwards; }
 .feature.big { grid-column: span 2; grid-row: span 2; }
 .feature.wide { grid-column: span 2; }
 .f-num { display: block; font: 500 12px/1 var(--mono); color: var(--amber-ink); margin-bottom: 26px; }
+/* Plan tag on features not in the free Starter plan (matches the pricing table). */
+.f-plan { display: inline-block; margin-left: 10px; padding: 3px 7px; border-radius: 99px; font: 600 10px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--amber-ink); background: var(--amber-soft); vertical-align: 1px; }
 .feature h3 { font: 400 25px/1.2 var(--serif); color: var(--ink); margin-bottom: 10px; }
 .feature p { color: var(--text-2); font-size: 15px; max-width: 470px; }
 .f-demo { margin-top: 28px; }

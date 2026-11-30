@@ -271,9 +271,9 @@ fn worker_candidates() -> Vec<PathBuf> {
 /// model hash is checked when it is loaded, not here (2 GB). `Err` says what is missing.
 pub fn local_ai_status() -> Result<(), String> {
     kairo_embed::find_model_dir(LOCAL_MODEL_KEY)
-        .map_err(|_| "local AI model not downloaded".to_string())?;
+        .map_err(|_| crate::friendly::LOCAL_NOT_INSTALLED.to_string())?;
     if worker_candidates().is_empty() {
-        return Err("local AI engine not built".into());
+        return Err(crate::friendly::LOCAL_MISSING.into());
     }
     Ok(())
 }
@@ -530,7 +530,7 @@ impl App {
         if sources.is_empty() || top.is_some_and(|t| t < ABSTAIN_LOGIT) {
             ans.text = ABSTAIN_TEXT.into();
             ans.abstained = true;
-            ans.engine = "none (no relevant source)".into();
+            ans.engine = "Nothing relevant in your files".into();
             ans.sources = sources.into_iter().map(|(s, _)| s).collect();
             return Ok(Prepared::Done(ans));
         }
@@ -739,7 +739,7 @@ impl GenerateJob {
             .collect();
         let r = providers::chat(&gw, p, &key, model, &msgs, 512, 0.1, "answer", chunk_ids)
             .map_err(|e| e.to_string())?;
-        ans.engine = format!("{} cloud ({model})", p.name);
+        ans.engine = format!("Written by {} · your Cloud AI", p.name);
         ans.detail = format!(
             "{} prompt + {} completion tokens · {} item(s) redacted before sending",
             r.prompt_tokens, r.completion_tokens, r.redactions
@@ -754,11 +754,8 @@ fn generate_local(
     ans: &mut Answer,
     stop: &dyn Fn() -> bool,
 ) -> Result<String, String> {
-    let dir = kairo_embed::find_model_dir(LOCAL_MODEL_KEY).map_err(|_| {
-        format!(
-            "local model not found; run: python scripts/fetch_models.py --model {LOCAL_MODEL_KEY}"
-        )
-    })?;
+    let dir = kairo_embed::find_model_dir(LOCAL_MODEL_KEY)
+        .map_err(|_| crate::friendly::LOCAL_NOT_INSTALLED.to_string())?;
     // Verify the GGUF against its pinned SHA-256 before llama.cpp parses it.
     let model = kairo_embed::verify_model_file(LOCAL_MODEL_KEY, &dir, LOCAL_MODEL_FILE)
         .map_err(|e| e.to_string())?;
@@ -766,21 +763,21 @@ fn generate_local(
         file_bytes: model.metadata().map_err(|e| e.to_string())?.len(),
         layers: 28,
     };
-    let mut last_err =
-        "no LLM worker found (build: cargo build -p kairo-llm --features engine --release)"
-            .to_string();
+    // Developers: build the worker with `cargo build -p kairo-llm --features engine --release`.
+    let mut last_err = crate::friendly::LOCAL_MISSING.to_string();
     for worker in worker_candidates() {
         let mut llm =
             match kairo_llm::LocalLlm::start(&worker, &dir, kairo_llm::worker_memory_limit(info)) {
                 Ok(l) => l,
                 Err(e) => {
-                    last_err = format!("start worker: {e}");
+                    eprintln!("kairo: local answer engine didn't start: {e}");
+                    last_err = crate::friendly::LOCAL_MISSING.to_string();
                     continue;
                 }
             };
         let (engine, devices) = llm.devices().map_err(|e| e.to_string())?;
         if !engine {
-            last_err = "worker built without the llama.cpp engine".into();
+            last_err = crate::friendly::LOCAL_MISSING.into();
             continue;
         }
         let threads = kairo_ingest::walk::usable_cpus().clamp(1, 8) as u32;
@@ -791,10 +788,11 @@ fn generate_local(
             Err(kairo_llm::Error::Cancelled) => return Err(STOPPED.into()),
             Err(e) => return Err(e.to_string()),
         };
-        ans.engine = format!(
-            "local Llama 3.2 3B ({})",
-            if p.n_gpu_layers > 0 { "GPU" } else { "CPU" }
-        );
+        ans.engine = if p.n_gpu_layers > 0 {
+            "Written on this computer · graphics card".to_string()
+        } else {
+            "Written on this computer".to_string()
+        };
         ans.detail = format!(
             "load {load_ms} ms · prompt {} tokens in {} ms · {} tokens in {} ms",
             g.prompt_tokens, g.prompt_ms, g.gen_tokens, g.gen_ms

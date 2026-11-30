@@ -92,7 +92,7 @@ fn format_preference(path: &str) -> u8 {
 }
 
 /// Word 3-shingles (lower-cased) for near-duplicate detection.
-fn shingles(text: &str) -> HashSet<u64> {
+pub(crate) fn shingles(text: &str) -> HashSet<u64> {
     use std::hash::{Hash, Hasher};
     let words: Vec<String> = text
         .split(|c: char| !is_term_char(c))
@@ -379,6 +379,7 @@ impl App {
         k: usize,
         mode: Mode,
     ) -> std::result::Result<Vec<Result>, String> {
+        self.check_query_language(query)?;
         let depth = k.max(1) * 8;
         let kw = match mode {
             Mode::Keyword | Mode::Hybrid => self.keyword_ranking(query, depth)?,
@@ -399,7 +400,8 @@ impl App {
             Mode::Vector => vec,
             Mode::Hybrid => rrf(&[(&kw, self.keyword_weight), (&vec, 1.0)]),
         };
-        if self.rerank_top > 0 {
+        // Better ranking (Plus and Pro): skipped while its engine isn't installed.
+        if self.rerank_top > 0 && self.reranker().is_ok() {
             self.rerank(query, &mut best)?;
         }
         // Over-fetch a little so folding duplicates still leaves k results.
@@ -417,6 +419,9 @@ impl App {
             let Some(d) = details.get(&chunk_id) else {
                 continue;
             };
+            if self.hidden_by_plan(&d.text) {
+                continue;
+            }
             let sh = shingles(&d.text);
             if let Some((primary, _)) = out
                 .iter_mut()

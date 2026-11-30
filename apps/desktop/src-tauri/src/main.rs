@@ -91,23 +91,35 @@ fn main() {
     let data_dir = std::env::var_os("KAIRO_DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(kairo_core::default_data_dir);
-    let core = Core(App::open(&data_dir).map(|app| {
-        Arc::new(Shared {
-            app: Mutex::new(app),
-            data_dir: data_dir.clone(),
-            indexing: AtomicBool::new(false),
-            asking: AtomicBool::new(false),
-            stop_ask: AtomicBool::new(false),
-            licensed: AtomicBool::new(false),
-            license_expires: Mutex::new(None),
-            license_floor: Mutex::new(String::new()),
-            last_status: Mutex::new(None),
-            system: Mutex::new(None),
-            downloading: AtomicBool::new(false),
-            updating: AtomicBool::new(false),
-            pending_update: Mutex::new(None),
-        })
-    }));
+    let core = Core(
+        App::open(&data_dir)
+            .map_err(|e| kairo_core::friendly::friendly(&e))
+            .map(|mut app| {
+                // Until the UI checks the licence, the core allows exactly what the stored licence
+                // allows (nothing without one).
+                app.set_entitlements(match app.license_status() {
+                    kairo_core::license::Check::Active(l) => {
+                        kairo_core::plan::Entitlements::from_license(&l)
+                    }
+                    _ => kairo_core::plan::Entitlements::locked(),
+                });
+                Arc::new(Shared {
+                    app: Mutex::new(app),
+                    data_dir: data_dir.clone(),
+                    indexing: AtomicBool::new(false),
+                    asking: AtomicBool::new(false),
+                    stop_ask: AtomicBool::new(false),
+                    licensed: AtomicBool::new(false),
+                    license_expires: Mutex::new(None),
+                    license_floor: Mutex::new(String::new()),
+                    last_status: Mutex::new(None),
+                    system: Mutex::new(None),
+                    downloading: AtomicBool::new(false),
+                    updating: AtomicBool::new(false),
+                    pending_update: Mutex::new(None),
+                })
+            }),
+    );
     if let Ok(shared) = core.get() {
         privacy::start_system_detection(shared.clone());
         // Load the embedding model now so the first search is instant (~1 s, background).

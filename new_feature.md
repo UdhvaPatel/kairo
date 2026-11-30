@@ -1,6 +1,6 @@
 # Kairo: plans, guided installer and plan-aware app (design)
 
-- **Status:** Proposal, for review. No code has been changed.
+- **Status:** Accepted 2026-11-29 with the recommended options (§12) and one change: Hindi and Gujarati move to Plus (Starter is English-only). Implementation in phases A–E.
 - **Date:** 2026-11-29
 - **Builds on:** ADR-0016 (installer, model downloader), ADR-0017 (app structure), ADR-0018 (cloud providers), ADR-0019 (licence keys)
 - **Replaces when accepted:** the Free / Pro / Teams / Enterprise table in README §23 and on the website
@@ -32,7 +32,8 @@ Names are proposals. **Starter** works as the trial; **Pro** is the full product
 | **Search by meaning** (finds "termination" when you type "ending the contract") | ✓ | ✓ | ✓ |
 | Built-in viewer, passage highlighted | ✓ | ✓ | ✓ |
 | PDF, Word, Excel, PowerPoint, text, email | ✓ | ✓ | ✓ |
-| English, हिन्दी, ગુજરાતી | ✓ | ✓ | ✓ |
+| English | ✓ | ✓ | ✓ |
+| **हिन्दी, ગુજરાતી** (search, meaning search and answers in Hindi and Gujarati, mixed-language documents) | | ✓ | ✓ |
 | Privacy dashboard, Offline mode, ledger, encryption, secret masking | ✓ | ✓ | ✓ |
 | **Better ranking** (best passage first, and answer ranking) | | ✓ | ✓ |
 | **Ask: cited answers with your own cloud key** (NVIDIA, Anthropic, OpenAI, …) | | ✓ | ✓ |
@@ -54,6 +55,11 @@ Names are proposals. **Starter** works as the trial; **Pro** is the full product
 Teams and Enterprise stay as separate, sales-led plans.
 
 ---
+
+### Languages on Starter (English only)
+- **Questions:** a search or question written in Devanagari or Gujarati script gets: *"Hindi and Gujarati search is part of the Plus plan."*
+- **Documents:** when a passage is mostly Hindi or Gujarati, Starter keeps it out of the index. A document that is entirely in those languages becomes searchable by name only, labelled *"Hindi/Gujarati content needs Plus"*. It does **not** count toward the monthly allowance. After an upgrade to Plus, re-indexing reads it in full.
+- **Results:** meaning search can match across languages, so on Starter any result that is mostly Hindi or Gujarati is left out.
 
 ## 3. What "50 files a month" means
 
@@ -283,17 +289,17 @@ To know **active installations** and **feature usage** without breaking the priv
 
 ## 11. Build order (suggested)
 
-| Phase | What | Rough size |
-|---|---|---|
-| **A** | Key v2 (plan, features, allowance in the signature), plan gates in the core, per-plan sidebar, Settings → Plan, error-message rules, Legal notices page | 3–4 days |
-| **B** | Monthly allowance (counting, waiting list, used-file tracking, refund rule, usage ring, at-limit card) | 3 days |
-| **C** | Guided installer: key page, features page, engine downloads through the helper, pre-activated first launch | 4–5 days |
-| **D** | Opt-in usage reporting, activation ping, founder dashboard | 3–4 days |
-| **E** | Website and README pricing updated to Starter / Plus / Pro | 0.5 day |
+| Phase | What | Rough size | Status |
+|---|---|---|---|
+| **A** | Key v2 (plan, features, allowance in the signature), plan gates in the core, per-plan sidebar, Settings → Plan, error-message rules, Legal notices page | 3–4 days | **Done** (ADR-0020) |
+| **B** | Monthly allowance (counting, waiting list, used-file tracking, refund rule, usage ring, at-limit card) | 3 days | **Done** (ADR-0020) |
+| **C** | Guided installer: key page, features page, engine downloads through the helper, pre-activated first launch | 4–5 days | Next |
+| **D** | Opt-in usage reporting, activation ping, founder dashboard | 3–4 days | Needs your endpoint choice (Supabase account) |
+| **E** | Website and README pricing updated to Starter / Plus / Pro | 0.5 day | **Done** |
 
 Each phase is reviewed by the reviewer agent until it reports zero issues, as before.
 
-## 12. Decisions needed from you
+## 12. Decisions (accepted 2026-11-29: all recommended options)
 
 1. **Plan names and prices:** Starter / Plus / Pro and the prices in §2?
 2. **Removal rule (§4):** "removal always allowed, used files don't refund their slot" (recommended), or "used files can't be removed"?

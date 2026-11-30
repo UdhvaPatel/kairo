@@ -265,13 +265,13 @@
 
   // Planned launch prices per currency: set price points, not live conversions (a rate
   // lookup would mean a third-party request, and converted prices look odd). Monthly,
-  // [Pro, Teams per user]. Only USD and INR are decided (README §23); the rest are
-  // approximate regional prices and the page says so (DECIDED below).
+  // [Plus, Pro]. Only USD and INR are decided (README §23); the rest are approximate
+  // regional prices and the page says so (DECIDED below).
   const PRICES = {
-    USD: [12, 20], CAD: [16, 27], EUR: [11, 19], GBP: [10, 16], AUD: [18, 30], NZD: [20, 33],
-    INR: [799, 1499], SGD: [16, 27], AED: [45, 75], SAR: [45, 75], JPY: [1800, 3000],
-    CHF: [11, 18], SEK: [129, 219], NOK: [129, 219], DKK: [85, 145], PLN: [49, 79],
-    ZAR: [199, 349], BRL: [49, 89], MXN: [199, 349], KRW: [16000, 27000], HKD: [95, 159],
+    USD: [8, 12], CAD: [11, 16], EUR: [7, 11], GBP: [7, 10], AUD: [12, 18], NZD: [13, 20],
+    INR: [499, 799], SGD: [11, 16], AED: [29, 45], SAR: [29, 45], JPY: [1200, 1800],
+    CHF: [7, 11], SEK: [89, 129], NOK: [89, 129], DKK: [55, 85], PLN: [32, 49],
+    ZAR: [139, 199], BRL: [32, 49], MXN: [139, 199], KRW: [11000, 16000], HKD: [62, 95],
   };
   const DECIDED = new Set(["USD", "INR"]);
   const NAMES = {
@@ -331,7 +331,7 @@
     const code = PRICES[COUNTRY_CURRENCY[country]] ? COUNTRY_CURRENCY[country] : "USD";
     const locale = code === "INR" ? "en-IN" : navigator.language || "en";
     const fmt = new Intl.NumberFormat(locale, { style: "currency", currency: code, maximumFractionDigits: 0, minimumFractionDigits: 0 });
-    const values = { free: 0, pro: PRICES[code][0], teams: PRICES[code][1] };
+    const values = { starter: 0, plus: PRICES[code][0], pro: PRICES[code][1] };
     for (const n of $$("[data-price]")) n.textContent = fmt.format(values[n.dataset.price]);
     const local = COUNTRY_CURRENCY[country] === code;
     $("#priceNote").textContent = !DECIDED.has(code)

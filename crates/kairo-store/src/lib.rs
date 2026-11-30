@@ -5,12 +5,15 @@
 //! build can never ship by accident; debug builds print a warning.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+/// Re-exported so callers that run their own queries on `conn()` use the same version.
+pub use rusqlite;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 
 const MIGRATIONS: &[&str] = &[
     include_str!("schema.sql"),
     include_str!("migration_002_settings.sql"),
+    include_str!("migration_003_allowance.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -268,7 +271,7 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT size, mtime_ms, content_hash, status FROM documents WHERE id = ?1",
+                "SELECT size, mtime_ms, content_hash, status, skip_reason FROM documents WHERE id = ?1",
                 params![doc_id],
                 |r| {
                     Ok(DocState {
@@ -276,6 +279,7 @@ impl Store {
                         mtime_ms: r.get::<_, Option<i64>>(1)?.unwrap_or(0),
                         hash: r.get::<_, Option<Vec<u8>>>(2)?,
                         status: r.get(3)?,
+                        skip_reason: r.get(4)?,
                     })
                 },
             )
@@ -581,6 +585,7 @@ pub struct DocState {
     pub mtime_ms: i64,
     pub hash: Option<Vec<u8>>,
     pub status: String,
+    pub skip_reason: Option<String>,
 }
 
 #[derive(Debug, Clone)]
