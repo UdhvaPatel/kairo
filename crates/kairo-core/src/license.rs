@@ -1,9 +1,11 @@
 //! Licence keys (ADR-0019). Checked **on this computer**: no network, no account.
 //!
 //! A key is `KAIRO1-<payload>.<signature>`, both base64url:
-//! - payload: JSON `{"v":2,"id","licensee","plan","issued","expires","files_per_month",
-//!   "features"}` (dates `YYYY-MM-DD`, `expires` and `files_per_month` may be null; version-1
-//!   keys have no `features`/`files_per_month` and get their plan's defaults, `plan.rs`);
+//! - payload: JSON `{"v":3,"id","licensee","plan","issued","expires","tokens_per_month",
+//!   "features"}` (dates `YYYY-MM-DD`; `expires` and `tokens_per_month` may be null). Version 2
+//!   carried `files_per_month` instead: each file is converted to
+//!   [`crate::plan::LEGACY_FILE_TOKENS`] tokens. Version 1 keys get their plan's defaults
+//!   (`plan.rs`, ADR-0023);
 //! - signature: the minisign signature text over the exact payload bytes, made with Kairo's
 //!   licence signing key (`tools/kairo-license`, kept by the founder, never in the repo).
 //!
@@ -46,7 +48,8 @@ pub struct License {
     /// Features this key unlocks (`plan.rs` ids).
     pub features: Vec<String>,
     /// New files per allowance period; `None` = unlimited.
-    pub files_per_month: Option<u32>,
+    /// Tokens of text that may be read per period; `None` = unlimited.
+    pub tokens_per_month: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,20 +183,31 @@ pub fn check_key(key: &str, pubkey: &str, today: &str) -> Check {
     let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
     let version = v["v"].as_u64().unwrap_or(0);
     let plan = text("plan");
-    let (default_features, default_files) = crate::plan::plan_defaults(&plan);
-    // Version 2 carries features and allowance under the signature; version 1 uses the plan's
-    // defaults.
-    let (features, files_per_month, extras_ok) = if version == 2 {
+    let (default_features, default_tokens) = crate::plan::plan_defaults(&plan);
+    // Versions 2 and 3 carry features and the limit under the signature (v2 in files, v3 in
+    // tokens); version 1 uses the plan's defaults.
+    let (features, tokens_per_month, extras_ok) = if version == 2 || version == 3 {
         let feats: Option<Vec<String>> = v["features"].as_array().map(|a| {
             a.iter()
                 .filter_map(|f| f.as_str().map(str::to_string))
                 .collect()
         });
-        let files = match &v["files_per_month"] {
-            serde_json::Value::Null => Some(None),
-            n => n.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some),
+        let field = if version == 3 {
+            "tokens_per_month"
+        } else {
+            "files_per_month"
         };
-        match (feats, files) {
+        let per_unit = if version == 3 {
+            1
+        } else {
+            crate::plan::LEGACY_FILE_TOKENS
+        };
+        let limit = match &v[field] {
+            serde_json::Value::Null if v.get(field).is_some() => Some(None),
+            serde_json::Value::Null => None, // the field is required
+            n => n.as_u64().and_then(|n| n.checked_mul(per_unit)).map(Some),
+        };
+        match (feats, limit) {
             (Some(f), Some(n)) => {
                 let known = f
                     .iter()
@@ -205,7 +219,7 @@ pub fn check_key(key: &str, pubkey: &str, today: &str) -> Check {
     } else {
         (
             default_features.iter().map(|s| s.to_string()).collect(),
-            default_files,
+            default_tokens,
             true,
         )
     };
@@ -216,9 +230,9 @@ pub fn check_key(key: &str, pubkey: &str, today: &str) -> Check {
         issued: text("issued"),
         expires: v["expires"].as_str().map(str::to_string),
         features,
-        files_per_month,
+        tokens_per_month,
     };
-    if !(version == 1 || version == 2)
+    if !(1..=3).contains(&version)
         || !extras_ok
         || lic.id.is_empty()
         || !PLANS.contains(&lic.plan.as_str())
@@ -401,7 +415,11 @@ mod tests {
         .to_string();
         match check_key(&issue(&kp, &v2), &pk, "2026-12-01") {
             Check::Active(l) => {
-                assert_eq!(l.files_per_month, Some(300), "custom allowance");
+                assert_eq!(
+                    l.tokens_per_month,
+                    Some(300 * 6_000),
+                    "v2 files become tokens"
+                );
                 assert_eq!(l.features, vec!["instant", "meaning", "ranking"]);
             }
             other => panic!("{other:?}"),
@@ -409,7 +427,7 @@ mod tests {
         // v1 beta key = Pro defaults.
         match check_key(&issue(&kp, &payload(None)), &pk, "2026-12-01") {
             Check::Active(l) => {
-                assert_eq!(l.files_per_month, Some(500));
+                assert_eq!(l.tokens_per_month, Some(3_000_000));
                 assert!(l.features.iter().any(|f| f == crate::plan::LOCAL_AI));
             }
             other => panic!("{other:?}"),
@@ -429,9 +447,51 @@ mod tests {
         })
         .to_string();
         match check_key(&issue(&kp, &unlimited), &pk, "2026-12-01") {
-            Check::Active(l) => assert_eq!(l.files_per_month, None),
+            Check::Active(l) => assert_eq!(l.tokens_per_month, None),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn v3_keys_carry_tokens_and_other_versions_are_refused() {
+        let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let pk = kp.pk.to_base64();
+        let v3 = serde_json::json!({
+            "v": 3, "id": "lic_v3", "licensee": "", "plan": "plus", "issued": "2026-11-29",
+            "expires": null, "tokens_per_month": 1_500_000, "features": ["instant", "meaning"],
+        })
+        .to_string();
+        match check_key(&issue(&kp, &v3), &pk, "2026-12-01") {
+            Check::Active(l) => assert_eq!(l.tokens_per_month, Some(1_500_000)),
+            other => panic!("{other:?}"),
+        }
+        let unlimited = serde_json::json!({
+            "v": 3, "id": "lic_v3u", "licensee": "", "plan": "teams", "issued": "2026-11-29",
+            "expires": null, "tokens_per_month": null, "features": ["instant"],
+        })
+        .to_string();
+        match check_key(&issue(&kp, &unlimited), &pk, "2026-12-01") {
+            Check::Active(l) => assert_eq!(l.tokens_per_month, None),
+            other => panic!("{other:?}"),
+        }
+        let missing = serde_json::json!({
+            "v": 3, "id": "lic_v3m", "licensee": "", "plan": "plus", "issued": "2026-11-29",
+            "expires": null, "features": ["instant"],
+        })
+        .to_string();
+        assert!(matches!(
+            check_key(&issue(&kp, &missing), &pk, "2026-12-01"),
+            Check::Invalid(_)
+        ));
+        let v4 = serde_json::json!({
+            "v": 4, "id": "lic_v4", "licensee": "", "plan": "plus", "issued": "2026-11-29",
+            "expires": null, "tokens_per_month": 1, "features": ["instant"],
+        })
+        .to_string();
+        assert!(matches!(
+            check_key(&issue(&kp, &v4), &pk, "2026-12-01"),
+            Check::Invalid(_)
+        ));
     }
 
     #[test]

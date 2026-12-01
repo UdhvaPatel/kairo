@@ -63,6 +63,8 @@ Teams and Enterprise stay as separate, sales-led plans.
 
 ## 3. What "50 files a month" means
 
+> **Superseded (2026-11-30, ADR-0023):** the limit now counts text (tokens), shown as a coloured bar with "XX% of this month's limit": about 400 / 1,600 / 4,000 pages a month. From 90% the smallest files go first and one file may cross 100% (to at most 110%); at 100% nothing new or changed is read until the month resets. The file rules below are kept for history.
+
 Precise rules matter here: they decide what users feel is fair.
 
 1. **What counts:** files whose content Kairo reads, per plan period. The period is 30 days from the licence's issue date and repeats; for example, the 12th to the 11th of the next month.

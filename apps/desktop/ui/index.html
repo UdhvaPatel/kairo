@@ -45,17 +45,21 @@
     </defs>
   </svg>
 
-  <!-- Launch intro (motion.js): a page of text, one passage gets highlighted, the highlight
-       becomes the bookmark, the K's arms point at it, then the mark settles into the
-       sidebar. Click or press any key to skip; off in Settings or with reduced motion. -->
+  <!-- Launch intro (motion.js, ADR-0017/0023): a soft glow; a page of text writes in and a scan
+       line finds one passage; it is highlighted, a light sweeps across it, and it lifts out to
+       become the bookmark; the K's two arms snap in; the word settles and the tagline is
+       underlined; then the mark flies to the sidebar. Transform and opacity only. Click or
+       press any key to skip; off in Settings or with reduced motion. -->
   <div id="intro" class="intro" aria-hidden="true">
     <div class="intro-center">
       <div class="intro-logo" id="introLogo">
+        <span class="intro-glow"></span>
         <div class="intro-page">
           <i></i><i></i><i></i><i></i><i class="hit"><b class="hl"></b></i><i></i><i></i><i></i><i></i>
+          <span class="intro-scan"></span>
         </div>
         <span class="il-stem"></span>
-        <svg class="il-chev" viewBox="0 0 64 64"><path d="M28 32L40 11H52L40.5 32L52 53H40Z"/></svg>
+        <svg class="il-chev" viewBox="0 0 64 64"><path class="arm arm-up" d="M28 32L40 11H52L40.5 32Z"/><path class="arm arm-down" d="M28 32H40.5L52 53H40Z"/></svg>
       </div>
       <div class="intro-word" id="introWord"><span>K</span><span>a</span><span>i</span><span>r</span><span>o</span></div>
       <p class="intro-tag">The right answer, right when you need it.</p>
@@ -81,8 +85,10 @@
 
       <div class="side-foot">
         <button type="button" id="planChip" class="plan-chip" hidden>
-          <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-bg" cx="18" cy="18" r="15"/><circle class="ring-fg" id="ringFg" cx="18" cy="18" r="15" pathLength="100"/></svg>
-          <span class="pchip-text"><b id="planName"></b><span id="planUse"></span></span>
+          <span class="pchip-text">
+            <span class="pchip-row"><b id="planName"></b><span id="planUse" class="pchip-pct"></span></span>
+            <span class="meter meter-sm" id="chipMeter" aria-hidden="true"><i class="meter-fill"></i></span>
+          </span>
         </button>
         <button type="button" id="indexMini" class="index-mini" hidden>
           <span class="im-top"><span class="im-label" id="imLabel">Indexing</span><span class="im-num" id="imNum"></span></span>
@@ -165,8 +171,11 @@
           </header>
 
           <section id="limitCard" class="card limit-card" hidden>
-            <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-bg" cx="18" cy="18" r="15"/><circle class="ring-fg" id="limRing" cx="18" cy="18" r="15" pathLength="100"/></svg>
-            <div class="lim-text"><b id="limTitle"></b><p id="limText"></p></div>
+            <div class="lim-text">
+              <b id="limTitle"></b>
+              <span class="meter" id="limMeter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-labelledby="limTitle"><i class="meter-fill"></i></span>
+              <p id="limText"></p>
+            </div>
             <button type="button" id="limPlan" class="btn small">See plans</button>
           </section>
 
@@ -263,7 +272,7 @@
                   </div>
                 </div>
                 <div class="srow">
-                  <div class="srow-text"><b>Intro on launch</b><span>The full intro plays the first time; after that, a two-second version.</span></div>
+                  <div class="srow-text"><b>Intro on launch</b><span>The full intro plays the first time; after that, a short version.</span></div>
                   <label class="switch"><input id="introToggle" type="checkbox" role="switch" aria-label="Intro on launch"><span class="switch-track"><i></i></span></label>
                 </div>
               </div>
@@ -278,8 +287,9 @@
                   <p id="licInfo" class="muted"></p>
                 </div>
                 <div class="pl-meter">
-                  <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-bg" cx="18" cy="18" r="15"/><circle class="ring-fg" id="plRing" cx="18" cy="18" r="15" pathLength="100"/></svg>
-                  <div><b id="plCount"></b><span id="plReset" class="muted"></span></div>
+                  <b id="plCount"></b>
+                  <span class="meter meter-lg" id="plMeter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-labelledby="plCount"><i class="meter-fill"></i></span>
+                  <span id="plReset" class="muted"></span>
                 </div>
               </div>
               <div class="plans" id="plans" role="list" aria-label="Plans"></div>

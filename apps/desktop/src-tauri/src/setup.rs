@@ -104,11 +104,7 @@ fn plan_ini(check: &Check, source: &str) -> String {
             kv("state", "active");
             kv("plan", &l.plan);
             kv("plan_name", plan::plan_name(&l.plan));
-            let files = l
-                .files_per_month
-                .map_or("unlimited files".to_string(), |n| {
-                    format!("{n} new files a month")
-                });
+            let files = plan::pages_label(l.tokens_per_month);
             let until = l
                 .expires
                 .as_deref()

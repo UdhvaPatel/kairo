@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema.sql"),
     include_str!("migration_002_settings.sql"),
     include_str!("migration_003_allowance.sql"),
+    include_str!("migration_004_tokens.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -684,6 +685,56 @@ mod tests {
                ('chunk','c1','document','d1'), ('chunk','c2','document','d1'), ('chunk','c3','document','d2');",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn migration_4_backfills_tokens_and_renames_the_waiting_reason() {
+        if encryption_available() {
+            return; // the raw connection below can't open an encrypted file
+        }
+        let dir = std::env::temp_dir().join(format!("kairo-store-m4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("k.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            let c = Connection::open(&path).unwrap();
+            for sql in &MIGRATIONS[..3] {
+                c.execute_batch(sql).unwrap();
+            }
+            c.pragma_update(None, "user_version", 3).unwrap();
+            c.execute_batch(
+                "INSERT INTO workspaces (id, name, created_at) VALUES ('w', 'w', 0);
+                 INSERT INTO sources (id, workspace_id, type, path, added_at) VALUES ('s1', 'w', 'folder', 'C:/d', 0);
+                 INSERT INTO documents (id, source_id, path, status, skip_reason) VALUES
+                   ('d1', 's1', 'C:/d/a.txt', 'indexed', NULL),
+                   ('d2', 's1', 'C:/d/b.txt', 'name_only', 'Waiting · over this month''s file limit');
+                 INSERT INTO chunks (id, document_id, ord, text, token_count) VALUES
+                   ('d1:0', 'd1', 0, 'x', 40), ('d1:1', 'd1', 1, 'y', 60);
+                 INSERT INTO file_usage (doc_id, period) VALUES ('d1', '2026-11-30');",
+            )
+            .unwrap();
+        }
+        let s = Store::open(&path, &KEY).unwrap();
+        assert_eq!(s.schema_version().unwrap(), MIGRATIONS.len());
+        let (t, peak): (i64, i64) = s
+            .conn()
+            .query_row(
+                "SELECT tokens, doc_tokens FROM file_usage WHERE doc_id = 'd1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((t, peak), (100, 100));
+        assert_eq!(
+            s.document_info("d2")
+                .unwrap()
+                .unwrap()
+                .skip_reason
+                .as_deref(),
+            Some("Waiting · more than what's left of this month's limit")
+        );
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

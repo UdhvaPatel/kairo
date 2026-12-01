@@ -1,5 +1,6 @@
-//! Plans and what they include (new_feature.md §2–§4, ADR-0019): Starter, Plus and Pro, the
-//! features each unlocks, and the monthly file allowance.
+//! Plans and what they include (new_feature.md §2–§4, ADR-0019, ADR-0023): Starter, Plus and
+//! Pro, the features each unlocks, and the monthly limit (measured in tokens of text read;
+//! people see it as a percentage and "about N pages").
 //!
 //! The licence key carries the plan, its features and its allowance under the signature, so a
 //! custom deal needs no app update. Version-1 keys get their plan's defaults.
@@ -31,18 +32,46 @@ pub const ALL_FEATURES: &[&str] = &[
 /// Length of one allowance period, counted from the licence's issue date.
 pub const PERIOD_DAYS: i64 = 30;
 
-/// Features and monthly file allowance (`None` = unlimited) for a plan name.
-pub fn plan_defaults(plan: &str) -> (Vec<&'static str>, Option<u32>) {
+/// Tokens in a typical page of text (~3,000 characters at the chunker's 4 characters per token):
+/// for showing limits as pages. Display only; nothing is charged by pages.
+pub const PAGE_TOKENS: u64 = 750;
+/// Version-2 keys counted files: each file of their limit is worth this many tokens (an
+/// average ~8-page professional document), so 200 files become 1,200,000 tokens.
+pub const LEGACY_FILE_TOKENS: u64 = 6_000;
+
+/// Features and monthly limit in tokens (`None` = unlimited) for a plan name.
+pub fn plan_defaults(plan: &str) -> (Vec<&'static str>, Option<u64>) {
     let starter = vec![INSTANT, MEANING, VIEWER];
     let mut plus = starter.clone();
     plus.extend([MULTILINGUAL, RANKING, ASK_CLOUD, VERIFY]);
     match plan {
-        "starter" | "free" => (starter, Some(50)),
-        "plus" => (plus, Some(200)),
-        "pro" | "beta" => (ALL_FEATURES.to_vec(), Some(500)),
-        // Teams and Enterprise: everything, no allowance.
+        "starter" | "free" => (starter, Some(300_000)),
+        "plus" => (plus, Some(1_200_000)),
+        "pro" | "beta" => (ALL_FEATURES.to_vec(), Some(3_000_000)),
+        // Teams and Enterprise: everything, no limit.
         _ => (ALL_FEATURES.to_vec(), None),
     }
+}
+
+/// A limit as people read it: "about 1,600 pages a month" / "no monthly limit".
+pub fn pages_label(tokens: Option<u64>) -> String {
+    match tokens {
+        None => "no monthly limit".into(),
+        Some(t) => format!("about {} pages a month", thousands(t / PAGE_TOKENS)),
+    }
+}
+
+/// `1600` → `"1,600"`.
+pub fn thousands(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The plan a feature first appears in, for "Plus plan required" labels.
@@ -72,8 +101,8 @@ pub fn plan_name(plan: &str) -> &'static str {
 pub struct Entitlements {
     pub plan: String,
     pub features: BTreeSet<String>,
-    /// New files whose content may be read per period; `None` = unlimited.
-    pub files_per_month: Option<u32>,
+    /// Tokens of text that may be read per period; `None` = unlimited.
+    pub tokens_per_month: Option<u64>,
     /// Start of the first period (the licence's issue date); `None` = no periods.
     pub anchor: Option<String>,
 }
@@ -84,7 +113,7 @@ impl Entitlements {
         Self {
             plan: "dev".into(),
             features: ALL_FEATURES.iter().map(|s| s.to_string()).collect(),
-            files_per_month: None,
+            tokens_per_month: None,
             anchor: None,
         }
     }
@@ -94,7 +123,7 @@ impl Entitlements {
         Self {
             plan: "none".into(),
             features: BTreeSet::new(),
-            files_per_month: Some(0),
+            tokens_per_month: Some(0),
             anchor: Some("1970-01-01".into()),
         }
     }
@@ -103,7 +132,7 @@ impl Entitlements {
         Self {
             plan: l.plan.clone(),
             features: l.features.iter().cloned().collect(),
-            files_per_month: l.files_per_month,
+            tokens_per_month: l.tokens_per_month,
             anchor: Some(l.issued.clone()),
         }
     }
@@ -114,7 +143,7 @@ impl Entitlements {
 
     /// The current allowance period `[start, end)` on `today`, if this plan has one.
     pub fn period(&self, today: &str) -> Option<(String, String)> {
-        self.files_per_month?;
+        self.tokens_per_month?;
         let anchor = days_from_date(self.anchor.as_deref()?)?;
         let now = days_from_date(today)?;
         let k = (now - anchor).max(0) / PERIOD_DAYS;
@@ -189,7 +218,13 @@ mod tests {
         let (p, pf) = plan_defaults("plus");
         let (r, rf) = plan_defaults("pro");
         assert!(s.iter().all(|f| p.contains(f)) && p.iter().all(|f| r.contains(f)));
-        assert_eq!((sf, pf, rf), (Some(50), Some(200), Some(500)));
+        assert_eq!(
+            (sf, pf, rf),
+            (Some(300_000), Some(1_200_000), Some(3_000_000))
+        );
+        assert_eq!(pages_label(pf), "about 1,600 pages a month");
+        assert_eq!(pages_label(None), "no monthly limit");
+        assert_eq!(thousands(1_234_567), "1,234,567");
         assert!(!s.contains(&MULTILINGUAL) && p.contains(&MULTILINGUAL));
         assert!(!p.contains(&LOCAL_AI) && r.contains(&LOCAL_AI));
         assert_eq!(plan_defaults("beta"), plan_defaults("pro"));
@@ -213,7 +248,7 @@ mod tests {
         let e = Entitlements {
             plan: "starter".into(),
             features: BTreeSet::new(),
-            files_per_month: Some(50),
+            tokens_per_month: Some(300_000),
             anchor: Some("2026-11-29".into()),
         };
         assert_eq!(

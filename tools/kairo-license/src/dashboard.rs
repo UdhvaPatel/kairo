@@ -50,7 +50,8 @@ pub const COUNTER_LABELS: &[(&str, &str)] = &[
     ("asks_local", "Questions (on this computer)"),
     ("opens", "Files opened in the viewer"),
     ("files_read", "New files read"),
-    ("limit_reached", "Weeks at the file limit"),
+    ("ktokens_read", "Text read (thousand tokens)"),
+    ("limit_reached", "Weeks at the monthly limit"),
     ("engine_downloads", "Engine downloads"),
 ];
 
@@ -353,7 +354,7 @@ td.n,th.n{text-align:right}.tag{font-size:11px;font-weight:600;padding:2px 7px;b
             }
         }
         if get("limit_reached") > 0 {
-            notes.push("<span class=\"tag\">at file limit · upgrade candidate</span>".into());
+            notes.push("<span class=\"tag\">at monthly limit · upgrade candidate</span>".into());
         }
         if ins.len() > 2 {
             notes.push(format!(

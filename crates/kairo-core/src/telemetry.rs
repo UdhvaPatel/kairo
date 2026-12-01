@@ -33,6 +33,7 @@ pub const COUNTERS: &[&str] = &[
     "asks_local",
     "opens",
     "files_read",
+    "ktokens_read",
     "limit_reached",
     "engine_downloads",
 ];

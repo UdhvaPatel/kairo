@@ -68,18 +68,23 @@ pub struct Folder {
     errors: u64,
     /// Read, with a note (no text found, or passages left out for the plan).
     partial: u64,
-    /// This period's counted files in the folder that were used (they keep counting after
-    /// removal) and that weren't (removing gives their slots back).
-    used: u32,
-    refundable: u32,
+    /// This period's tokens charged for files in the folder: by used files (they keep
+    /// counting after removal) and by unused ones (removing gives them back).
+    used_tokens: u64,
+    refundable_tokens: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UsageOut {
-    limit: u32,
-    used: u32,
-    remaining: u32,
+    limit_tokens: u64,
+    used_tokens: u64,
+    /// Share of the limit used, 0–100 (100 at or past the limit).
+    percent: u32,
+    /// What's left, as pages of text (display only).
+    remaining_pages: u64,
     waiting: u32,
+    changed: u32,
+    too_big: u32,
     resets: String,
 }
 
@@ -135,7 +140,7 @@ fn read_status(s: &Shared) -> Result<Status, String> {
         .map_err(|e| e.to_string())?
         .into_iter()
         .map(|f| {
-            let (used, refundable) = app.folder_slots(&f.id).unwrap_or((0, 0));
+            let (used_tokens, refundable_tokens) = app.folder_tokens(&f.id).unwrap_or((0, 0));
             Folder {
                 id: f.id,
                 path: f.path,
@@ -144,8 +149,8 @@ fn read_status(s: &Shared) -> Result<Status, String> {
                 name_only: f.name_only,
                 errors: f.errors,
                 partial: f.partial,
-                used,
-                refundable,
+                used_tokens,
+                refundable_tokens,
             }
         })
         .collect();
@@ -168,10 +173,13 @@ fn read_status(s: &Shared) -> Result<Status, String> {
         plan: ent.plan,
         features: ent.features.into_iter().collect(),
         usage: app.usage().ok().flatten().map(|u| UsageOut {
-            limit: u.limit,
-            used: u.used,
-            remaining: u.remaining(),
+            percent: u.percent(),
+            remaining_pages: u.remaining() / kairo_core::plan::PAGE_TOKENS,
+            limit_tokens: u.limit,
+            used_tokens: u.used,
             waiting: u.waiting,
+            changed: u.changed,
+            too_big: u.too_big,
             resets: u.resets,
         }),
         dev_tab: if cfg!(debug_assertions) {
@@ -481,7 +489,9 @@ pub struct LicenseOut {
     plan_name: String,
     features: Vec<String>,
     /// New files per period; `None` = unlimited.
-    files_per_month: Option<u32>,
+    /// Tokens per period (`None` = unlimited) and the same as people read it.
+    tokens_per_month: Option<u64>,
+    pages: String,
     expires: Option<String>,
     message: Option<String>,
 }
@@ -495,7 +505,8 @@ fn license_out(c: &kairo_core::license::Check) -> LicenseOut {
         plan: String::new(),
         plan_name: String::new(),
         features: Vec::new(),
-        files_per_month: None,
+        tokens_per_month: None,
+        pages: String::new(),
         expires: None,
         message,
     };
@@ -507,7 +518,8 @@ fn license_out(c: &kairo_core::license::Check) -> LicenseOut {
             plan: l.plan.clone(),
             plan_name: kairo_core::plan::plan_name(&l.plan).to_string(),
             features: l.features.clone(),
-            files_per_month: l.files_per_month,
+            tokens_per_month: l.tokens_per_month,
+            pages: kairo_core::plan::pages_label(l.tokens_per_month),
             expires: l.expires.clone(),
             message: None,
         },
@@ -784,6 +796,10 @@ struct ReportOut {
     /// Files waiting for next period's allowance; files left out for their language.
     waiting: usize,
     language_locked: usize,
+    /// Tokens this run charged; files whose update waits; files larger than the whole limit.
+    tokens_read: u64,
+    changed_waiting: usize,
+    too_big: usize,
     /// First failures (relative path, reason); the full list is in `not_indexed`.
     failures: Vec<(String, String)>,
 }
@@ -808,6 +824,9 @@ impl From<&IndexReport> for ReportOut {
                 .collect(),
             waiting: r.waiting,
             language_locked: r.language_locked,
+            tokens_read: r.tokens_read,
+            changed_waiting: r.changed_waiting,
+            too_big: r.too_big,
             failures: r
                 .rejected
                 .iter()
@@ -880,7 +899,11 @@ fn start_indexing(handle: AppHandle, s: Arc<Shared>, folder: PathBuf) -> Result<
             {
                 let app = s.lock()?;
                 app.count("files_read", rep.new_files as u64);
-                app.count("limit_reached", u64::from(rep.waiting > 0));
+                app.count("ktokens_read", rep.tokens_read.div_ceil(1000));
+                app.count(
+                    "limit_reached",
+                    u64::from(rep.waiting + rep.changed_waiting > 0 || app.at_limit()),
+                );
             }
             // Deep lane in small steps, so instant search can run in between.
             let total = s.lock()?.pending_vectors()?;
@@ -923,6 +946,21 @@ pub async fn add_folder(
     let s = core.get()?;
     require_license(&s)?;
     blocking(move || {
+        // At the monthly limit nothing new is read: refuse before the picker opens.
+        {
+            let app = s
+                .lock_within(Duration::from_secs(3))?
+                .ok_or("Kairo is busy; try again in a moment")?;
+            if app.at_limit() {
+                let resets = app
+                    .usage()
+                    .ok()
+                    .flatten()
+                    .map(|u| u.resets)
+                    .unwrap_or_default();
+                return Err(kairo_core::friendly::at_limit_add(&resets));
+            }
+        }
         let picked = handle
             .dialog()
             .file()

@@ -75,7 +75,7 @@ begin
       raise exception 'invalid week';
     end if;
     foreach k in array array['searches', 'asks_cloud', 'asks_local', 'opens',
-                             'files_read', 'limit_reached', 'engine_downloads'] loop
+                             'files_read', 'ktokens_read', 'limit_reached', 'engine_downloads'] loop
       if jsonb_typeof(payload -> 'counts' -> k) = 'number' then
         n := (payload -> 'counts' ->> k)::numeric;
         c := c || jsonb_build_object(k, least(greatest(floor(n), 0), 1000000)::bigint);

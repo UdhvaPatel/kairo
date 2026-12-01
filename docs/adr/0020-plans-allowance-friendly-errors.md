@@ -1,6 +1,6 @@
 # ADR-0020: Plans, the monthly file allowance and plain-language errors
 
-- **Status:** Accepted, 2026-11-30
+- **Status:** Accepted, 2026-11-30. The monthly-allowance section (files) is superseded by ADR-0023 (tokens).
 - **Design:** `new_feature.md` (phases A, B and E)
 - **Builds on:** ADR-0016 (models), ADR-0018 (cloud providers), ADR-0019 (licence keys)
 

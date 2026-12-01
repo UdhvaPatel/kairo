@@ -999,13 +999,17 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 
 | Plan | Price | For | Includes |
 |---|---|---|---|
-| **Starter** | ₹0 / $0 | Trying Kairo | 50 new files a month, instant search, search by meaning, viewer, English |
-| **Plus** | ₹499/mo / $8/mo | Daily work | 200 new files a month, Hindi and Gujarati, better answer ranking, cited and checked answers with your own cloud key |
-| **Pro** | ₹799/mo / $12/mo (yearly ~20% off) | Professionals, fully offline | 500 new files a month, answers written on this computer, every advanced feature as it ships (email, OCR, graph, MCP server, high-stakes mode) |
+| **Starter** | ₹0 / $0 | Trying Kairo | About 400 pages of text a month (300k tokens), instant search, search by meaning, viewer, English |
+| **Plus** | ₹499/mo / $8/mo | Daily work | About 1,600 pages a month (1.2M tokens), Hindi and Gujarati, better answer ranking, cited and checked answers with your own cloud key |
+| **Pro** | ₹799/mo / $12/mo (yearly ~20% off) | Professionals, fully offline | About 4,000 pages a month (3M tokens), answers written on this computer, every advanced feature as it ships (email, OCR, graph, MCP server, high-stakes mode) |
 | **Teams** | ₹1,499 / $20 per user/mo | Firms of 5–100 | Shared workspaces, Kairo Server, admin, connectors |
 | **Enterprise** | Custom (from ~$25k/yr) | 100+ employees, regulated | On-prem GPU, SSO/SCIM, audit, MSI/GPO, SLA, compliance support |
 
-**Plans in the app (`new_feature.md`):** the licence key carries the plan, its features and the monthly file allowance under its signature (key version 2; `crates/kairo-core/src/plan.rs`). A file counts once, in the month its content is first read; files over the allowance wait for next month, searchable by name. Removing a file you haven't searched yet gives its slot back; removing one that already appeared in results doesn't. Removal is always allowed. Beta keys get Pro.
+**Plans in the app (`new_feature.md`, ADR-0020, ADR-0023):** the licence key carries the plan, its features and the monthly limit under its signature (key version 3, in tokens of text; version-2 keys convert 1 file to 6,000 tokens; `crates/kairo-core/src/plan.rs`). People see a coloured bar and "XX% of this month's limit" (green to 35%, yellow-orange to 80%, dark orange to 90%, red to 100%) and limits as pages; the word "tokens" never appears.
+- **What counts:** the text Kairo reads, once. A new file costs its text in the month it's first read; an edit costs only growth; a different document saved over a searched file counts as new. Name-only, failed and no-text files are free.
+- **Near the limit:** below 90%, newest files first; from 90%, smallest first, and one file may take usage past 100% (to at most 110%).
+- **At the limit:** search, answers and the viewer keep working. Add folder is refused. New files wait, searchable by name; changed files keep the version Kairo read, until the month resets.
+- **Removal:** always allowed. Unsearched files give their text back; searched ones keep counting. Beta keys get Pro.
 
 **Local currencies:** the website shows prices in the visitor's currency (detected on their own device from the time zone, then the browser language; no IP lookup). Each currency has a set price point, not a live conversion; the table lives in `apps/web/main.js` (`PRICES`). Countries without a set price see US dollars. There is no currency switch: the price always follows the visitor's location.
 

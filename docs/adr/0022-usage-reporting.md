@@ -17,6 +17,7 @@
     - questions with Cloud AI, and questions on this computer;
     - files opened in the viewer;
     - new files read (first reads only, not re-reads of changed files);
+    - text read, in thousands of tokens (`ktokens_read`, ADR-0023);
     - whether the file limit was reached that week (0 or 1);
     - engine downloads.
   - **Recording:** each finished week is queued exactly once. A pass re-checks the sharing switch before each weekly report, so turning it off mid-pass stops the rest.

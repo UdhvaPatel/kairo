@@ -76,29 +76,50 @@ export function intro(onDone) {
     // Lines drift away from the highlighted one as it is lifted out of the page.
     l.style.setProperty("--dy", `${(i - hit) * 9}px`);
   });
-  node.classList.add(quick ? "quick" : "play");
+  // Start on the next frame, so the first frames aren't lost to the app starting up.
+  requestAnimationFrame(() => node.classList.add(quick ? "quick" : "play"));
 
   let leaving = false;
+  let timer = 0;
+  const onKey = () => skip();
+  const onHidden = () => document.hidden && skip();
   const leave = (skipped) => {
     if (leaving) return;
     leaving = true;
+    clearTimeout(timer);
+    node.removeEventListener("click", skip);
+    window.removeEventListener("keydown", onKey);
+    document.removeEventListener("visibilitychange", onHidden);
     if (skipped) node.classList.add("skip");
     flyToSidebar(node);
     body.classList.add("ready", "entering");
     node.classList.add("out");
-    setTimeout(() => {
+    // Hand over to the sidebar mark the moment the flying mark lands (no double mark).
+    const logo = node.querySelector("#introLogo");
+    let done = false;
+    const land = () => {
+      if (done) return;
+      done = true;
       node.remove();
       finish();
+      const brand = document.querySelector(".brand");
+      if (brand && !skipped) {
+        brand.classList.add("glint");
+        setTimeout(() => brand.classList.remove("glint"), 700);
+      }
       setTimeout(() => body.classList.remove("entering"), 900);
-    }, 800);
+    };
+    logo?.addEventListener("transitionend", (e) => e.propertyName === "transform" && land());
+    setTimeout(land, 900); // fallback if no transition runs
   };
-  const timer = setTimeout(() => leave(false), quick ? 1250 : 3150);
-  const skip = () => {
-    clearTimeout(timer);
+  function skip() {
     leave(true);
-  };
-  node.addEventListener("click", skip, { once: true });
-  window.addEventListener("keydown", skip, { once: true });
+  }
+  timer = setTimeout(() => leave(false), quick ? 1150 : 3300);
+  node.addEventListener("click", skip);
+  window.addEventListener("keydown", onKey);
+  // A hidden window (minimised at launch) jumps straight to the app.
+  document.addEventListener("visibilitychange", onHidden);
 }
 
 /** Set the transforms that carry the intro mark and word onto the sidebar brand. */

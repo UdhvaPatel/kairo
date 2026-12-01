@@ -8,10 +8,11 @@
 //!       non-interactively (automation only); --no-password skips encryption (tests, dev keys).
 //!   kairo-license issue --to NAME --plan starter|plus|pro|beta|teams|enterprise
 //!                       [--email EMAIL] [--days N | --expires YYYY-MM-DD | --no-expiry]
-//!                       [--files N|unlimited] [--features a,b,…]
+//!                       [--tokens N|300k|1.2m|unlimited] [--features a,b,…]
 //!                       [--note TEXT] [--dir DIR] [--db FILE]
 //!       Sign a key, record it in the ledger, print it. The plan sets the features and the
-//!       monthly file allowance (Starter 50, Plus 200, Pro 500); --files / --features override
+//!       monthly limit in tokens of text read (Starter 300k ≈ 400 pages, Plus 1.2M ≈ 1,600,
+//!       Pro 3M ≈ 4,000; key version 3, ADR-0023); --tokens / --features override
 //!       them for one customer.
 //!   kairo-license list [--db FILE]
 //!   kairo-license revoke ID [--db FILE]
@@ -124,6 +125,15 @@ fn open_db(path: &Path) -> Result<Connection, String> {
              ALTER TABLE licenses ADD COLUMN features TEXT;",
         )
         .map_err(|e| e.to_string())?;
+    }
+    // Key version 3 counts tokens.
+    let has_tokens: bool = db
+        .prepare("SELECT 1 FROM pragma_table_info('licenses') WHERE name = 'tokens_per_month'")
+        .and_then(|mut st| st.exists([]))
+        .map_err(|e| e.to_string())?;
+    if !has_tokens {
+        db.execute_batch("ALTER TABLE licenses ADD COLUMN tokens_per_month INTEGER;")
+            .map_err(|e| e.to_string())?;
     }
     Ok(db)
 }
@@ -245,14 +255,17 @@ fn issue(a: &Args) -> Result<(), String> {
             .unwrap_or(90);
         Some(date_in(days))
     };
-    let (default_features, default_files) = kairo_core::plan::plan_defaults(&plan);
-    let files_per_month: Option<u32> = match a.opts.get("files").map(|f| f.trim()) {
-        None => default_files,
+    let (default_features, default_tokens) = kairo_core::plan::plan_defaults(&plan);
+    if a.opts.contains_key("files") {
+        return Err(
+            "--files is gone: limits are in tokens now. Use --tokens (1 file ≈ 6,000 tokens; e.g. --tokens 1.8m)"
+                .into(),
+        );
+    }
+    let tokens_per_month: Option<u64> = match a.opts.get("tokens").map(|t| t.trim()) {
+        None => default_tokens,
         Some("unlimited") => None,
-        Some(n) => Some(
-            n.parse()
-                .map_err(|_| "--files must be a number or `unlimited`")?,
-        ),
+        Some(t) => Some(parse_tokens(t)?),
     };
     let features: Vec<String> = match a.opts.get("features") {
         None => default_features.iter().map(|f| f.to_string()).collect(),
@@ -276,8 +289,8 @@ fn issue(a: &Args) -> Result<(), String> {
     };
     let id = new_id()?;
     let payload = serde_json::json!({
-        "v": 2, "id": id, "licensee": licensee, "plan": plan, "issued": issued, "expires": expires,
-        "files_per_month": files_per_month, "features": features,
+        "v": 3, "id": id, "licensee": licensee, "plan": plan, "issued": issued, "expires": expires,
+        "tokens_per_month": tokens_per_month, "features": features,
     })
     .to_string();
     let (sk, pk, pk_b64) = load_keys(a)?;
@@ -292,7 +305,7 @@ fn issue(a: &Args) -> Result<(), String> {
     let db = open_db(&db_path(a))?;
     db.execute(
         "INSERT INTO licenses (id, licensee, email, plan, issued, expires, key, note, created_at,
-                               files_per_month, features)
+                               tokens_per_month, features)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, strftime('%s','now'), ?9, ?10)",
         params![
             id,
@@ -303,18 +316,60 @@ fn issue(a: &Args) -> Result<(), String> {
             expires,
             key,
             a.opts.get("note"),
-            files_per_month,
+            tokens_per_month.map(|t| t as i64),
             features.join(",")
         ],
     )
     .map_err(|e| e.to_string())?;
     println!(
-        "Issued {id} · {plan} · {licensee} · {} files/month · expires {}",
-        files_per_month.map_or("unlimited".to_string(), |n| n.to_string()),
+        "Issued {id} · {plan} · {licensee} · {} · expires {}",
+        limit_text(tokens_per_month),
         expires.as_deref().unwrap_or("never")
     );
     println!("{key}");
     Ok(())
+}
+
+/// `300000`, `300k`, `1.2m` → tokens.
+fn parse_tokens(t: &str) -> Result<u64, String> {
+    let t = t.trim().to_lowercase().replace(['_', ','], "");
+    let (num, mult) = if let Some(n) = t.strip_suffix('k') {
+        (n, 1_000.0)
+    } else if let Some(n) = t.strip_suffix('m') {
+        (n, 1_000_000.0)
+    } else {
+        (t.as_str(), 1.0)
+    };
+    let v: f64 = num
+        .parse()
+        .map_err(|_| "--tokens must be a number (e.g. 300000, 300k, 1.2m) or `unlimited`")?;
+    if !(v.is_finite() && v > 0.0) {
+        return Err("--tokens must be more than 0".into());
+    }
+    Ok((v * mult).round() as u64)
+}
+
+/// "1.2M tokens/month (about 1,600 pages a month)" / "no monthly limit".
+fn limit_text(tokens: Option<u64>) -> String {
+    match tokens {
+        None => "no monthly limit".into(),
+        Some(t) => format!(
+            "{} tokens/month ({})",
+            kairo_core::plan::thousands(t),
+            kairo_core::plan::pages_label(Some(t))
+        ),
+    }
+}
+
+/// A ledger row's limit: tokens (v3), files converted (v2), or the plan's default (v1).
+fn ledger_limit(plan: &str, tokens: Option<i64>, files: Option<i64>, v1: bool) -> String {
+    let t = match (tokens, files) {
+        (Some(t), _) => Some(t.max(0) as u64),
+        (None, Some(f)) => Some(f.max(0) as u64 * kairo_core::plan::LEGACY_FILE_TOKENS),
+        (None, None) if v1 => kairo_core::plan::plan_defaults(plan).1,
+        (None, None) => None,
+    };
+    limit_text(t)
 }
 
 fn list(a: &Args) -> Result<(), String> {
@@ -322,20 +377,25 @@ fn list(a: &Args) -> Result<(), String> {
     let mut st = db
         .prepare(
             "SELECT id, plan, licensee, issued, coalesce(expires,'never'), revoked,
-                    coalesce(CAST(files_per_month AS TEXT), CASE WHEN features IS NULL THEN 'plan default' ELSE 'unlimited' END)
+                    tokens_per_month, files_per_month, features IS NULL
              FROM licenses ORDER BY created_at",
         )
         .map_err(|e| e.to_string())?;
     let rows = st
         .query_map([], |r| {
             Ok(format!(
-                "{}  {:<10} {:<28} issued {}  expires {}  files/month {}{}",
+                "{}  {:<10} {:<28} issued {}  expires {}  {}{}",
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, String>(4)?,
-                r.get::<_, String>(6)?,
+                ledger_limit(
+                    &r.get::<_, String>(1)?,
+                    r.get::<_, Option<i64>>(6)?,
+                    r.get::<_, Option<i64>>(7)?,
+                    r.get::<_, bool>(8)?
+                ),
                 if r.get::<_, i64>(5)? == 1 {
                     "  REVOKED"
                 } else {
@@ -514,9 +574,23 @@ mod tests {
             .is_err()
         );
         issue(&args(&[
-            "issue", "--to", "Custom", "--plan", "plus", "--files", "300", "--dir", dir,
+            "issue", "--to", "Custom", "--plan", "plus", "--tokens", "1.5m", "--dir", dir,
         ]))
         .unwrap();
+        assert!(
+            issue(&args(&[
+                "issue", "--to", "X", "--plan", "plus", "--files", "300", "--dir", dir
+            ]))
+            .is_err(),
+            "--files is refused with a hint"
+        );
+        assert_eq!(parse_tokens("300k").unwrap(), 300_000);
+        assert_eq!(parse_tokens("1,200,000").unwrap(), 1_200_000);
+        assert!(parse_tokens("0").is_err());
+        assert_eq!(
+            ledger_limit("plus", None, Some(200), false),
+            "1,200,000 tokens/month (about 1,600 pages a month)"
+        );
         assert!(
             issue(&args(&[
                 "issue",
@@ -540,7 +614,7 @@ mod tests {
             .unwrap();
         match license::check_key(&key, pk.trim(), &date_in(0)) {
             Check::Active(l) => {
-                assert_eq!(l.files_per_month, Some(300));
+                assert_eq!(l.tokens_per_month, Some(1_500_000));
                 assert!(l.features.iter().any(|f| f == "multilingual"));
                 assert!(!l.features.iter().any(|f| f == "local_ai"));
             }

@@ -13,10 +13,12 @@ use kairo_parse::broker::{Broker, BrokerConfig, ParseError};
 use kairo_parse::{Kind, ParsedDoc};
 use kairo_secrets::{Sensitivity, mask};
 use kairo_store::{NewChunk, NewDocument};
+use std::collections::VecDeque;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 const WORKSPACE: &str = "default";
@@ -64,6 +66,12 @@ pub struct IndexReport {
     pub language_locked: usize,
     /// Files whose content Kairo read for the first time (not re-reads of changed files).
     pub new_files: usize,
+    /// Tokens this run charged to the monthly limit.
+    pub tokens_read: u64,
+    /// Changed files whose update waits for the next period (the read version stays).
+    pub changed_waiting: usize,
+    /// Files larger than the plan's whole monthly limit (searchable by name).
+    pub too_big: usize,
 }
 
 struct Job {
@@ -74,27 +82,43 @@ struct Job {
     size: u64,
     mtime_ms: i64,
     prev_hash: Option<Vec<u8>>,
-    /// Needs a slot in this period's allowance (a new file on a plan with a limit).
-    charge: bool,
     /// Already recorded as waiting with these size and date (no need to rewrite it).
     was_waiting: bool,
-    /// A file that failed before and hasn't changed: tried again only with a spare slot.
+    /// A file that failed before and hasn't changed: tried last.
     retry_error: bool,
     /// Not indexed before this run (a new file, or one that waited, failed or was locked).
     fresh: bool,
-    /// A removed file added back: read without a slot; it counts again only if its content
-    /// differs from when it was charged (`slot_hash`).
+    /// A removed file added back: free if its content is what was charged (`slot.hash`).
     readd: bool,
-    slot_hash: Option<Vec<u8>>,
-    /// A changed file charged in an earlier period (or before plans): counts again if its new
-    /// content is a different document.
+    /// Indexed before this run (a changed file).
+    indexed: bool,
+    /// A changed file that counts as new if it is now a different document (charged in an
+    /// earlier period, or searched).
     recheck: bool,
+    /// How the file was charged before, if it was.
+    slot: Option<crate::allowance::Slot>,
+    /// Tokens Kairo holds for it now (a changed file indexed before plans existed).
+    old_tokens: u64,
+    /// Cost for ordering: exact when `measured` (the file waited before), else estimated.
+    est: u64,
+    measured: bool,
 }
 
 enum Outcome {
     Parsed(ParsedDoc, Vec<u8>),
     SameContent,
     Failed(String),
+    /// The monthly limit was reached while it waited: not parsed (new content waits).
+    Deferred,
+}
+
+/// What reading a file does to the monthly limit.
+enum Charge {
+    None,
+    Restore,
+    New,
+    Adjust { row: u64, size: u64 },
+    Grow { delta: u64, peak: u64 },
 }
 
 fn worker_exe() -> Result<PathBuf, String> {
@@ -126,7 +150,7 @@ fn worker_exe() -> Result<PathBuf, String> {
         })
 }
 
-fn read_and_parse(broker: &mut Broker, job: &Job, max: u64) -> Outcome {
+fn read_and_parse(broker: &mut Broker, job: &Job, max: u64, closed: &AtomicBool) -> Outcome {
     let f = match open_for_read(&job.path) {
         Ok(f) => f,
         Err(OpenError::CloudPlaceholder) => {
@@ -144,6 +168,16 @@ fn read_and_parse(broker: &mut Broker, job: &Job, max: u64) -> Outcome {
     let hash = blake3::hash(&bytes).as_bytes().to_vec();
     if job.prev_hash.as_deref() == Some(hash.as_slice()) {
         return Outcome::SameContent;
+    }
+    // At the limit, only content that is already paid for is read (a file added back unchanged).
+    let paid = job.readd
+        && job
+            .slot
+            .as_ref()
+            .and_then(|s| s.hash.as_deref())
+            .is_some_and(|h| h == hash.as_slice());
+    if closed.load(Ordering::SeqCst) && !paid {
+        return Outcome::Deferred;
     }
     match broker.parse_bytes(job.kind as u8, &bytes) {
         Ok(doc) => Outcome::Parsed(doc, hash),
@@ -172,6 +206,163 @@ fn name_chunk(doc_id: &str, title: &str, rel: &str) -> NewChunk {
         section: Some("(file name)".into()),
         token_count: 0,
         sensitivity: "normal".into(),
+    }
+}
+
+/// Order files to read against the limit: below 90 %, changed and added-back files first
+/// (keeping what is indexed fresh), then the newest; from 90 %, the smallest first. Files that
+/// failed before always go last.
+fn job_key(j: &Job, mode: crate::allowance::Mode) -> (bool, u64, std::cmp::Reverse<i64>, String) {
+    let first = match mode {
+        crate::allowance::Mode::Newest => u64::from(!(j.indexed || j.readd)),
+        _ => j.est,
+    };
+    (
+        j.retry_error,
+        first,
+        std::cmp::Reverse(j.mtime_ms),
+        j.rel.clone(),
+    )
+}
+
+fn sort_jobs(jobs: &mut [Job], mode: crate::allowance::Mode) {
+    jobs.sort_by_cached_key(|j| job_key(j, mode));
+}
+
+fn sort_deque(q: &mut VecDeque<Job>, mode: crate::allowance::Mode) {
+    q.make_contiguous().sort_by_cached_key(|j| job_key(j, mode));
+}
+
+/// What reading `job` (now `tokens` long) costs against the period starting `start`, and how
+/// to record it (allowance.rs rules).
+fn cost_of(
+    job: &Job,
+    start: &str,
+    tokens: u64,
+    has_text: bool,
+    replaced: bool,
+    hash: &[u8],
+) -> (u64, Charge) {
+    if !has_text {
+        return (0, Charge::None);
+    }
+    let slot = job.slot.as_ref();
+    if job.readd && slot.and_then(|s| s.hash.as_deref()) == Some(hash) {
+        return (0, Charge::Restore); // the same file added back: already counted
+    }
+    if job.fresh || job.readd || replaced || !job.indexed {
+        return (tokens, Charge::New);
+    }
+    match slot {
+        // Charged this period and never searched: re-measured (what earlier periods paid
+        // for stays paid).
+        Some(sl) if sl.period.as_str() >= start && !sl.used => {
+            let base = sl.doc_tokens.saturating_sub(sl.tokens);
+            let row = tokens.saturating_sub(base);
+            (
+                row.saturating_sub(sl.tokens),
+                Charge::Adjust {
+                    row,
+                    size: base.max(tokens),
+                },
+            )
+        }
+        // Searched, or charged in an earlier period: only growth beyond its largest size.
+        Some(sl) => {
+            let delta = tokens.saturating_sub(sl.doc_tokens);
+            (
+                delta,
+                Charge::Grow {
+                    delta,
+                    peak: sl.doc_tokens.max(tokens),
+                },
+            )
+        }
+        // Indexed before plans existed: growth beyond what Kairo held.
+        None => {
+            let delta = tokens.saturating_sub(job.old_tokens);
+            (
+                delta,
+                Charge::Grow {
+                    delta,
+                    peak: job.old_tokens.max(tokens),
+                },
+            )
+        }
+    }
+}
+
+impl App {
+    /// A file that doesn't fit this period: a new one stays searchable by name, a changed one
+    /// keeps the version Kairo read (with a note), one that failed before keeps its error.
+    fn defer(
+        &mut self,
+        job: &Job,
+        measured: Option<u64>,
+        source_id: &str,
+        rep: &mut IndexReport,
+    ) -> Result<(), String> {
+        if let Some(t) = measured {
+            self.set_measure(&job.doc_id, job.size, job.mtime_ms, t)?;
+        }
+        if job.indexed {
+            rep.changed_waiting += 1;
+            return self.set_reason(&job.doc_id, crate::allowance::CHANGED_REASON);
+        }
+        if job.retry_error {
+            return Ok(());
+        }
+        rep.waiting += 1;
+        if job.was_waiting {
+            return Ok(());
+        }
+        let title = job
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let doc = NewDocument {
+            id: job.doc_id.clone(),
+            source_id: source_id.to_string(),
+            path: job.path.to_string_lossy().to_string(),
+            title: title.clone(),
+            mime: None,
+            size: job.size,
+            mtime_ms: job.mtime_ms,
+            content_hash: None,
+            status: "name_only".into(),
+            skip_reason: Some(crate::allowance::WAITING_REASON.into()),
+        };
+        self.write_doc(&doc, &[name_chunk(&job.doc_id, &title, &job.rel)])
+    }
+
+    /// Note on a document without touching its content (the read version stays searchable).
+    fn set_reason(&self, doc_id: &str, reason: &str) -> Result<(), String> {
+        self.store
+            .conn()
+            .execute(
+                "UPDATE documents SET skip_reason = ?2 WHERE id = ?1",
+                [doc_id, reason],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    fn apply_charge(
+        &self,
+        doc_id: &str,
+        start: &str,
+        hash: &[u8],
+        tokens: u64,
+        charge: Charge,
+    ) -> Result<(), String> {
+        match charge {
+            Charge::None => Ok(()),
+            Charge::Restore => self.restore_slot(doc_id),
+            Charge::New => self.charge_new(doc_id, start, hash, tokens),
+            Charge::Adjust { row, size } => self.adjust(doc_id, row, size, hash),
+            Charge::Grow { delta, peak } => self.grow(doc_id, start, delta, peak, hash),
+        }
     }
 }
 
@@ -244,7 +435,7 @@ impl App {
         };
         let mut jobs: Vec<Job> = Vec::new();
         let mut since_commit = 0usize;
-        // Plan rules (allowance.rs): the allowance period, and Hindi/Gujarati on Starter.
+        // Plan rules (allowance.rs): the monthly limit, and Hindi/Gujarati on Starter.
         let period = self.period_now();
         let multilingual = self.entitlements.has(crate::plan::MULTILINGUAL);
 
@@ -331,108 +522,119 @@ impl App {
                     .or_default() += 1;
                 continue;
             }
-            // A file counts once, in the period its content is first read (allowance.rs).
+            let Some(kind) = kind else { continue };
             let slot = match &period {
                 Some(_) => self.slot(&doc_id)?,
                 None => None,
             };
             let indexed = state.as_ref().is_some_and(|s| s.status == "indexed");
             let waiting = has_reason(crate::allowance::WAITING_REASON);
-            let charge = period.is_some() && !indexed && (waiting || slot.is_none());
             let readd = period.is_some()
                 && !indexed
                 && !waiting
                 && slot.as_ref().is_some_and(|sl| sl.removed);
-            // A changed file counts again if it is now a different document, unless it was
-            // charged this period and never searched (new_feature.md §4).
             let recheck = indexed
                 && !reread_lang
                 && period.as_ref().is_some_and(|(start, _, _)| {
                     slot.as_ref().is_none_or(|sl| sl.period < *start || sl.used)
                 });
-            let retry_error = unchanged_meta && state.as_ref().is_some_and(|s| s.status == "error");
-            let was_waiting = unchanged_meta && waiting;
-            if let Some(kind) = kind {
-                jobs.push(Job {
-                    doc_id,
-                    path,
-                    rel,
-                    kind,
-                    size,
-                    mtime_ms,
-                    prev_hash: if reread_lang {
-                        None
-                    } else {
-                        state.and_then(|s| s.hash)
-                    },
-                    charge,
-                    was_waiting,
-                    retry_error,
-                    fresh: !indexed && !readd,
-                    readd,
-                    slot_hash: slot.and_then(|sl| sl.hash),
-                    recheck,
-                });
+            let old_tokens = if indexed && period.is_some() {
+                self.held_tokens(&doc_id)?
+            } else {
+                0
+            };
+            // Cost for ordering: measured exactly if the file waited before, else estimated.
+            let base = slot
+                .as_ref()
+                .map_or(old_tokens, |sl| sl.doc_tokens.max(old_tokens));
+            let measured = self.measured(&doc_id, size, mtime_ms);
+            let full = measured.unwrap_or_else(|| crate::allowance::estimate(kind, size));
+            let est = if indexed {
+                full.saturating_sub(base)
+            } else {
+                full
+            };
+            // Known to be larger than the whole limit: not read again until the limit changes.
+            if let (Some(m), Some((_, _, limit))) = (measured, &period) {
+                let cost = if indexed { m.saturating_sub(base) } else { m };
+                if cost > *limit {
+                    rep.too_big += 1;
+                    continue;
+                }
             }
+            let retry_error = unchanged_meta && state.as_ref().is_some_and(|s| s.status == "error");
+            jobs.push(Job {
+                doc_id,
+                path,
+                rel,
+                kind,
+                size,
+                mtime_ms,
+                prev_hash: if reread_lang {
+                    None
+                } else {
+                    state.and_then(|s| s.hash)
+                },
+                was_waiting: unchanged_meta && waiting,
+                retry_error,
+                fresh: !indexed && !readd,
+                readd,
+                indexed,
+                recheck,
+                slot,
+                old_tokens,
+                est,
+                measured: measured.is_some(),
+            });
         }
 
-        // Files that disappeared since the last run (first: an unused one frees its slot).
+        // Files that disappeared since the last run (first: an unused one gives its tokens back).
         for (doc_id, _path) in std::mem::take(&mut existing) {
             self.forget_document(&doc_id)?;
             rep.deleted += 1;
         }
 
-        // The allowance: new files are read newest first while slots remain; the rest wait
-        // (searchable by name) for the next period. Files that failed before go last, and keep
-        // their error when no slot is left.
-        let mut left = 0usize;
-        if let Some((start, _, limit)) = &period {
-            left = limit.saturating_sub(self.period_count(start)?) as usize;
-            let (mut charged, free): (Vec<Job>, Vec<Job>) =
-                jobs.into_iter().partition(|j| j.charge);
-            charged.sort_by(|a, b| {
-                a.retry_error
-                    .cmp(&b.retry_error)
-                    .then(b.mtime_ms.cmp(&a.mtime_ms))
-                    .then(a.rel.cmp(&b.rel))
-            });
-            jobs = free;
-            for j in charged {
-                if left > 0 {
-                    left -= 1;
-                    jobs.push(j);
-                    continue;
-                }
-                if j.retry_error {
-                    continue;
-                }
-                rep.waiting += 1;
-                if j.was_waiting {
-                    continue;
-                }
-                let title = j
-                    .path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
-                let doc = NewDocument {
-                    id: j.doc_id.clone(),
-                    source_id: source_id.clone(),
-                    path: j.path.to_string_lossy().to_string(),
-                    title: title.clone(),
-                    mime: None,
-                    size: j.size,
-                    mtime_ms: j.mtime_ms,
-                    content_hash: None,
-                    status: "name_only".into(),
-                    skip_reason: Some(crate::allowance::WAITING_REASON.into()),
-                };
-                self.write_doc(&doc, &[name_chunk(&j.doc_id, &title, &j.rel)])?;
+        // The monthly limit for this run. At the limit, new files wait without being read;
+        // changed and added-back files are still hashed (unchanged content is free).
+        let mut budget = match &period {
+            Some((start, _, limit)) => Some(crate::allowance::Budget::new(
+                *limit,
+                self.period_tokens(start)?,
+            )),
+            None => None,
+        };
+        let is_closed = |b: &Option<crate::allowance::Budget>| {
+            b.as_ref()
+                .is_some_and(|b| b.mode == crate::allowance::Mode::Closed)
+        };
+        if is_closed(&budget) {
+            let (keep, wait): (Vec<Job>, Vec<Job>) =
+                jobs.into_iter().partition(|j| j.indexed || j.readd);
+            jobs = keep;
+            for j in wait {
+                self.defer(&j, None, &source_id, &mut rep)?;
                 since_commit += 1;
             }
         }
+        // Files measured before that can't fit even with the 110 % cap aren't parsed again.
+        if let Some(b) = &budget
+            && b.mode != crate::allowance::Mode::Closed
+        {
+            let room = b.room_max();
+            let (keep, wait): (Vec<Job>, Vec<Job>) =
+                jobs.into_iter().partition(|j| !j.measured || j.est <= room);
+            jobs = keep;
+            for j in wait {
+                self.defer(&j, None, &source_id, &mut rep)?;
+                since_commit += 1;
+            }
+        }
+        if let Some(b) = &budget {
+            sort_jobs(&mut jobs, b.mode);
+        }
 
-        // Parse in a pool of sandboxed workers; this thread is the single writer.
+        // Parse in a pool of sandboxed workers; this thread is the single writer and decides,
+        // with each file's real token count, whether it is read.
         let worker = worker_exe()?;
         // No sandboxed workers at all when nothing needs parsing.
         let n_workers = if jobs.is_empty() {
@@ -440,19 +642,28 @@ impl App {
         } else {
             workers.clamp(1, 8).min(jobs.len())
         };
-        let (job_tx, job_rx) = mpsc::channel::<Job>();
-        let job_rx = std::sync::Arc::new(std::sync::Mutex::new(job_rx));
+        let total = jobs.len();
+        let queue: Arc<Mutex<VecDeque<Job>>> = Arc::new(Mutex::new(jobs.into()));
+        let closed = Arc::new(AtomicBool::new(is_closed(&budget)));
         let (out_tx, out_rx) = mpsc::channel::<(Job, Outcome)>();
         let mut handles = Vec::new();
         for _ in 0..n_workers {
-            let (rx, tx, exe) = (job_rx.clone(), out_tx.clone(), worker.clone());
+            let (q, tx, exe, cl) = (
+                queue.clone(),
+                out_tx.clone(),
+                worker.clone(),
+                closed.clone(),
+            );
             handles.push(std::thread::spawn(move || -> Result<u32, String> {
                 let mut broker =
                     Broker::new(BrokerConfig::new(exe)).map_err(|e| format!("sandbox: {e}"))?;
                 loop {
-                    let next = rx.lock().map_err(|_| "queue poisoned".to_string())?.recv();
-                    let Ok(job) = next else { break };
-                    let outcome = read_and_parse(&mut broker, &job, max_file);
+                    let next = q
+                        .lock()
+                        .map_err(|_| "queue poisoned".to_string())?
+                        .pop_front();
+                    let Some(job) = next else { break };
+                    let outcome = read_and_parse(&mut broker, &job, max_file, &cl);
                     if tx.send((job, outcome)).is_err() {
                         break;
                     }
@@ -461,15 +672,10 @@ impl App {
             }));
         }
         drop(out_tx);
-        let total = jobs.len();
         on_progress(Progress::Discovered {
             files: rep.files_seen,
             to_parse: total,
         });
-        for j in jobs {
-            let _ = job_tx.send(j);
-        }
-        drop(job_tx);
 
         let cfg = ChunkerConfig::default();
         for (i, (job, outcome)) in out_rx.into_iter().enumerate() {
@@ -493,16 +699,27 @@ impl App {
             };
             match outcome {
                 Outcome::SameContent => {
-                    // Content identical; only metadata changed.
+                    // Content identical; only metadata changed (a waiting update is cleared).
                     self.store
                         .conn()
                         .execute(
-                            "UPDATE documents SET size = ?1, mtime_ms = ?2 WHERE id = ?3",
-                            (job.size as i64, job.mtime_ms, &job.doc_id),
+                            "UPDATE documents SET size = ?1, mtime_ms = ?2,
+                                skip_reason = CASE WHEN skip_reason IN (?4, ?5) THEN NULL ELSE skip_reason END
+                             WHERE id = ?3",
+                            kairo_store::rusqlite::params![
+                                job.size as i64,
+                                job.mtime_ms,
+                                &job.doc_id,
+                                crate::allowance::CHANGED_REASON,
+                                crate::allowance::TOO_BIG_REASON
+                            ],
                         )
                         .map_err(|e| e.to_string())?;
                     rep.unchanged += 1;
                     continue;
+                }
+                Outcome::Deferred => {
+                    self.defer(&job, None, &source_id, &mut rep)?;
                 }
                 Outcome::Failed(why) => {
                     doc.status = "error".into();
@@ -539,23 +756,7 @@ impl App {
                     if !chunks.is_empty() && chunks.len() < before {
                         doc.skip_reason = Some(crate::allowance::LANG_PARTIAL.into());
                     }
-                    // A changed file whose text is now a different document counts again.
-                    let replaced = !chunks.is_empty()
-                        && ((job.readd && job.slot_hash.as_deref() != doc.content_hash.as_deref())
-                            || (job.recheck && {
-                                let old = self.document_text(&job.doc_id)?;
-                                let new: Vec<&str> =
-                                    chunks.iter().map(|c| c.text.as_str()).collect();
-                                crate::allowance::is_new_content(&old, &new.join("\n"))
-                            }));
-                    if replaced && left == 0 {
-                        // No slot left: it waits like any new file.
-                        rep.waiting += 1;
-                        doc.content_hash = None;
-                        doc.status = "name_only".into();
-                        doc.skip_reason = Some(crate::allowance::WAITING_REASON.into());
-                        self.write_doc(&doc, &[name_chunk(&job.doc_id, &title, &job.rel)])?;
-                    } else if chunks.is_empty() && before > 0 {
+                    if chunks.is_empty() && before > 0 {
                         doc.content_hash = None;
                         doc.status = "name_only".into();
                         doc.skip_reason = Some(crate::allowance::LANG_REASON.into());
@@ -566,32 +767,94 @@ impl App {
                             .or_default() += 1;
                         self.write_doc(&doc, &[name_chunk(&job.doc_id, &title, &job.rel)])?;
                     } else {
-                        rep.chunks_written += chunks.len();
                         let has_text = !chunks.is_empty();
-                        if !has_text {
-                            // Nothing to read (a scan without OCR, an empty file): not counted.
-                            doc.skip_reason = Some(crate::allowance::NO_TEXT_REASON.into());
-                        }
-                        chunks.push(name_chunk(&job.doc_id, &title, &job.rel));
-                        self.write_doc(&doc, &chunks)?;
-                        if has_text && (job.fresh || replaced) {
-                            rep.new_files += 1;
-                        }
-                        if let Some((start, _, _)) = &period
-                            && has_text
-                        {
-                            let hash = doc.content_hash.as_deref().unwrap_or_default();
-                            if job.charge {
-                                self.charge(&job.doc_id, start, hash)?;
-                            } else if replaced {
-                                left -= 1;
-                                self.charge(&job.doc_id, start, hash)?;
-                            } else if job.readd {
-                                // The same file added back: it already counted.
-                                self.restore_slot(&job.doc_id)?;
+                        let tokens: u64 = chunks.iter().map(|c| u64::from(c.token_count)).sum();
+                        let hash = doc.content_hash.clone().unwrap_or_default();
+                        // A changed file whose text is now a different document counts as new.
+                        let replaced = has_text
+                            && job.recheck
+                            && crate::allowance::is_new_content(
+                                &self.document_text(&job.doc_id)?,
+                                &chunks
+                                    .iter()
+                                    .map(|c| c.text.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join("\n"),
+                            );
+                        let (cost, charge) = match &period {
+                            None => (0, Charge::None),
+                            Some((start, _, _)) => {
+                                cost_of(&job, start, tokens, has_text, replaced, &hash)
+                            }
+                        };
+                        let verdict = match budget.as_mut() {
+                            None => crate::allowance::Verdict::Read,
+                            Some(b) => {
+                                let before_mode = b.mode;
+                                let v = b.decide(cost);
+                                // A miss in smallest-first order: if nothing still queued could
+                                // fit what's left, stop workers from starting new files. Files
+                                // already being read are still decided on their real cost (the
+                                // budget stays open; results arrive out of order).
+                                if v == crate::allowance::Verdict::Wait
+                                    && b.mode == crate::allowance::Mode::Smallest
+                                {
+                                    let room = b.room();
+                                    let fits =
+                                        queue.lock().is_ok_and(|q| q.iter().any(|j| j.est <= room));
+                                    if !fits {
+                                        closed.store(true, Ordering::SeqCst);
+                                    }
+                                }
+                                if b.mode != before_mode {
+                                    if b.mode == crate::allowance::Mode::Closed {
+                                        closed.store(true, Ordering::SeqCst);
+                                    } else if let Ok(mut q) = queue.lock() {
+                                        sort_deque(&mut q, b.mode);
+                                    }
+                                }
+                                v
+                            }
+                        };
+                        match verdict {
+                            crate::allowance::Verdict::Wait => {
+                                self.defer(&job, Some(tokens), &source_id, &mut rep)?;
+                            }
+                            crate::allowance::Verdict::TooBig => {
+                                self.set_measure(&job.doc_id, job.size, job.mtime_ms, tokens)?;
+                                rep.too_big += 1;
+                                if job.indexed {
+                                    self.set_reason(&job.doc_id, crate::allowance::TOO_BIG_REASON)?;
+                                } else {
+                                    let mut d = doc.clone();
+                                    d.content_hash = None;
+                                    d.status = "name_only".into();
+                                    d.skip_reason = Some(crate::allowance::TOO_BIG_REASON.into());
+                                    self.write_doc(
+                                        &d,
+                                        &[name_chunk(&job.doc_id, &title, &job.rel)],
+                                    )?;
+                                }
+                            }
+                            crate::allowance::Verdict::Read => {
+                                rep.chunks_written += chunks.len();
+                                if !has_text {
+                                    // Nothing to read (a scan without OCR, an empty file): free.
+                                    doc.skip_reason = Some(crate::allowance::NO_TEXT_REASON.into());
+                                }
+                                chunks.push(name_chunk(&job.doc_id, &title, &job.rel));
+                                self.write_doc(&doc, &chunks)?;
+                                if has_text && (job.fresh || replaced) {
+                                    rep.new_files += 1;
+                                }
+                                if let Some((start, _, _)) = &period {
+                                    self.apply_charge(&job.doc_id, start, &hash, tokens, charge)?;
+                                    self.forget_measure(&job.doc_id)?;
+                                    rep.tokens_read += cost;
+                                }
+                                rep.parsed += 1;
                             }
                         }
-                        rep.parsed += 1;
                     }
                 }
             }

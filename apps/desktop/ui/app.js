@@ -65,9 +65,10 @@ const state = {
 
 // ------------------------------------------------------------------ plans
 const PLANS = [
-  { id: "starter", name: "Starter", files: 50, tag: "Try Kairo on your own files" },
-  { id: "plus", name: "Plus", files: 200, tag: "Daily work, with cited answers" },
-  { id: "pro", name: "Pro", files: 500, tag: "Everything, fully offline" },
+  // Monthly limits as pages of text (plan.rs: 300k / 1.2M / 3M tokens, 750 tokens a page).
+  { id: "starter", name: "Starter", pages: 400, tag: "Try Kairo on your own files" },
+  { id: "plus", name: "Plus", pages: 1600, tag: "Daily work, with cited answers" },
+  { id: "pro", name: "Pro", pages: 4000, tag: "Everything, fully offline" },
 ];
 // [feature, first plan that includes it]
 const PLAN_ROWS = [
@@ -105,9 +106,34 @@ function longDate(iso) {
   const d = new Date(`${iso}T00:00:00`);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
-function setRing(node, frac) {
-  const f = Number.isFinite(frac) ? Math.max(0, Math.min(1, frac)) : 0;
-  node.style.setProperty("--p", String(Math.round(f * 100)));
+/** Bar colour by share of the limit: green < 35 %, yellow-orange < 80 %, dark orange < 90 %,
+ *  red from 90 % (the last stretch). */
+function meterLevel(pct) {
+  if (pct < 35) return "lvl-ok";
+  if (pct < 80) return "lvl-mid";
+  if (pct < 90) return "lvl-high";
+  return "lvl-max";
+}
+const LEVELS = ["lvl-ok", "lvl-mid", "lvl-high", "lvl-max"];
+function setLevel(node, pct) {
+  node.classList.remove(...LEVELS);
+  if (pct != null) node.classList.add(meterLevel(pct));
+}
+/** Fill a usage bar to `pct` (0–100) and colour it. */
+function setMeter(node, pct) {
+  const p = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+  node.firstElementChild.style.setProperty("--p", String(p / 100));
+  setLevel(node, p);
+  if (node.getAttribute("role") === "meter") {
+    node.setAttribute("aria-valuenow", String(p));
+    node.setAttribute("aria-valuetext", `${p}% of this month's limit reached`);
+  }
+}
+/** A share of the limit in words: "about 6%" / "less than 1%". */
+function shareText(tokens, limit) {
+  if (!limit || !tokens) return "0%";
+  const p = (tokens * 100) / limit;
+  return p < 1 ? "less than 1%" : `about ${Math.round(p)}%`;
 }
 
 // ------------------------------------------------------------------ helpers
@@ -397,7 +423,9 @@ function renderStatus(s) {
     re.appendChild(icon("iRefresh"));
     re.appendChild(document.createTextNode("Re-index"));
     re.disabled = s.indexing;
-    re.title = "Read new and changed files";
+    re.title = s.usage && s.usage.percent >= 100
+      ? `Check for removed files · new and changed files are read on ${shortDate(s.usage.resets)}`
+      : "Read new and changed files";
     re.addEventListener("click", () => reindex(f.id));
     actions.appendChild(re);
     const rm = el("button", "btn small danger");
@@ -497,43 +525,61 @@ function updateEngineNote() {
   }
 }
 
-/** Sidebar plan chip and the Library allowance card. */
+/** Sidebar plan chip and the Library usage card (ADR-0023: the limit counts text read). */
 function renderUsage(s) {
   const u = s.usage;
   const chip = $("planChip");
   chip.hidden = !s.plan_name || s.plan === "none";
   $("planName").textContent = s.plan_name || "";
   const card = $("limitCard");
+  const addBtn = $("addFolder");
   if (!u) {
-    $("planUse").textContent = "Unlimited files";
-    setRing($("ringFg"), 0);
-    chip.classList.remove("full");
-    chip.setAttribute("aria-label", `${s.plan_name} plan, unlimited files. Open plan settings`);
+    $("planUse").textContent = "No limit";
+    $("chipMeter").hidden = true;
+    setLevel(chip, null);
+    chip.removeAttribute("title");
+    chip.setAttribute("aria-label", `${s.plan_name} plan, no monthly limit. Open plan settings`);
     card.hidden = true;
+    addBtn.classList.remove("locked");
+    addBtn.removeAttribute("aria-disabled");
     return;
   }
-  const frac = u.limit ? u.used / u.limit : 1;
-  const full = u.remaining === 0;
+  const pct = u.percent;
   const resets = shortDate(u.resets);
-  $("planUse").textContent = `${u.used.toLocaleString()} / ${u.limit.toLocaleString()} files`;
-  chip.title = `${u.used.toLocaleString()} of ${u.limit.toLocaleString()} new files this month · resets ${resets}`;
+  const level = meterLevel(pct);
+  $("chipMeter").hidden = false;
+  setMeter($("chipMeter"), pct);
+  $("planUse").textContent = `${pct}%`;
+  chip.title = `${pct}% of this month's limit reached · resets ${resets}`;
   chip.setAttribute("aria-label", `${s.plan_name} plan, ${chip.title}. Open plan settings`);
-  setRing($("ringFg"), frac);
-  chip.classList.toggle("full", full);
+  setLevel(chip, pct);
   card.hidden = false;
-  card.classList.toggle("full", full);
-  setRing($("limRing"), frac);
-  const next = PLANS.find((p) => p.files > u.limit);
-  if (full) {
-    $("limTitle").textContent = `You've used this month's ${u.limit.toLocaleString()} files`;
-    const waiting = u.waiting ? ` ${plural(u.waiting, "file")} ${u.waiting === 1 ? "is" : "are"} waiting, searchable by name.` : "";
-    $("limText").textContent = `Files you add now are read on ${resets}${next ? `, or move to ${next.name} for ${next.files} a month` : ""}.${waiting}`;
+  setLevel(card, pct);
+  setMeter($("limMeter"), pct);
+  const current = PLANS.find((p) => p.id === s.plan);
+  const next = PLANS.find((p) => p.pages > (current ? current.pages : Infinity));
+  const upsell = next ? `, or move to ${next.name} for about ${next.pages.toLocaleString()} pages a month` : "";
+  const waiting = u.waiting ? ` ${plural(u.waiting, "file")} ${u.waiting === 1 ? "is" : "are"} waiting, searchable by name.` : "";
+  const changed = u.changed ? ` ${plural(u.changed, "changed file")} ${u.changed === 1 ? "shows" : "show"} the version Kairo read.` : "";
+  if (pct >= 100) {
+    $("limTitle").textContent = "You've reached this month's limit";
+    $("limText").textContent = `You can still search everything you've added. New files and changes to files are read on ${resets}${upsell}.${waiting}${changed}`;
+    $("limPlan").textContent = next ? `See ${next.name}` : "See plans";
+  } else if (level === "lvl-max") {
+    $("limTitle").textContent = `Almost at this month's limit · ${pct}% reached`;
+    $("limText").textContent = `Kairo now reads the smallest files first. One more file may take you just past 100%; after that, new and changed files wait until ${resets}.${waiting}`;
     $("limPlan").textContent = next ? `See ${next.name}` : "See plans";
   } else {
-    $("limTitle").textContent = `${u.used.toLocaleString()} of ${u.limit.toLocaleString()} new files this month`;
-    $("limText").textContent = `${plural(u.remaining, "file")} left · resets on ${resets}. Files you've already added stay searchable.`;
+    $("limTitle").textContent = `${pct}% of this month's limit reached`;
+    $("limText").textContent = `About ${u.remaining_pages.toLocaleString()} pages left · resets on ${resets}. Files you've already added stay searchable.${waiting}`;
     $("limPlan").textContent = "See plans";
   }
+  // At the limit Add folder explains instead of opening the picker (the core refuses too).
+  const locked = pct >= 100;
+  addBtn.classList.toggle("locked", locked);
+  if (locked) addBtn.setAttribute("aria-disabled", "true");
+  else addBtn.removeAttribute("aria-disabled");
+  addBtn.title = locked ? `This month's limit is reached · adding folders opens again on ${resets}` : "";
 }
 
 /** What the plan shows: Ask only when the plan answers questions, Cloud AI only when it uses it. */
@@ -555,14 +601,15 @@ function renderPlanCard() {
   const lic = state.plan || {};
   const u = state.usage;
   $("plName").textContent = lic.state === "active" ? lic.plan_name : "Not activated";
-  $("plRing").parentElement.classList.toggle("full", Boolean(u && u.remaining === 0));
+  $("plMeter").hidden = !u;
   if (u) {
-    setRing($("plRing"), u.limit ? u.used / u.limit : 1);
-    $("plCount").textContent = `${u.used.toLocaleString()} of ${u.limit.toLocaleString()} files`;
-    $("plReset").textContent = `New files this month · resets ${shortDate(u.resets)}`;
+    setMeter($("plMeter"), u.percent);
+    $("plCount").textContent = `${u.percent}% of this month's limit reached`;
+    $("plReset").textContent = u.percent >= 100
+      ? `New and changed files are read on ${shortDate(u.resets)}`
+      : `About ${u.remaining_pages.toLocaleString()} pages left · resets ${shortDate(u.resets)}`;
   } else {
-    setRing($("plRing"), 0);
-    $("plCount").textContent = lic.state === "active" ? "Unlimited files" : "";
+    $("plCount").textContent = lic.state === "active" ? "No monthly limit" : "";
     $("plReset").textContent = "";
   }
   const box = $("plans");
@@ -576,7 +623,7 @@ function renderPlanCard() {
     if (cur === i) head.appendChild(el("span", "pc-badge", "Your plan"));
     col.appendChild(head);
     col.appendChild(el("p", "pc-tag", p.tag));
-    col.appendChild(el("p", "pc-files", `${p.files} new files a month`));
+    col.appendChild(el("p", "pc-files", `About ${p.pages.toLocaleString()} pages a month`));
     const ul = el("ul");
     for (const [label, from] of PLAN_ROWS) {
       const ok = PLAN_RANK[from] <= i;
@@ -592,7 +639,7 @@ function renderPlanCard() {
 /** In a new period, read the files that waited for the allowance (once per session). */
 function maybeReadWaiting(s) {
   const u = s.usage;
-  if (state.autoRead || !u || !u.waiting || !u.remaining || s.indexing || !s.folders.length) return;
+  if (state.autoRead || !u || !(u.waiting || u.changed) || u.percent >= 100 || s.indexing || !s.folders.length) return;
   state.autoRead = true;
   queueReindex(s.folders.map((f) => f.id));
 }
@@ -665,7 +712,12 @@ async function showNotIndexed(folder) {
     rows = items.map((r) => {
       const li = el("li", r.status === "error" ? "err" : null);
       li.appendChild(el("div", null, r.path));
-      const why = r.status === "error" ? r.reason : r.status === "indexed" ? `Partly read: ${r.reason}` : `Name only: ${r.reason}`;
+      const changedNote = /^Changed since Kairo read it/.test(r.reason);
+      const why = r.status === "error"
+        ? r.reason
+        : r.status === "indexed"
+          ? changedNote ? `Earlier version searchable · the update is read when this month's limit resets` : `Partly read: ${r.reason}`
+          : `Name only: ${r.reason}`;
       li.appendChild(el("div", "why", why));
       return li;
     });
@@ -681,6 +733,19 @@ async function showNotIndexed(folder) {
 }
 
 async function addFolder() {
+  const u = state.status && state.status.usage;
+  if (u && u.percent >= 100) {
+    // The limit is reached: explain instead of opening the folder picker.
+    const plans = await modal({
+      title: "This month's limit is reached",
+      text: `You can still search everything you've added, and remove folders. Adding folders opens again on ${shortDate(u.resets)}.`,
+      ok: "See plans",
+      cancel: "OK",
+      danger: false,
+    });
+    if (plans) openSettings("plan");
+    return;
+  }
   try {
     await invoke("add_folder");
   } catch (e) {
@@ -702,11 +767,11 @@ async function removeFolder(folder, li) {
   const name = baseName(folder.path);
   const u = state.status && state.status.usage;
   let allowance = "";
-  if (u && (folder.used || folder.refundable)) {
+  if (u && (folder.used_tokens || folder.refundable_tokens)) {
     const parts = [];
-    if (folder.refundable) parts.push(`${plural(folder.refundable, "file")} you haven't searched yet go back to this month's allowance`);
-    if (folder.used) parts.push(`${plural(folder.used, "file")} already appeared in results or answers, so ${folder.used === 1 ? "it still counts" : "they still count"} toward this month's ${u.limit.toLocaleString()}`);
-    allowance = ` ${parts.join(". ")}.`;
+    if (folder.refundable_tokens) parts.push(`Files in it you haven't searched yet give back ${shareText(folder.refundable_tokens, u.limit_tokens)} of this month's limit`);
+    if (folder.used_tokens) parts.push(`files that already appeared in results or answers keep counting (${shareText(folder.used_tokens, u.limit_tokens)})`);
+    allowance = ` ${parts.join("; ")}.`;
   }
   const yes = await modal({
     title: `Remove “${name}”?`,
@@ -800,10 +865,12 @@ function renderReport(r) {
   clear(box);
   box.appendChild(el("p", null, `${plural(r.files_seen, "file")} found · ${r.parsed.toLocaleString()} read · ${r.unchanged.toLocaleString()} unchanged · ${r.deleted.toLocaleString()} removed`));
   if (r.secret_chunks) box.appendChild(el("p", null, `${plural(r.secret_chunks, "passage")} contain secrets; they are masked everywhere.`));
-  if (r.waiting) {
-    const resets = state.usage ? ` on ${shortDate(state.usage.resets)}` : " next month";
-    box.appendChild(el("p", "report-wait", `${plural(r.waiting, "file")} will be read${resets}: this month's file limit is reached. Their names are searchable now.`));
-  }
+  const u = state.usage;
+  const resets = u ? ` on ${shortDate(u.resets)}` : " next month";
+  if (u && r.tokens_read) box.appendChild(el("p", null, `This run used ${shareText(r.tokens_read, u.limit_tokens)} of this month's limit.`));
+  if (r.waiting) box.appendChild(el("p", "report-wait", `${plural(r.waiting, "file")} will be read${resets}: they don't fit in what's left this month. Their names are searchable now.`));
+  if (r.changed_waiting) box.appendChild(el("p", "report-wait", `${plural(r.changed_waiting, "changed file")} will be updated${resets}; until then Kairo shows the version it read.`));
+  if (r.too_big) box.appendChild(el("p", "report-wait", `${plural(r.too_big, "file")} ${r.too_big === 1 ? "is" : "are"} larger than this plan's whole monthly limit; ${r.too_big === 1 ? "its name is" : "their names are"} searchable.`));
   const group = (title, rows) => {
     if (!rows.length) return;
     box.appendChild(el("p", null, title));
@@ -1159,7 +1226,11 @@ function renderView(v) {
   const notes = [];
   if (v.status === "name_only") notes.push(`Only the file name is searchable: ${v.skip_reason || "content not read"}.`);
   if (v.status === "error") notes.push(v.skip_reason || "Kairo couldn't read this file.");
-  if (v.status === "indexed" && v.skip_reason) notes.push(`${v.skip_reason}.`);
+  if (v.status === "indexed" && v.skip_reason) {
+    const u = state.usage;
+    const note = u ? v.skip_reason.replace("when this month's limit resets", `on ${shortDate(u.resets)}`) : v.skip_reason;
+    notes.push(`${note}.`);
+  }
   if (v.masked) notes.push(`Secrets in ${plural(v.masked, "passage")} are masked.`);
   if (v.truncated) notes.push("This document is long; the viewer shows the first part.");
   const note = $("vNote");

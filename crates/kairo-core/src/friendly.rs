@@ -47,6 +47,13 @@ pub const READER_MISSING: &str =
 pub const READER_FAILED: &str =
     "Kairo couldn't start its protected file reader. Restart Kairo and try again. (K-102)";
 pub const INDEX_FAILED: &str = "Kairo couldn't open its search index. Restart Kairo; if this keeps happening, contact support. (K-001)";
+/// Add folder at the monthly limit (`resets`: the next period's first day, `YYYY-MM-DD`).
+pub fn at_limit_add(resets: &str) -> String {
+    format!(
+        "This month's limit is reached, so Kairo can't read new folders until {resets}. You can still search everything you've added, and remove folders. (K-401)"
+    )
+}
+
 pub const INTERNAL: &str = "Something went wrong inside Kairo. Restart it and try again. (K-000)";
 
 /// Map an internal error to what people see. Messages already written for people pass
