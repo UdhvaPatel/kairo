@@ -60,6 +60,8 @@ def pdf_pages(folder: Path) -> tuple[int, int]:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # Windows consoles default to a legacy code page
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--kairo", type=Path, default=ROOT / "target" / "release" / "kairo-core.exe")
     ap.add_argument("--work", type=Path, required=True, help="scratch folder for data folders")
@@ -69,7 +71,6 @@ def main() -> int:
     ap.add_argument("--reuse", action="store_true", help="keep existing data folders (skip indexing)")
     ap.add_argument("--report", type=Path, default=ROOT / "eval" / "reports" / "phase1-exit.md")
     a = ap.parse_args()
-    sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to a legacy code page
 
     exe = a.kairo.resolve().as_posix()
     work = a.work.resolve()

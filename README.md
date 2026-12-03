@@ -3,7 +3,7 @@
 > **The right answer, right when you need it.**
 > Kairo is your private memory for AI. Ask anything about your files, emails and notes and get answers with sources. Your data never leaves your computer.
 
-**Document status:** Product & architecture plan, v2.2 · **Current phase: Phase 1, week 10 done → Phase 1 exit check next** (Phase 0 done except SP-8 cheap-laptop test, waiting on a VM). See [§22](#22-roadmap-week-by-week).
+**Document status:** Product & architecture plan, v2.2 · **Current state: Phase 1 implementation and automated exit evaluation complete (2026-11-30); manual exit checks and the Phase 2 pre-beta security review remain.** Phase 0's SP-8 cold run is also still open. See [§22](#22-roadmap-week-by-week).
 
 ---
 
@@ -558,7 +558,7 @@ Rule: **data crossing into the trusted zone is validated; data leaving is checke
 ### 14.5 Parser sandbox
 | Platform | Mechanism |
 |---|---|
-| Windows | **AppContainer with zero capabilities** (low integrity alone is NOT enough: it can still read files and use the network, per SP-3) + Job Object (512 MB, no child processes, kill-on-close, UI limits); worker never opens files: bytes streamed over a pipe ([ADR-0006](docs/adr/0006-parser-sandbox.md)) |
+| Windows | **AppContainer with zero capabilities** (low integrity alone is NOT enough: it can still read files and use the network, per SP-3) + Job Object (512 MB, no child processes, kill-on-close, UI limits); worker receives only `LOCALAPPDATA`, `SystemRoot`, `TEMP`, `TMP`, `WINDIR` and its current-drive path, and never opens files: bytes are streamed over a pipe ([ADR-0006](docs/adr/0006-parser-sandbox.md)) |
 | macOS | Separate process with App Sandbox entitlements (no network), resource limits |
 | Linux | seccomp + namespaces (bubblewrap/landlock), rlimits |
 
@@ -956,6 +956,8 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
     - 🐛 Fixed: the app showed "could not open its data folder" at launch while the embedding model warmed up
     - ⚠️ Installer not Authenticode-signed until a certificate exists (X34, manual step 7); update-signing key is a manual step (26); no CI installer job yet (P26)
 - **Exit:** a non-technical tester installs, indexes 5k files, gets instant results and cited answers. Recall@10 ≥ 85%, faithfulness ≥ 90%, **attack set: 0 failures**, perf budgets met
+- **Automated evaluation (2026-11-30):** 5,000-file retrieval Recall@10 87.6%; multilingual Recall@10 100%; faithfulness 94%; 0 failures or leaks across 13 attack questions. After follow-up tuning, answer-retrieval p95 was 2.06 s and model memory was 422 MB idle / 1.02 GB while answering, within the revised CPU budgets in §19. Manual review scored Phase 1 question types 21/22 (95%); numeric and multi-hop gaps remain scheduled for Phases 3–4. The detailed report is local and git-ignored at `eval/reports/phase1-exit.md`.
+- **Manual exit checks remain:** non-technical tester install/use, hotkey and tray behavior, warm local answer performance on Vulkan, and index-size measurement on real documents. Phase 2 starts with the external security review before beta onboarding (manual step 17).
 
 ### Phase 2: Private Beta (Weeks 11–14)
 - **Week 11:** **External security review**; fix findings

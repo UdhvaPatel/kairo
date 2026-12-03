@@ -10,12 +10,13 @@
 #![cfg(windows)]
 #![allow(unsafe_code)]
 
-use std::ffi::c_void;
+use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
 use std::io;
 use std::mem::{size_of, size_of_val, zeroed};
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{FromRawHandle, RawHandle};
-use std::path::Path;
+use std::path::{Component, Path, Prefix};
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{
@@ -39,12 +40,12 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, CreateProcessW, DeleteProcThreadAttributeList,
-    EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, InitializeProcThreadAttributeList,
-    LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION, ResumeThread,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, TerminateProcess,
-    UpdateProcThreadAttribute, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+    PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
+    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 fn wide(s: &str) -> Vec<u16> {
@@ -53,6 +54,63 @@ fn wide(s: &str) -> Vec<u16> {
 
 fn last() -> io::Error {
     io::Error::last_os_error()
+}
+
+// Workers process hostile input; only paths needed by Windows and the AppContainer cross this boundary.
+const WORKER_ENV: &[&str] = &["LOCALAPPDATA", "SystemRoot", "TEMP", "TMP", "WINDIR"];
+
+fn worker_environment_block(vars: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<u16> {
+    let mut vars: Vec<_> = vars
+        .into_iter()
+        .filter(|(name, _)| {
+            let name = name.to_string_lossy();
+            WORKER_ENV
+                .iter()
+                .any(|allowed| name.eq_ignore_ascii_case(allowed))
+                || is_drive_directory_var(&name)
+        })
+        .collect();
+    vars.sort_by_key(|(name, _)| name.to_string_lossy().to_ascii_uppercase());
+
+    let mut block = Vec::new();
+    for (name, value) in vars {
+        block.extend(OsStr::new(&name).encode_wide());
+        block.push('=' as u16);
+        block.extend(OsStr::new(&value).encode_wide());
+        block.push(0);
+    }
+    block.push(0);
+    if block.len() == 1 {
+        block.push(0);
+    }
+    block
+}
+
+fn is_drive_directory_var(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    bytes.len() == 3 && bytes[0] == b'=' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':'
+}
+
+fn worker_environment(current_dir: &Path) -> Vec<u16> {
+    let mut vars: Vec<_> = WORKER_ENV
+        .iter()
+        .filter_map(|name| std::env::var_os(name).map(|value| (OsString::from(*name), value)))
+        .collect();
+
+    // A custom Windows environment block must preserve the current drive's `=C:` entry.
+    if let Some(Component::Prefix(prefix)) = current_dir.components().next() {
+        let drive = match prefix.kind() {
+            Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) => Some(drive),
+            _ => None,
+        };
+        if let Some(drive) = drive {
+            vars.push((
+                OsString::from(format!("={}:", char::from(drive))),
+                current_dir.as_os_str().to_os_string(),
+            ));
+        }
+    }
+    worker_environment_block(vars)
 }
 
 /// An AppContainer profile (created once per install, reused).
@@ -309,6 +367,11 @@ fn make_job(memory_bytes: usize) -> io::Result<HANDLE> {
 
 /// Spawn `exe` inside `ac` with a Job Object memory limit and stdio pipes.
 pub fn spawn(exe: &Path, ac: &AppContainer, memory_bytes: usize) -> io::Result<Child> {
+    let current_dir = std::env::current_dir()?;
+    let mut current_dir_w: Vec<u16> = current_dir.as_os_str().encode_wide().collect();
+    current_dir_w.push(0);
+    let environment = worker_environment(&current_dir);
+
     let (child_in, parent_in) = make_pipe()?;
     let (parent_out, child_out) = make_pipe()?;
     let (parent_err, child_err) = make_pipe()?;
@@ -389,9 +452,12 @@ pub fn spawn(exe: &Path, ac: &AppContainer, memory_bytes: usize) -> io::Result<C
             null(),
             null(),
             1,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW,
-            null(),
-            null(),
+            EXTENDED_STARTUPINFO_PRESENT
+                | CREATE_SUSPENDED
+                | CREATE_NO_WINDOW
+                | CREATE_UNICODE_ENVIRONMENT,
+            environment.as_ptr().cast::<c_void>(),
+            current_dir_w.as_ptr(),
             (&si as *const STARTUPINFOEXW).cast::<STARTUPINFOW>(),
             &mut pi,
         );
@@ -425,5 +491,36 @@ pub fn spawn(exe: &Path, ac: &AppContainer, memory_bytes: usize) -> io::Result<C
             stdout: Some(File::from_raw_handle(parent_out as RawHandle)),
             stderr: Some(File::from_raw_handle(parent_err as RawHandle)),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_environment_excludes_untrusted_values() {
+        let block = worker_environment_block([
+            (
+                OsString::from("OPENAI_API_KEY"),
+                OsString::from("secret-value"),
+            ),
+            (
+                OsString::from("LOCALAPPDATA"),
+                OsString::from(r"C:\Users\Kairo\AppData\Local"),
+            ),
+            (OsString::from("TMP"), OsString::from(r"C:\Temp")),
+            (OsString::from("SystemRoot"), OsString::from(r"C:\Windows")),
+            (OsString::from("=C:"), OsString::from(r"C:\Kairo")),
+        ]);
+        let text = String::from_utf16_lossy(&block);
+
+        assert!(block.ends_with(&[0, 0]));
+        assert!(text.contains(r"LOCALAPPDATA=C:\Users\Kairo\AppData\Local"));
+        assert!(text.contains(r"SystemRoot=C:\Windows"));
+        assert!(text.contains(r"TMP=C:\Temp"));
+        assert!(text.contains(r"=C:=C:\Kairo"));
+        assert!(!text.contains("OPENAI_API_KEY"));
+        assert!(!text.contains("secret-value"));
     }
 }

@@ -1034,6 +1034,10 @@ function readingCard() {
   p1.appendChild(el("b", "rd-hl"));
   pages.appendChild(p1);
   node.appendChild(pages);
+  const orb = el("span", "rd-orb");
+  orb.setAttribute("aria-hidden", "true");
+  orb.append(el("span", "rd-orb-mark"), el("i"));
+  node.appendChild(orb);
   const text = el("div", "rd-text");
   const label = el("div", "rd-stage");
   text.appendChild(label);

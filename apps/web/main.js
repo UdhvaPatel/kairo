@@ -471,13 +471,16 @@
         for (let i = 0; i < 4; i++) pg.appendChild(el("i"));
         pg.appendChild(el("b"));
         pages.appendChild(pg);
+        const orb = el("span", "d-orb");
+        orb.setAttribute("aria-hidden", "true");
+        orb.append(el("span", "d-orb-mark"), el("i"));
         const text = el("div");
         const label = el("div", "d-rd-l");
         const steps = el("div", "d-steps");
         const names = ["Find", "Write", "Check"];
         const spans = names.map((n) => steps.appendChild(el("span", null, n)));
         text.append(label, steps);
-        reading.append(pages, text);
+        reading.append(pages, orb, text);
         thread.appendChild(reading);
         const stages = [["find", "Finding the right passages…", 1500], ["write", "Writing the answer…", 1600], ["check", "Checking every sentence…", 1200]];
         for (let i = 0; i < stages.length; i++) {

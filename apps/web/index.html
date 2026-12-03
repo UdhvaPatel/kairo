@@ -14,9 +14,9 @@
   <link rel="icon" type="image/svg+xml" href="assets/kairo-mark.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2">
   <script src="js.js"></script>
-  <script defer src="main.js"></script>
+  <script defer src="main.js?v=2"></script>
 </head>
 <body>
   <svg class="defs" aria-hidden="true" focusable="false">
@@ -80,20 +80,24 @@
   <main id="top">
     <!-- ========================================================= hero -->
     <section class="hero">
-      <p class="kicker hero-in"><span class="dot"></span>Private beta · Windows</p>
-      <h1 class="hero-title" aria-label="The right answer, right when you need it.">
-        <span class="line" aria-hidden="true"><span class="w">The</span> <span class="w hl-word"><span>right answer,</span></span></span>
-        <span class="line" aria-hidden="true"><span class="w">right</span> <span class="w">when</span> <span class="w">you</span> <span class="w">need</span> <span class="w">it.</span></span>
-      </h1>
-      <p class="hero-sub hero-in">Kairo is your private memory for AI. As you type, search every file in the folders you choose, and get answers that cite the exact passage, checked sentence by sentence. Your files stay on your machine unless you turn on Cloud AI.</p>
-      <div class="cta hero-in">
-        <a class="btn btn-ink" href="#how">See how it works<svg aria-hidden="true"><use href="#iArrow"/></svg></a>
-        <a class="btn btn-line" href="#beta" data-cta="Join the private beta">The private beta opens soon</a>
+      <div class="hero-copy">
+        <p class="kicker hero-in"><span class="dot"></span>Private beta · Windows</p>
+        <h1 class="hero-title" aria-label="The right answer, right when you need it.">
+          <span class="line" aria-hidden="true"><span class="w">The</span> <span class="w">right</span></span>
+          <span class="line" aria-hidden="true"><span class="w hl-word"><span>answer,</span></span> <span class="w">right</span></span>
+          <span class="line" aria-hidden="true"><span class="w">when</span> <span class="w">you</span> <span class="w">need</span> <span class="w">it.</span></span>
+        </h1>
+        <p class="hero-sub hero-in">Kairo is your private memory for AI. As you type, search every file in the folders you choose, and get answers that cite the exact passage, checked sentence by sentence. Your files stay on your machine unless you turn on Cloud AI.</p>
+        <div class="cta hero-in">
+          <a class="btn btn-ink" href="#how">See how it works<svg aria-hidden="true"><use href="#iArrow"/></svg></a>
+          <a class="btn btn-line" href="#beta" data-cta="Join the private beta">Private beta opens soon</a>
+        </div>
+        <p class="hero-note hero-in">Works offline · No account · Free during the beta</p>
       </div>
-      <p class="hero-note hero-in">Works offline · No account · Free during the beta</p>
 
       <!-- Live product demo: main.js types a search, shows results, then plays a cited answer. -->
       <div class="stage" id="stage">
+        <div class="stage-caption" aria-hidden="true"><span>A look inside Kairo</span><span>Search → source</span></div>
         <div class="window" id="demo" role="img" aria-label="The Kairo app: searching files and answering with citations">
           <div class="win-bar"><span class="win-title"><svg aria-hidden="true"><use href="#kmark"/></svg>Kairo</span><span class="win-ctrl"><i class="min"></i><i class="max"></i><i class="cls"></i></span></div>
           <div class="win-body">

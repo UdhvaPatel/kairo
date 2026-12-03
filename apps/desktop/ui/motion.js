@@ -102,11 +102,6 @@ export function intro(onDone) {
       done = true;
       node.remove();
       finish();
-      const brand = document.querySelector(".brand");
-      if (brand && !skipped) {
-        brand.classList.add("glint");
-        setTimeout(() => brand.classList.remove("glint"), 700);
-      }
       setTimeout(() => body.classList.remove("entering"), 900);
     };
     logo?.addEventListener("transitionend", (e) => e.propertyName === "transform" && land());
