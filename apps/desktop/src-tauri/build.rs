@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "ask",
     "stop_answer",
     "license_status",
+    "start_trial",
     "activate_license",
     "remove_license",
     "open_passage",

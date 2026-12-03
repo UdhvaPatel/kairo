@@ -25,11 +25,11 @@ pub const CHANGED_REASON: &str =
     "Changed since Kairo read it · the update is read when this month's limit resets";
 /// `skip_reason` of a file larger than the plan's whole monthly limit (searchable by name).
 pub const TOO_BIG_REASON: &str = "Larger than this plan's whole monthly limit · searchable by name";
-/// `skip_reason` of a file whose content is Hindi, Gujarati or another language in those
-/// scripts (Devanagari, Gujarati), on a plan without them.
+/// Legacy `skip_reason` stored by older versions for files excluded by a language plan gate.
+/// Keep this exact value so existing indexes can be detected and re-read.
 pub const LANG_REASON: &str = "Hindi, Gujarati or other Indian-language text · needs the Plus plan";
-/// `skip_reason` of an indexed file some of whose passages were left out for that reason. An
-/// upgrade reads exactly these files (and the fully left-out ones) again.
+/// Legacy `skip_reason` for an indexed file with passages excluded by a language plan gate.
+/// Keep this exact value so existing indexes can be detected and re-read.
 pub const LANG_PARTIAL: &str =
     "Some Hindi, Gujarati or other Indian-language passages are left out · they need the Plus plan";
 /// `skip_reason` of a file with no text to read (a scan without OCR, an empty file); it
@@ -41,7 +41,6 @@ pub const GRACE_FROM_PCT: u64 = 90;
 /// The file that crosses 100 % may end at most this far past the limit.
 pub const OVERDRAFT_PCT: u64 = 10;
 
-pub const NEEDS_PLUS_LANG: &str = "Searching in Hindi, Gujarati and other Indian languages is part of the Plus plan. Search in English, or upgrade in Settings → Plan.";
 pub const NEEDS_PLUS_ASK: &str =
     "Asking questions is part of the Plus plan. Upgrade in Settings → Plan.";
 pub const NEEDS_PRO_LOCAL: &str = "Answers written on this computer are part of the Pro plan. Use Cloud AI, or upgrade in Settings → Plan.";
@@ -545,14 +544,6 @@ impl App {
             .map_err(|e| e.to_string())
     }
 
-    /// Refuse a Hindi/Gujarati query on a plan without those languages.
-    pub fn check_query_language(&self, query: &str) -> Result<(), String> {
-        if !self.entitlements.has(plan::MULTILINGUAL) && plan::has_indic(query) {
-            return Err(NEEDS_PLUS_LANG.into());
-        }
-        Ok(())
-    }
-
     /// Whether this plan may ask, and with which engine.
     pub fn check_ask(&self, cloud: bool) -> Result<(), String> {
         let e = &self.entitlements;
@@ -563,11 +554,6 @@ impl App {
             return Err(NEEDS_PRO_LOCAL.into());
         }
         Err(NEEDS_PLUS_ASK.into())
-    }
-
-    /// Passages this plan may not show (Hindi/Gujarati without the Plus plan).
-    pub(crate) fn hidden_by_plan(&self, text: &str) -> bool {
-        !self.entitlements.has(plan::MULTILINGUAL) && plan::is_mostly_indic(text)
     }
 }
 
@@ -727,23 +713,17 @@ mod tests {
     }
 
     #[test]
-    fn gates_follow_the_plan() {
+    fn search_language_is_available_on_every_plan() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::open(dir.path()).unwrap();
         assert!(app.check_ask(false).is_ok(), "dev builds are unrestricted");
         app.set_entitlements(ent("starter", Some(300_000)));
         assert_eq!(app.rerank_top, 0, "instant search never reranks");
         assert_eq!(app.check_ask(true).unwrap_err(), NEEDS_PLUS_ASK);
-        assert_eq!(
-            app.check_query_language("बजट").unwrap_err(),
-            NEEDS_PLUS_LANG
-        );
-        assert!(app.check_query_language("budget").is_ok());
         app.set_entitlements(ent("plus", Some(1_200_000)));
         assert!(app.entitlements().has(plan::RANKING));
         assert!(app.check_ask(true).is_ok());
         assert_eq!(app.check_ask(false).unwrap_err(), NEEDS_PRO_LOCAL);
-        assert!(app.check_query_language("बजट").is_ok());
     }
 
     #[test]
@@ -1021,7 +1001,7 @@ mod tests {
     }
 
     #[test]
-    fn starter_leaves_hindi_and_gujarati_out_at_no_cost_and_upgrade_reads_them() {
+    fn starter_indexes_supported_languages_and_searches_them() {
         let en = "The budget meeting decided the plan.";
         let c = costs(&[en])[0];
         let data = tempfile::tempdir().unwrap();
@@ -1036,17 +1016,13 @@ mod tests {
         );
         write(docs.path(), "en.txt", en, 10);
         let rep = app.index_folder(docs.path(), 1).unwrap();
-        assert_eq!(rep.language_locked, 1, "{rep:?}");
-        assert_eq!(used(&app), c, "the Hindi-only file costs nothing");
+        assert_eq!(rep.language_locked, 0, "{rep:?}");
+        assert!(used(&app) > c, "both indexed files count toward usage");
         let rep = app.index_folder(docs.path(), 1).unwrap();
         assert_eq!(
             rep.parsed, 0,
-            "a locked file isn't re-read every time: {rep:?}"
+            "unchanged files aren't re-read every time: {rep:?}"
         );
-        app.set_entitlements(ent("plus", Some(1_200_000)));
-        let rep = app.index_folder(docs.path(), 1).unwrap();
-        assert_eq!(rep.language_locked, 0);
-        assert!(rep.parsed >= 1, "upgrade re-reads it: {rep:?}");
         let hits = app
             .search_mode("बजट", 5, crate::search::Mode::Keyword)
             .unwrap();
@@ -1058,7 +1034,10 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let docs = tempfile::tempdir().unwrap();
         let mut app = App::open(data.path()).unwrap();
-        app.set_entitlements(ent("starter", Some(300_000)));
+        // Simulate a pre-change index created with the old Starter language gate.
+        let mut old_starter = ent("starter", Some(300_000));
+        old_starter.features.remove(plan::MULTILINGUAL);
+        app.set_entitlements(old_starter);
         let mixed = format!(
             "{}\n\n{}",
             words("lease", 60),

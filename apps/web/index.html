@@ -130,10 +130,10 @@
     </section>
 
     <!-- ========================================================= formats -->
-    <section class="marquee" aria-label="Supported file types and languages">
+    <section class="marquee" aria-label="Supported file types">
       <div class="track">
-        <span>PDF</span><span>Word</span><span>Excel</span><span>PowerPoint</span><span>CSV</span><span>Markdown</span><span>Text</span><span>Email</span><span>English</span><span>हिन्दी</span><span>ગુજરાતી</span>
-        <span aria-hidden="true">PDF</span><span aria-hidden="true">Word</span><span aria-hidden="true">Excel</span><span aria-hidden="true">PowerPoint</span><span aria-hidden="true">CSV</span><span aria-hidden="true">Markdown</span><span aria-hidden="true">Text</span><span aria-hidden="true">Email</span><span aria-hidden="true">English</span><span aria-hidden="true">हिन्दी</span><span aria-hidden="true">ગુજરાતી</span>
+        <span>PDF</span><span>Word</span><span>Excel</span><span>PowerPoint</span><span>CSV</span><span>Markdown</span><span>Text</span><span>Email</span><span>HTML</span><span>CSS</span><span>JavaScript</span><span>Python</span>
+        <span aria-hidden="true">PDF</span><span aria-hidden="true">Word</span><span aria-hidden="true">Excel</span><span aria-hidden="true">PowerPoint</span><span aria-hidden="true">CSV</span><span aria-hidden="true">Markdown</span><span aria-hidden="true">Text</span><span aria-hidden="true">Email</span><span aria-hidden="true">HTML</span><span aria-hidden="true">CSS</span><span aria-hidden="true">JavaScript</span><span aria-hidden="true">Python</span>
       </div>
     </section>
 
@@ -141,7 +141,7 @@
     <section class="numbers" aria-label="Measured results">
       <div class="num reveal"><b data-count="7" data-suffix=" ms">7 ms</b><span>per keystroke across 5,000 files</span></div>
       <div class="num reveal"><b data-count="0">0</b><span>failures on our prompt-injection attack set</span></div>
-      <div class="num reveal"><b data-count="100" data-suffix="%">100%</b><span>recall@10 on our Hindi, Gujarati and English search set</span></div>
+      <div class="num reveal"><b data-count="100" data-suffix="%">100%</b><span>recall@10 on our multilingual search set</span></div>
       <div class="num reveal"><b data-count="14" data-suffix=" MB">14 MB</b><span>installer; models download separately, verified</span></div>
       <p class="foot reveal">Measured on Kairo's evaluation sets on a 2022 laptop (Intel i7-12650H). Keystroke time is the 95th percentile.</p>
     </section>
@@ -185,9 +185,9 @@
           <p>Click a result or a citation and the document opens beside it, scrolled to the highlighted passage.</p>
         </article>
         <article class="feature reveal">
-          <span class="f-num">06<span class="f-plan">Plus</span></span>
-          <h3>Speaks your languages</h3>
-          <p>English, हिन्दी and ગુજરાતી, including documents and questions that mix them.</p>
+          <span class="f-num">06</span>
+          <h3>Search source code</h3>
+          <p>Find a name or idea across HTML, CSS, JavaScript, TypeScript, Python, Rust, and other common text-based source files.</p>
         </article>
         <article class="feature wide reveal">
           <span class="f-num">07<span class="f-plan">Plus</span></span>
@@ -311,7 +311,7 @@
       <div class="road">
         <div class="phase now reveal">
           <span class="tag">Now · private beta</span>
-          <ul><li>Instant search and cited answers</li><li>PDF, Word, Excel, PowerPoint, text</li><li>Offline mode and privacy ledger</li><li>Local AI, or your own cloud key</li><li>English, Hindi, Gujarati</li><li>Windows installer, signature-checked updates</li></ul>
+          <ul><li>Instant search and cited answers</li><li>PDF, Word, Excel, PowerPoint, text</li><li>Offline mode and privacy ledger</li><li>Local AI, or your own cloud key</li><li>Search in the languages your files use</li><li>Windows installer, signature-checked updates</li></ul>
         </div>
         <div class="phase reveal">
           <span class="tag">Next · v1.0</span>
@@ -328,15 +328,16 @@
     <section class="section" id="pricing">
       <header class="head reveal">
         <p class="eyebrow">Pricing</p>
-        <h2>Free in beta, <em>simple at launch.</em></h2>
+        <h2>Try every feature free for <em>7 days.</em></h2>
       </header>
+      <p class="sec-lead">No account or payment details. Your trial starts when you choose it; afterward, Starter stays free.</p>
       <div class="plans">
-        <article class="plan reveal"><h3>Starter</h3><div class="price"><span data-price="starter">$0</span><small>forever</small></div><p class="who-for">Try Kairo on your own files</p><ul><li>About 400 pages a month</li><li>Instant search and search by meaning</li><li>Built-in viewer, passage highlighted</li><li>English</li></ul></article>
-        <article class="plan reveal"><h3>Plus</h3><div class="price"><span data-price="plus">$8</span><small>/month</small></div><p class="who-for">Daily work, with cited answers</p><ul><li>About 1,600 pages a month</li><li>Hindi and Gujarati</li><li>Better answer ranking</li><li>Cited, checked answers with your own cloud key</li></ul></article>
+        <article class="plan reveal"><h3>Starter</h3><div class="price"><span data-price="starter">$0</span><small>forever</small></div><p class="who-for">Free search for your own files</p><ul><li>About 400 pages a month</li><li>Search documents and source code by words or meaning</li><li>Built-in viewer, passage highlighted</li></ul></article>
+        <article class="plan reveal"><h3>Plus</h3><div class="price"><span data-price="plus">$8</span><small>/month</small></div><p class="who-for">Daily work, with cited answers</p><ul><li>About 1,600 pages a month</li><li>Better answer ranking</li><li>Cited, checked answers with your own cloud key</li></ul></article>
         <article class="plan featured reveal"><span class="badge">Recommended</span><h3>Pro</h3><div class="price"><span data-price="pro">$12</span><small>/month</small></div><p class="who-for">Everything, fully offline</p><ul><li>About 4,000 pages a month</li><li>Answers written on your computer</li><li>Everything in Plus</li><li>Email, OCR and new features as they ship</li></ul></article>
         <article class="plan reveal"><h3>Teams &amp; Enterprise</h3><div class="price">Custom<small>talk to us</small></div><p class="who-for">For firms and regulated organisations</p><ul><li>Shared workspaces, Kairo Server</li><li>On-premise GPU</li><li>SSO, SCIM, audit</li><li>MSI / Group Policy, SLA</li></ul></article>
       </div>
-      <p class="fine reveal"><span id="priceNote">Prices in US dollars.</span> Planned launch pricing. Yearly plans about 20% off. Monthly limits are measured by text, not by files: a page is about 3,000 characters, so a one-page invoice uses far less than a 40-page contract. Everything is free during the private beta.</p>
+      <p class="fine reveal"><span id="priceNote">Prices in US dollars.</span> Planned launch pricing. Yearly plans about 20% off. Monthly limits are measured by text, not by files: a page is about 3,000 characters, so a one-page invoice uses far less than a 40-page contract. All current plan features unlock during the 7-day trial; Starter remains free after it ends.</p>
     </section>
 
     <!-- ========================================================= FAQ -->
@@ -347,7 +348,7 @@
         <details class="reveal"><summary>What counts toward the monthly limit?</summary><p>The text Kairo reads from your files, once, measured in pages (a page is about 3,000 characters), not in files: a one-page invoice uses far less than a 40-page contract. Fixing a file is free; adding pages uses only the new pages. Near the limit Kairo reads the smallest files first. At the limit you can still search everything you've added and remove anything; new and changed files are read when your month resets.</p></details>
         <details class="reveal"><summary>How is this different from ChatGPT or Copilot?</summary><p>Kairo works over your own files, offline, and cites the exact passage behind each claim. Unsupported sentences are removed before you see them, anything it can't check is flagged, and when the answer isn't in your files, it says so.</p></details>
         <details class="reveal"><summary>Which cloud AI providers can I use?</summary><p>NVIDIA, Anthropic, OpenAI, Google Gemini, Mistral, Groq and OpenRouter, with your own API key. Cloud AI is off unless you turn it on for a question, and you can choose the model.</p></details>
-        <details class="reveal"><summary>Which files and languages does it understand?</summary><p>PDF, Word, Excel, PowerPoint, CSV, Markdown, text and .eml files, in English, Hindi and Gujarati. Scanned documents need OCR, which arrives in v1.0.</p></details>
+        <details class="reveal"><summary>Which files does it understand?</summary><p>PDF, Word, Excel, PowerPoint, CSV, Markdown, text, email, HTML, CSS, JavaScript, TypeScript, Python, Rust, and other common text source files. Scanned documents need OCR, which arrives in v1.0.</p></details>
         <details class="reveal"><summary>What computer do I need?</summary><p>Windows 10 or 11. Any recent laptop gives instant search. Local answers take about half a minute on a laptop processor; with a graphics card of 4 GB or more and Kairo's GPU engine they take seconds. Or use Cloud AI with your own key.</p></details>
         <details class="reveal"><summary>Is there a Mac version?</summary><p>Windows comes first because most of the professionals we build for use it. macOS is planned for v1.0.</p></details>
         <details class="reveal"><summary>What does the beta cost?</summary><p>Nothing. Each beta tester gets a free licence key with their invitation, and helps shape what ships. Beta keys are valid for the beta period and renewed while it runs. The key is checked on your computer; Kairo never needs an account or the internet to start.</p></details>

@@ -56,7 +56,8 @@ Hairlines use `--line` and `--line-2`. Amber marks a match, the current reading 
 
 - **Navigation:** transparent rows with muted line icons; the selected row uses one quiet raised surface and hairline.
 - **Search:** a single 52px input surface, warm amber focus treatment, and restrained `Enter` shortcut hint.
-- **Results:** consistent row alignment; file-type labels are compact and factual; amber highlighting identifies the matched text.
+- **Results:** group returned hits under Documents, Code, and Other files; counts describe the visible result set. Keep file-type labels compact and factual. Amber highlighting marks exact query words; semantic-only matches name the similar-meaning signal and show the supporting passage without inventing a highlighted phrase.
+- **Trial:** state the seven-day all-feature period, no payment details, and the free Starter fallback in direct language. Treat it as account-free onboarding, not a countdown or upgrade nag.
 - **Answers and citations:** readable serif answer text, clear sentence-level citations, numbered source rows, and direct access to the source passage.
 - **Composer:** one raised surface with a clear submit action and visible local/cloud state.
 - **Cards and dialogs:** use `--surface`, a quiet border, and the existing radius scale. Reserve larger elevation for overlays and the source viewer.

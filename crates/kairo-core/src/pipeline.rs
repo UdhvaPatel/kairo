@@ -62,7 +62,7 @@ pub struct IndexReport {
     pub secs: f64,
     /// Files over this period's allowance: searchable by name, read in a later period.
     pub waiting: usize,
-    /// Files left out because their content is Hindi or Gujarati (plan without them).
+    /// Kept for report compatibility; language search is available on every plan.
     pub language_locked: usize,
     /// Files whose content Kairo read for the first time (not re-reads of changed files).
     pub new_files: usize,
@@ -435,9 +435,9 @@ impl App {
         };
         let mut jobs: Vec<Job> = Vec::new();
         let mut since_commit = 0usize;
-        // Plan rules (allowance.rs): the monthly limit, and Hindi/Gujarati on Starter.
+        // Language coverage is universal. The old reason strings below exist only to migrate
+        // files that an earlier version left partially or fully unread.
         let period = self.period_now();
-        let multilingual = self.entitlements.has(crate::plan::MULTILINGUAL);
 
         for FileEntry {
             path,
@@ -462,12 +462,11 @@ impl App {
                 .store
                 .document_state(&doc_id)
                 .map_err(|e| e.to_string())?;
-            // After an upgrade, files with passages left out for their language are read again.
-            let reread_lang = multilingual
-                && state.as_ref().is_some_and(|s| {
-                    s.status == "indexed"
-                        && s.skip_reason.as_deref() == Some(crate::allowance::LANG_PARTIAL)
-                });
+            // Files left partly read by the retired language plan gate must be re-read once.
+            let reread_lang = state.as_ref().is_some_and(|s| {
+                s.status == "indexed"
+                    && s.skip_reason.as_deref() == Some(crate::allowance::LANG_PARTIAL)
+            });
             let unchanged_meta = !reread_lang
                 && state
                     .as_ref()
@@ -512,14 +511,6 @@ impl App {
             }
             if unchanged_meta && state.as_ref().is_some_and(|s| s.status == "indexed") {
                 rep.unchanged += 1;
-                continue;
-            }
-            if !multilingual && unchanged_meta && has_reason(crate::allowance::LANG_REASON) {
-                rep.name_only += 1;
-                rep.language_locked += 1;
-                *rep.name_only_reasons
-                    .entry(crate::allowance::LANG_REASON.to_string())
-                    .or_default() += 1;
                 continue;
             }
             let Some(kind) = kind else { continue };
@@ -748,25 +739,7 @@ impl App {
                             }
                         })
                         .collect();
-                    // Hindi/Gujarati passages stay out on a plan without those languages.
-                    let before = chunks.len();
-                    if !multilingual {
-                        chunks.retain(|c| !crate::plan::is_mostly_indic(&c.text));
-                    }
-                    if !chunks.is_empty() && chunks.len() < before {
-                        doc.skip_reason = Some(crate::allowance::LANG_PARTIAL.into());
-                    }
-                    if chunks.is_empty() && before > 0 {
-                        doc.content_hash = None;
-                        doc.status = "name_only".into();
-                        doc.skip_reason = Some(crate::allowance::LANG_REASON.into());
-                        rep.name_only += 1;
-                        rep.language_locked += 1;
-                        *rep.name_only_reasons
-                            .entry(crate::allowance::LANG_REASON.to_string())
-                            .or_default() += 1;
-                        self.write_doc(&doc, &[name_chunk(&job.doc_id, &title, &job.rel)])?;
-                    } else {
+                    {
                         let has_text = !chunks.is_empty();
                         let tokens: u64 = chunks.iter().map(|c| u64::from(c.token_count)).sum();
                         let hash = doc.content_hash.clone().unwrap_or_default();

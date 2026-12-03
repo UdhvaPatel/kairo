@@ -130,7 +130,7 @@ Kairo is a **downloadable desktop app** that:
 - [ ] **Hotkey command bar** (`Alt+Space`), always resident in tray, opens in < 150 ms
 - [ ] **Instant results as you type**: file names + matching passages in < 100 ms
 - [ ] **Instant file-name search on first launch** via a parallel folder scan (seconds for 200k+ files, per SP-4), while content indexing runs in the background
-- [ ] **Local folder indexing**: PDF, DOCX, TXT, MD, XLSX, CSV, PPTX
+- [ ] **Local folder indexing**: PDF, DOCX, TXT, MD, XLSX, CSV, PPTX, HTML/CSS/JavaScript/TypeScript, Python, Rust and other common text-based source files
 - [ ] **Smart default exclusions**: `node_modules`, `.git`, build folders, binaries, videos, files > 50 MB, **secret files**
 - [ ] **Secret scanner**: detected secrets never leave the device and are hidden in answers
 - [ ] **Hybrid search**: keyword + meaning-based search, with reranking
@@ -1001,13 +1001,14 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 
 | Plan | Price | For | Includes |
 |---|---|---|---|
-| **Starter** | ₹0 / $0 | Trying Kairo | About 400 pages of text a month (300k tokens), instant search, search by meaning, viewer, English |
-| **Plus** | ₹499/mo / $8/mo | Daily work | About 1,600 pages a month (1.2M tokens), Hindi and Gujarati, better answer ranking, cited and checked answers with your own cloud key |
+| **Starter** | ₹0 / $0 | Free search | About 400 pages of text a month (300k tokens), document and source-code search by words or meaning, viewer |
+| **Plus** | ₹499/mo / $8/mo | Daily work | About 1,600 pages a month (1.2M tokens), better answer ranking, cited and checked answers with your own cloud key |
 | **Pro** | ₹799/mo / $12/mo (yearly ~20% off) | Professionals, fully offline | About 4,000 pages a month (3M tokens), answers written on this computer, every advanced feature as it ships (email, OCR, graph, MCP server, high-stakes mode) |
 | **Teams** | ₹1,499 / $20 per user/mo | Firms of 5–100 | Shared workspaces, Kairo Server, admin, connectors |
 | **Enterprise** | Custom (from ~$25k/yr) | 100+ employees, regulated | On-prem GPU, SSO/SCIM, audit, MSI/GPO, SLA, compliance support |
 
 **Plans in the app (`new_feature.md`, ADR-0020, ADR-0023):** the licence key carries the plan, its features and the monthly limit under its signature (key version 3, in tokens of text; version-2 keys convert 1 file to 6,000 tokens; `crates/kairo-core/src/plan.rs`). People see a coloured bar and "XX% of this month's limit" (green to 35%, yellow-orange to 80%, dark orange to 90%, red to 100%) and limits as pages; the word "tokens" never appears.
+- Every first-time user can opt into a local seven-day trial with all current desktop features. It needs no account or payment details and falls back to Starter; language search is included on every plan. The encrypted local start date is not server-bound and can be reset by deleting app data.
 - **What counts:** the text Kairo reads, once. A new file costs its text in the month it's first read; an edit costs only growth; a different document saved over a searched file counts as new. Name-only, failed and no-text files are free.
 - **Near the limit:** below 90%, newest files first; from 90%, smallest first, and one file may take usage past 100% (to at most 110%).
 - **At the limit:** search, answers and the viewer keep working. Add folder is refused. New files wait, searchable by name; changed files keep the version Kairo read, until the month resets.

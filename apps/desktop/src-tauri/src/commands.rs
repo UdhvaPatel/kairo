@@ -17,6 +17,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 const MAX_QUERY_CHARS: usize = 500;
+const LANGUAGE_SEARCH_MIGRATION: &str = "language_search_migration_v1";
 /// How long instant search waits for the core before reporting "busy" (indexing).
 const SEARCH_WAIT: Duration = Duration::from_millis(400);
 /// Chunks embedded per step; searches can run between steps.
@@ -97,6 +98,8 @@ pub struct Status {
     vectors: usize,
     pending_vectors: usize,
     folders: Vec<Folder>,
+    /// Folders containing passages skipped by an earlier language plan gate.
+    language_reindex_folders: Vec<String>,
     indexing: bool,
     database_encrypted: bool,
     local_ai: Option<String>,
@@ -154,6 +157,33 @@ fn read_status(s: &Shared) -> Result<Status, String> {
             }
         })
         .collect();
+    let language_reindex_folders =
+        if app.store.setting(LANGUAGE_SEARCH_MIGRATION).ok().flatten() == Some("complete".into()) {
+            Vec::new()
+        } else {
+            let mut stmt = app
+                .store
+                .conn()
+                .prepare("SELECT DISTINCT source_id FROM documents WHERE skip_reason IN (?1, ?2)")
+                .map_err(|e| e.to_string())?;
+            let folders = stmt
+                .query_map(
+                    kairo_store::rusqlite::params![
+                        kairo_core::allowance::LANG_REASON,
+                        kairo_core::allowance::LANG_PARTIAL
+                    ],
+                    |row| row.get(0),
+                )
+                .map_err(|e| e.to_string())?
+                .collect::<kairo_store::rusqlite::Result<Vec<String>>>()
+                .map_err(|e| e.to_string())?;
+            if folders.is_empty() {
+                app.store
+                    .set_setting(LANGUAGE_SEARCH_MIGRATION, "complete")
+                    .map_err(|e| e.to_string())?;
+            }
+            folders
+        };
     let ent = app.entitlements().clone();
     let st = Status {
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -163,6 +193,7 @@ fn read_status(s: &Shared) -> Result<Status, String> {
         vectors: app.vectors.len(),
         pending_vectors: app.pending_vectors().unwrap_or(0),
         folders,
+        language_reindex_folders,
         indexing: busy,
         database_encrypted: kairo_store::encryption_available(),
         local_ai: answer::local_ai_status().err(),
@@ -483,6 +514,8 @@ pub async fn stop_answer(core: State<'_, Core>) -> Result<bool, String> {
 pub struct LicenseOut {
     /// active | expired | invalid | missing | unconfigured
     state: &'static str,
+    /// available | active | ended | none
+    trial_state: &'static str,
     id: String,
     licensee: String,
     plan: String,
@@ -500,6 +533,11 @@ fn license_out(c: &kairo_core::license::Check) -> LicenseOut {
     use kairo_core::license::Check;
     let blank = |state, message: Option<String>| LicenseOut {
         state,
+        trial_state: if state == "missing" {
+            "available"
+        } else {
+            "none"
+        },
         id: String::new(),
         licensee: String::new(),
         plan: String::new(),
@@ -513,6 +551,11 @@ fn license_out(c: &kairo_core::license::Check) -> LicenseOut {
     match c {
         Check::Active(l) | Check::Expired(l) => LicenseOut {
             state: if c.is_active() { "active" } else { "expired" },
+            trial_state: match l.id.as_str() {
+                "local-trial" => "active",
+                "local-starter" => "ended",
+                _ => "none",
+            },
             id: l.id.clone(),
             licensee: l.licensee.clone(),
             plan: l.plan.clone(),
@@ -608,6 +651,19 @@ pub async fn activate_license(core: State<'_, Core>, key: String) -> Result<Lice
         // Report the activation now rather than at the next scheduled pass.
         let reporter = s.clone();
         std::thread::spawn(move || crate::privacy::send_reports(&reporter));
+        Ok(license_out(&check))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn start_trial(core: State<'_, Core>) -> Result<LicenseOut, String> {
+    let s = core.get()?;
+    blocking(move || {
+        let mut app = lock_for_license(&s)?;
+        let check = app.start_trial()?;
+        let floor = app.license_today();
+        remember_license(&s, &mut app, &check, floor);
         Ok(license_out(&check))
     })
     .await

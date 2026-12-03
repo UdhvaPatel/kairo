@@ -174,6 +174,7 @@ fn main() {
             commands::ask,
             commands::stop_answer,
             commands::license_status,
+            commands::start_trial,
             commands::activate_license,
             commands::remove_license,
             commands::open_passage,

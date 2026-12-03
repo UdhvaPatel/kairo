@@ -22,6 +22,8 @@ const PREFIX: &str = "KAIRO1-";
 pub const SETTING: &str = "license_key";
 /// The latest date Kairo has seen (setting the clock back doesn't revive an expired key).
 const LAST_SEEN: &str = "license_last_seen";
+/// First UTC date of the one-time local trial, stored in the encrypted database.
+const TRIAL_STARTED: &str = "trial_started";
 /// Ids of keys Kairo has seen expire: re-pasting one with the clock set back is refused.
 const EXPIRED_IDS: &str = "license_expired_ids";
 const DEV_PUBKEY: &str = include_str!("../../../config/license_pubkey.dev.txt");
@@ -208,7 +210,11 @@ pub fn check_key(key: &str, pubkey: &str, today: &str) -> Check {
             n => n.as_u64().and_then(|n| n.checked_mul(per_unit)).map(Some),
         };
         match (feats, limit) {
-            (Some(f), Some(n)) => {
+            (Some(mut f), Some(n)) => {
+                // All plans now include language search; normalize old signed keys in memory.
+                if !f.iter().any(|x| x == crate::plan::MULTILINGUAL) {
+                    f.push(crate::plan::MULTILINGUAL.into());
+                }
                 let known = f
                     .iter()
                     .all(|x| crate::plan::ALL_FEATURES.contains(&x.as_str()));
@@ -279,11 +285,11 @@ impl App {
 
     /// The licence state of this installation.
     pub fn license_status(&self) -> Check {
-        let Some(pk) = public_key() else {
-            return Check::Unconfigured;
-        };
         match self.store.setting(SETTING) {
             Ok(Some(key)) => {
+                let Some(pk) = public_key() else {
+                    return Check::Unconfigured;
+                };
                 let check = check_key(&key, pk, &self.license_today());
                 match check {
                     // A key Kairo has seen expire stays expired, whatever the clock says now.
@@ -298,9 +304,63 @@ impl App {
                     other => other,
                 }
             }
-            Ok(None) => Check::Missing,
+            Ok(None) => self.local_trial_status(),
             Err(e) => Check::Invalid(format!("Couldn't read the licence: {e}")),
         }
+    }
+
+    fn local_trial_status(&self) -> Check {
+        let started = match self.store.setting(TRIAL_STARTED) {
+            Ok(Some(s)) if valid_date(&s) => s,
+            Ok(Some(_)) => return Check::Invalid("The local trial record is damaged.".into()),
+            Ok(None) => return Check::Missing,
+            Err(e) => return Check::Invalid(format!("Couldn't read the local trial: {e}")),
+        };
+        let Some(start_day) = crate::plan::days_from_date(&started) else {
+            return Check::Invalid("The local trial record is damaged.".into());
+        };
+        let last_trial_day = crate::plan::date_from_days(start_day + 6);
+        let today = self.license_today();
+        let (id, plan, issued, expires) = if today <= last_trial_day {
+            ("local-trial", "pro", started, Some(last_trial_day))
+        } else {
+            // Starter begins on day eight with a fresh allowance period.
+            (
+                "local-starter",
+                "starter",
+                crate::plan::date_from_days(start_day + 7),
+                None,
+            )
+        };
+        let (features, tokens_per_month) = crate::plan::plan_defaults(plan);
+        Check::Active(License {
+            id: id.into(),
+            licensee: String::new(),
+            plan: plan.into(),
+            issued,
+            expires,
+            features: features.into_iter().map(str::to_string).collect(),
+            tokens_per_month,
+        })
+    }
+
+    /// Start the seven-day all-feature trial once, without an account or network request.
+    pub fn start_trial(&self) -> Result<Check, String> {
+        match self.license_status() {
+            Check::Missing => {}
+            Check::Active(l) if l.id == "local-trial" || l.id == "local-starter" => {
+                return Ok(Check::Active(l));
+            }
+            _ => {
+                return Err(
+                    "A trial is unavailable while another licence is active or expired.".into(),
+                );
+            }
+        }
+        self.store
+            .set_setting(TRIAL_STARTED, &self.license_today())
+            .map_err(|e| e.to_string())?;
+        Ok(self.local_trial_status())
     }
 
     fn expired_ids(&self) -> Vec<String> {
@@ -587,6 +647,41 @@ mod tests {
         let tomorrow = date_in_days(1);
         app.store.set_setting(LAST_SEEN, &tomorrow).unwrap();
         assert_eq!(app.license_today(), tomorrow);
+    }
+
+    #[test]
+    fn local_trial_runs_seven_days_once_then_falls_back_to_starter() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::open(dir.path()).unwrap();
+
+        let trial = app.start_trial().unwrap();
+        let Check::Active(trial) = trial else {
+            panic!("expected an active local trial");
+        };
+        assert_eq!(trial.id, "local-trial");
+        assert_eq!(trial.plan, "pro");
+        assert_eq!(trial.expires.as_deref(), Some(date_in_days(6).as_str()));
+        assert_eq!(app.start_trial().unwrap(), Check::Active(trial));
+
+        app.store
+            .set_setting(TRIAL_STARTED, &date_in_days(-6))
+            .unwrap();
+        let Check::Active(last_trial_day) = app.license_status() else {
+            panic!("the seventh day should remain active");
+        };
+        assert_eq!(last_trial_day.id, "local-trial");
+        assert_eq!(last_trial_day.expires.as_deref(), Some(today().as_str()));
+
+        app.store
+            .set_setting(TRIAL_STARTED, &date_in_days(-7))
+            .unwrap();
+        let Check::Active(starter) = app.license_status() else {
+            panic!("the ended trial should fall back to Starter");
+        };
+        assert_eq!(starter.id, "local-starter");
+        assert_eq!(starter.plan, "starter");
+        assert_eq!(starter.issued, today());
+        assert_eq!(app.start_trial().unwrap(), Check::Active(starter));
     }
 
     #[test]

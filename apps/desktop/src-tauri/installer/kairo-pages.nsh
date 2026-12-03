@@ -246,7 +246,6 @@ Function KairoFeaturesPage
   !insertmacro KAIRO_ROW instant "Instant search" 10u 0 "" "" ""
   !insertmacro KAIRO_ROW meaning "Search by meaning" 21u 1 $KairoCbMeaning $KairoWantMeaning $KairoOldMeaning
   !insertmacro KAIRO_ROW viewer "Built-in viewer, passage highlighted" 32u 0 "" "" ""
-  !insertmacro KAIRO_ROW multilingual "Hindi and Gujarati" 43u 0 "" "" ""
   !insertmacro KAIRO_GROUP "Answers" 56u
   !insertmacro KAIRO_ROW ranking "Better answer ranking" 66u 1 $KairoCbRanking $KairoWantRanking $KairoOldRanking
   !insertmacro KAIRO_ROW ask_cloud "Ask, with your own Cloud AI key" 77u 0 "" "" ""

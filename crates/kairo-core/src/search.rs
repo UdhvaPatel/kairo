@@ -379,7 +379,6 @@ impl App {
         k: usize,
         mode: Mode,
     ) -> std::result::Result<Vec<Result>, String> {
-        self.check_query_language(query)?;
         let depth = k.max(1) * 8;
         let kw = match mode {
             Mode::Keyword | Mode::Hybrid => self.keyword_ranking(query, depth)?,
@@ -420,9 +419,6 @@ impl App {
             let Some(d) = details.get(&chunk_id) else {
                 continue;
             };
-            if self.hidden_by_plan(&d.text) {
-                continue;
-            }
             let sh = shingles(&d.text);
             if let Some((primary, _)) = out
                 .iter_mut()

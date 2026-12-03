@@ -116,7 +116,7 @@
           <div id="searchEmpty" class="empty">
             <svg class="empty-mark" aria-hidden="true"><use href="#kflat"/></svg>
             <h1 id="searchEmptyTitle">What are you looking for?</h1>
-            <p id="searchEmptyText" class="lead">Type to search every file you've added, by words and by meaning. Press Enter to ask it as a question instead.</p>
+            <p id="searchEmptyText" class="lead">Search indexed documents and source files by words or meaning. Results are grouped by file type, with matching words highlighted in the passage.</p>
             <button type="button" id="emptyAdd" class="btn primary" hidden><svg aria-hidden="true"><use href="#iPlus"/></svg>Add a folder</button>
             <dl class="keys" aria-label="Shortcuts">
               <div><dt><kbd>Ctrl</kbd><kbd>K</kbd></dt><dd>Search</dd></div>
@@ -279,6 +279,7 @@
 
             <section class="sec" id="sec-plan" aria-labelledby="h-plan">
               <h2 id="h-plan">Plan</h2>
+              <p class="trial-note">Every current plan feature is free for your first 7 days. No payment details; Starter stays free afterward.</p>
               <div class="card plan-card">
                 <div class="pl-main">
                   <span class="pl-label">Your plan</span>
@@ -397,19 +398,21 @@
     </aside>
   </div>
 
-  <!-- Activation: shown until a valid licence key is entered (ADR-0019). -->
+  <!-- Activation: shown until a valid licence key or local trial is active. -->
   <div id="activate" class="activate" hidden>
     <div class="act-card" role="dialog" aria-modal="true" aria-labelledby="actTitle" aria-describedby="actLead">
       <svg class="act-mark" aria-hidden="true"><use href="#kmark"/></svg>
-      <h1 id="actTitle">Activate Kairo</h1>
-      <p class="act-lead" id="actLead">Paste the licence key from your invitation. It is checked on this computer. Kairo then reports once that the key is in use (a random install id and the key's id), never anything from your files.</p>
+      <h1 id="actTitle">Try all of Kairo</h1>
+      <p class="act-lead" id="actLead">Get every current plan feature free for 7 days. No account or payment details. Afterward, Starter stays free.</p>
+      <button id="trialBtn" class="btn primary act-btn trial-btn" type="button" hidden>Start free 7-day trial</button>
+      <p class="act-or">Or activate with a licence key</p>
       <form id="actForm" autocomplete="off">
         <label class="sr" for="actKey">Licence key</label>
         <textarea id="actKey" class="input mono act-key" rows="4" spellcheck="false" placeholder="KAIRO1-…"></textarea>
         <p id="actMsg" class="act-msg" role="alert"></p>
         <button id="actBtn" class="btn primary act-btn" type="submit">Activate</button>
       </form>
-      <p class="act-foot">No key yet? Kairo is in private beta; keys come with invitations.</p>
+      <p class="act-foot">Your trial runs on this computer and never starts a paid subscription.</p>
     </div>
   </div>
 

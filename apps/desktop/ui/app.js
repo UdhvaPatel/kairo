@@ -60,23 +60,22 @@ const state = {
   autoRead: false,
   readQueue: [],
   reindexing: false,
+  languageMigrationQueued: false,
   sharing: null,
 };
 
 // ------------------------------------------------------------------ plans
 const PLANS = [
   // Monthly limits as pages of text (plan.rs: 300k / 1.2M / 3M tokens, 750 tokens a page).
-  { id: "starter", name: "Starter", pages: 400, tag: "Try Kairo on your own files" },
+  { id: "starter", name: "Starter", pages: 400, tag: "Free search for your own files" },
   { id: "plus", name: "Plus", pages: 1600, tag: "Daily work, with cited answers" },
   { id: "pro", name: "Pro", pages: 4000, tag: "Everything, fully offline" },
 ];
 // [feature, first plan that includes it]
 const PLAN_ROWS = [
-  ["Instant search and search by meaning", "starter"],
+  ["Search documents and source code by words or meaning", "starter"],
   ["Built-in viewer, passage highlighted", "starter"],
-  ["English", "starter"],
   ["Privacy dashboard, Offline mode, encryption", "starter"],
-  ["Hindi and Gujarati", "plus"],
   ["Better answer ranking", "plus"],
   ["Ask, with your own Cloud AI key", "plus"],
   ["Answers checked sentence by sentence", "plus"],
@@ -174,8 +173,15 @@ function baseName(p) {
 }
 
 function extOf(name) {
-  const m = /\.([a-z0-9]{1,5})$/i.exec(name);
+  const m = /\.([a-z0-9]{1,12})$/i.exec(name);
   return m ? m[1].toLowerCase() : "";
+}
+
+const CODE_EXT = new Set("js mjs cjs jsx ts mts cts tsx css scss sass less py pyi rs go java kt kts swift rb php c h cc hh cpp hpp cs fs fsx vb sh bash zsh ps1 psm1 bat cmd sql toml yaml yml ini cfg conf vue svelte astro graphql gql dockerfile".split(" "));
+const DOC_EXT = new Set("pdf docx pptx xlsx odt ods odp rtf txt md markdown csv tsv log json xml html htm eml".split(" "));
+function resultGroup(hit) {
+  const ext = extOf(hit.title);
+  return CODE_EXT.has(ext) ? "Code" : DOC_EXT.has(ext) ? "Documents" : "Other files";
 }
 
 const GB = 1024 ** 3;
@@ -388,6 +394,12 @@ function renderStatus(s) {
   renderUsage(s);
   applyPlan();
   maybeReadWaiting(s);
+  const migrationFolders = s.language_reindex_folders || [];
+  if (!state.languageMigrationQueued && migrationFolders.length) {
+    state.languageMigrationQueued = true;
+    queueReindex(migrationFolders);
+    toast(`Updating search in ${plural(migrationFolders.length, "older folder")}`);
+  }
   // Library
   const list = $("folders");
   clear(list);
@@ -600,7 +612,10 @@ function applyPlan() {
 function renderPlanCard() {
   const lic = state.plan || {};
   const u = state.usage;
-  $("plName").textContent = lic.state === "active" ? lic.plan_name : "Not activated";
+  $("plName").textContent = lic.state === "active"
+    ? `${lic.plan_name}${lic.trial_state === "active" ? " · free trial" : ""}`
+    : "Not activated";
+  $("licRemove").hidden = lic.id === "local-trial" || lic.id === "local-starter";
   $("plMeter").hidden = !u;
   if (u) {
     setMeter($("plMeter"), u.percent);
@@ -620,7 +635,7 @@ function renderPlanCard() {
     col.setAttribute("role", "listitem");
     const head = el("div", "pc-head");
     head.appendChild(el("b", "pc-name", p.name));
-    if (cur === i) head.appendChild(el("span", "pc-badge", "Your plan"));
+    if (cur === i) head.appendChild(el("span", "pc-badge", lic.trial_state === "active" ? "7-day trial" : "Your plan"));
     col.appendChild(head);
     col.appendChild(el("p", "pc-tag", p.tag));
     col.appendChild(el("p", "pc-files", `About ${p.pages.toLocaleString()} pages a month`));
@@ -682,7 +697,6 @@ async function applyPlanKey(e) {
     msg.classList.add("err");
     return;
   }
-  const hadLanguages = has("multilingual");
   $("planKeyBtn").disabled = true;
   msg.textContent = "";
   try {
@@ -693,9 +707,6 @@ async function applyPlanKey(e) {
     msg.classList.add("ok");
     toast(`Plan updated · ${lic.plan_name}`);
     await refreshStatus();
-    // Hindi and Gujarati passages left out before are read now.
-    const folders = state.status ? state.status.folders : [];
-    if (!hadLanguages && has("multilingual") && folders.length) queueReindex(folders.map((f) => f.id));
     if (state.view === "settings") refreshModels(state.status ? state.status.offline : false);
   } catch (err) {
     msg.textContent = errText(err);
@@ -713,11 +724,15 @@ async function showNotIndexed(folder) {
       const li = el("li", r.status === "error" ? "err" : null);
       li.appendChild(el("div", null, r.path));
       const changedNote = /^Changed since Kairo read it/.test(r.reason);
+      const legacyLanguageNote = /Hindi, Gujarati|Indian-language/.test(r.reason);
       const why = r.status === "error"
         ? r.reason
         : r.status === "indexed"
-          ? changedNote ? `Earlier version searchable · the update is read when this month's limit resets` : `Partly read: ${r.reason}`
-          : `Name only: ${r.reason}`;
+          ? changedNote ? `Earlier version searchable · the update is read when this month's limit resets`
+            : legacyLanguageNote ? "Re-read needed to include passages left out by an older version"
+              : `Partly read: ${r.reason}`
+          : legacyLanguageNote ? "Re-read needed to include content left out by an older version"
+            : `Name only: ${r.reason}`;
       li.appendChild(el("div", "why", why));
       return li;
     });
@@ -917,7 +932,15 @@ async function runSearch(q) {
 }
 
 function renderHits(out) {
-  state.hits = out.hits;
+  const grouped = new Map();
+  for (const hit of out.hits) {
+    const group = resultGroup(hit);
+    if (!grouped.has(group)) grouped.set(group, []);
+    grouped.get(group).push(hit);
+  }
+  const order = ["Documents", "Code", "Other files"];
+  const groups = order.filter((name) => grouped.has(name)).map((name) => [name, grouped.get(name)]);
+  state.hits = groups.flatMap(([, hits]) => hits);
   state.active = -1;
   const list = $("hits");
   clear(list);
@@ -932,36 +955,45 @@ function renderHits(out) {
     setTimeout(() => state.query && runSearch(state.query), 1200);
     return;
   }
-  info.textContent = out.hits.length
-    ? `${plural(out.hits.length, "result")} · ${out.ms} ms${out.note ? " · " + out.note : ""}`
+  info.textContent = state.hits.length
+    ? `${plural(state.hits.length, "result")} · ${groups.map(([name, hits]) => `${name} ${hits.length}`).join(" · ")} · ${out.ms} ms${out.note ? " · " + out.note : ""}`
     : `No matching files.${out.note ? " " + out.note : ""}${canAsk() ? " Press Enter to ask anyway." : ""}`;
   const terms = queryTerms(state.query);
-  out.hits.forEach((h, i) => {
-    const li = el("li");
-    const b = el("button", "hit");
-    b.type = "button";
-    b.appendChild(el("span", "hit-ico", extOf(h.title) || "file"));
-    const title = el("div", "hit-title");
-    title.appendChild(el("span", "name", h.title));
-    title.appendChild(el("span", `tag ${h.kind}`, h.matched));
-    b.appendChild(title);
-    b.appendChild(el("div", "hit-path", h.header ? `${h.path} · ${h.header}` : h.path));
-    const snip = el("div", "hit-snippet");
-    snip.id = `snip-${i}`;
-    appendHighlighted(snip, h.snippet, terms);
-    b.setAttribute("aria-label", `${h.title}, ${h.matched}, ${h.path}`);
-    b.setAttribute("aria-describedby", snip.id);
-    b.appendChild(snip);
-    if (h.copies.length) b.appendChild(el("div", "hit-copies", `Same content also in ${h.copies.join(", ")}`));
-    b.addEventListener("click", () => {
-      setActive(i, false);
-      state.viewOpener = b;
-      openPassage(h.chunk_id, state.query);
-    });
-    b.addEventListener("keydown", (e) => onHitKey(e, i));
-    li.appendChild(b);
-    list.appendChild(li);
-  });
+  let i = 0;
+  for (const [name, hits] of groups) {
+    const heading = el("li", "hit-group");
+    const label = el("h2", "hit-group-name", name);
+    label.appendChild(el("span", "hit-group-count", String(hits.length)));
+    heading.appendChild(label);
+    list.appendChild(heading);
+    for (const h of hits) {
+      const index = i++;
+      const li = el("li");
+      const b = el("button", "hit");
+      b.type = "button";
+      b.appendChild(el("span", "hit-ico", extOf(h.title) || "file"));
+      const title = el("div", "hit-title");
+      title.appendChild(el("span", "name", h.title));
+      title.appendChild(el("span", `tag ${h.kind}`, h.matched));
+      b.appendChild(title);
+      b.appendChild(el("div", "hit-path", h.header ? `${h.path} · ${h.header}` : h.path));
+      const snip = el("div", "hit-snippet");
+      snip.id = `snip-${index}`;
+      appendHighlighted(snip, h.snippet, terms);
+      b.setAttribute("aria-label", `${h.title}, ${h.matched}, ${h.path}`);
+      b.setAttribute("aria-describedby", snip.id);
+      b.appendChild(snip);
+      if (h.copies.length) b.appendChild(el("div", "hit-copies", `Same content also in ${h.copies.join(", ")}`));
+      b.addEventListener("click", () => {
+        setActive(index, false);
+        state.viewOpener = b;
+        openPassage(h.chunk_id, state.query);
+      });
+      b.addEventListener("keydown", (e) => onHitKey(e, index));
+      li.appendChild(b);
+      list.appendChild(li);
+    }
+  }
   stagger(list.children);
 }
 
@@ -1837,18 +1869,45 @@ function applyLicense(lic) {
   const info = $("licInfo");
   if (state.licensed) {
     state.features = lic.features || [];
-    info.textContent = `${lic.licensee ? `For ${lic.licensee} · ` : ""}${lic.expires ? `valid until ${longDate(lic.expires)}` : "no expiry"}`;
+    info.textContent = lic.trial_state === "active"
+      ? `All features free through ${longDate(lic.expires)} · no payment details required`
+      : lic.trial_state === "ended"
+        ? "Your free trial has ended · Starter stays free"
+        : `${lic.licensee ? `For ${lic.licensee} · ` : ""}${lic.expires ? `valid until ${longDate(lic.expires)}` : "no expiry"}`;
   } else {
     state.features = [];
     state.usage = null;
-    info.textContent = "Enter a licence key to use Kairo.";
+    info.textContent = lic.trial_state === "available"
+      ? "Start the free trial or enter a licence key."
+      : "Enter a licence key to use Kairo.";
+  }
+  if (lic.state === "unconfigured") {
+    $("actLead").textContent = "This build cannot check licence keys. Install an official build to start a trial or activate Kairo.";
   }
   applyPlan();
   const usable = lic.state !== "unconfigured" && lic.state !== "error";
   $("actKey").disabled = !usable;
   $("actBtn").disabled = !usable;
+  $("trialBtn").hidden = lic.trial_state !== "available";
+  $("trialBtn").disabled = !usable;
   showActivation(lockReason(lic));
   if (state.licensed) refreshStatus();
+}
+
+async function startTrial() {
+  const button = $("trialBtn");
+  const msg = $("actMsg");
+  button.disabled = true;
+  msg.textContent = "";
+  try {
+    applyLicense(await invoke("start_trial"));
+    toast("Your 7-day Kairo trial is ready");
+    if (state.view === "search") $("q").focus();
+  } catch (e) {
+    msg.textContent = errText(e);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 /** Lock the app behind the activation screen until a valid licence is active. */
@@ -1860,7 +1919,7 @@ function showActivation(message) {
   $("app").inert = locked || !$("modal").hidden;
   if (locked) {
     $("actMsg").textContent = state.lockMessage || "";
-    requestAnimationFrame(() => $("actKey").focus());
+    requestAnimationFrame(() => ($("trialBtn").hidden ? $("actKey") : $("trialBtn")).focus());
   }
 }
 
@@ -1960,6 +2019,7 @@ function start() {
   });
 
   $("q").addEventListener("input", onInput);
+  $("trialBtn").addEventListener("click", startTrial);
   $("searchForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const q = $("q").value.trim();

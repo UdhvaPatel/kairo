@@ -32,9 +32,14 @@ impl Kind {
             "docx" => Some(Kind::Docx),
             "pptx" => Some(Kind::Pptx),
             "xlsx" => Some(Kind::Xlsx),
-            // .eml is read as plain text until the email parser (Phase 3) exists.
+            // Common source and config files use the same bounded plain-text parser.
             "txt" | "md" | "markdown" | "csv" | "tsv" | "log" | "json" | "xml" | "html" | "htm"
-            | "eml" => Some(Kind::Text),
+            | "eml" | "js" | "mjs" | "cjs" | "jsx" | "ts" | "mts" | "cts" | "tsx" | "css"
+            | "scss" | "sass" | "less" | "py" | "pyi" | "rs" | "go" | "java" | "kt" | "kts"
+            | "swift" | "rb" | "php" | "c" | "h" | "cc" | "hh" | "cpp" | "hpp" | "cs" | "fs"
+            | "fsx" | "vb" | "sh" | "bash" | "zsh" | "ps1" | "psm1" | "bat" | "cmd" | "sql"
+            | "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "vue" | "svelte" | "astro"
+            | "graphql" | "gql" | "dockerfile" => Some(Kind::Text),
             _ => None,
         }
     }

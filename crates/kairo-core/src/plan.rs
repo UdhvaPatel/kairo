@@ -41,9 +41,10 @@ pub const LEGACY_FILE_TOKENS: u64 = 6_000;
 
 /// Features and monthly limit in tokens (`None` = unlimited) for a plan name.
 pub fn plan_defaults(plan: &str) -> (Vec<&'static str>, Option<u64>) {
-    let starter = vec![INSTANT, MEANING, VIEWER];
+    // Language coverage is universal; keep MULTILINGUAL in signed keys for compatibility.
+    let starter = vec![INSTANT, MEANING, VIEWER, MULTILINGUAL];
     let mut plus = starter.clone();
-    plus.extend([MULTILINGUAL, RANKING, ASK_CLOUD, VERIFY]);
+    plus.extend([RANKING, ASK_CLOUD, VERIFY]);
     match plan {
         "starter" | "free" => (starter, Some(300_000)),
         "plus" => (plus, Some(1_200_000)),
@@ -78,7 +79,8 @@ pub fn thousands(n: u64) -> String {
 pub fn required_plan(feature: &str) -> &'static str {
     match feature {
         INSTANT | MEANING | VIEWER => "Starter",
-        MULTILINGUAL | RANKING | ASK_CLOUD | VERIFY => "Plus",
+        MULTILINGUAL => "Starter",
+        RANKING | ASK_CLOUD | VERIFY => "Plus",
         _ => "Pro",
     }
 }
@@ -225,12 +227,12 @@ mod tests {
         assert_eq!(pages_label(pf), "about 1,600 pages a month");
         assert_eq!(pages_label(None), "no monthly limit");
         assert_eq!(thousands(1_234_567), "1,234,567");
-        assert!(!s.contains(&MULTILINGUAL) && p.contains(&MULTILINGUAL));
+        assert!(s.contains(&MULTILINGUAL) && p.contains(&MULTILINGUAL));
         assert!(!p.contains(&LOCAL_AI) && r.contains(&LOCAL_AI));
         assert_eq!(plan_defaults("beta"), plan_defaults("pro"));
         assert_eq!(plan_defaults("teams").1, None);
         assert_eq!(required_plan(LOCAL_AI), "Pro");
-        assert_eq!(required_plan(MULTILINGUAL), "Plus");
+        assert_eq!(required_plan(MULTILINGUAL), "Starter");
     }
 
     #[test]

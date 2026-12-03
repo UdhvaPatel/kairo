@@ -213,7 +213,6 @@ mod tests {
             "Kairo is busy indexing; try again in a moment",
             crate::allowance::NEEDS_PLUS_ASK,
             crate::allowance::NEEDS_PRO_LOCAL,
-            crate::allowance::NEEDS_PLUS_LANG,
         ] {
             assert_eq!(friendly(m), m);
         }

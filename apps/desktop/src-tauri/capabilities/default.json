@@ -13,6 +13,7 @@
     "allow-ask",
     "allow-stop-answer",
     "allow-license-status",
+    "allow-start-trial",
     "allow-activate-license",
     "allow-remove-license",
     "allow-open-passage",
