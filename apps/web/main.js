@@ -33,6 +33,37 @@
     return el("sup", null, String(n));
   }
 
+  // ---------------------------------------------------------------- Folio Orb (ADR-0027)
+  // Built as in the app (apps/desktop/ui/app.js). data-stage: searching, writing, checking.
+  const ORB_RINGS = ["24 12 10 12 38 14", "14 11 30 11 8 13", "40 12 16 10 22 12", "9 10 34 12 20 11", "28 14 12 10 30 10", "18 12 26 12 10 12", "32 16 14 14 20 14"];
+
+  function shape(cls, viewBox, tag, attrs) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", cls);
+    svg.setAttribute("viewBox", viewBox);
+    const child = svg.appendChild(document.createElementNS(ns, tag));
+    for (const [k, v] of Object.entries(attrs)) child.setAttribute(k, v);
+    return svg;
+  }
+
+  function folioOrb() {
+    const orb = el("div", "orb");
+    orb.setAttribute("aria-hidden", "true");
+    const space = orb.appendChild(el("div", "orb-space"));
+    const globe = space.appendChild(el("div", "orb-tilt")).appendChild(el("div", "orb-globe"));
+    const ring = (cls, dashes) => shape(`orb-ring ${cls}`, "0 0 100 100", "circle", { cx: 50, cy: 50, r: 48, pathLength: 360, "stroke-dasharray": dashes });
+    ORB_RINGS.forEach((dashes, i) => globe.appendChild(ring(`r${i}`, dashes)));
+    globe.appendChild(ring("orb-scan", "70 290"));
+    space.appendChild(el("div", "orb-veil"));
+    space.appendChild(shape("orb-core", "12 8 12 48", "path", { d: "M12 8H24V56L18 48L12 56Z" }));
+    // Outside the 3D space, so the rings can never cut through what is written or ticked.
+    const lines = orb.appendChild(el("div", "orb-lines"));
+    for (let i = 0; i < 4; i++) lines.appendChild(el("i"));
+    orb.appendChild(shape("orb-tick", "0 0 100 100", "path", { d: "M32 52l13 13 24-28" }));
+    return orb;
+  }
+
   // ---------------------------------------------------------------- intro
 
   function intro() {
@@ -81,21 +112,12 @@
   function scrollFx() {
     const bar = $("#scrollBar");
     const nav = $("#nav");
-    const win = $("#demo");
-    const stage = $("#stage");
     let ticking = false;
     const update = () => {
       ticking = false;
       const max = document.documentElement.scrollHeight - innerHeight;
       bar.style.setProperty("--p", String(max > 0 ? Math.min(1, scrollY / max) : 0));
       nav.classList.toggle("scrolled", scrollY > 16);
-      if (win && stage && !reduced) {
-        // The demo window lies back and straightens as it scrolls into view.
-        const r = stage.getBoundingClientRect();
-        const k = Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight * 0.7)));
-        win.style.setProperty("--tilt", `${(1 - k) * 14}deg`);
-        win.style.setProperty("--scale", String(0.93 + k * 0.07));
-      }
     };
     addEventListener("scroll", () => {
       if (!ticking) {
@@ -107,39 +129,20 @@
     update();
   }
 
-  function reveals() {
-    for (const group of $$(".feature-grid, .sec-grid, .who, .road, .plans, .numbers, .qa")) {
-      $$(".reveal", group).forEach((n, i) => n.style.setProperty("--i", String(i % 6)));
-    }
-    $$(".v-files i").forEach((n, i) => n.style.setProperty("--i", String(i)));
-    if (reduced || !("IntersectionObserver" in window)) {
-      $$(".reveal").forEach((n) => n.classList.add("in"));
-      return;
-    }
+  // One-shot touches the first time something is seen: the highlight behind each measured number,
+  // the marks in the search sample and the closing logo. Nothing has to wait for it to be read.
+  function inView() {
+    $$(".num").forEach((n, i) => n.style.setProperty("--i", String(i)));
+    const nodes = $$(".num, .f-type, .final-card");
+    if (!("IntersectionObserver" in window)) return nodes.forEach((n) => n.classList.add("in"));
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
         if (!e.isIntersecting) continue;
         e.target.classList.add("in");
-        const count = e.target.querySelector("[data-count]");
-        if (count) countUp(count);
         io.unobserve(e.target);
       }
-    }, { threshold: 0.15, rootMargin: "0px 0px -6% 0px" });
-    $$(".reveal").forEach((n) => io.observe(n));
-  }
-
-  function countUp(node) {
-    const to = Number(node.dataset.count);
-    const suffix = node.dataset.suffix || "";
-    if (reduced || !to) return;
-    const t0 = performance.now();
-    const tick = (t) => {
-      const k = Math.min(1, (t - t0) / 1300);
-      const e = 1 - Math.pow(1 - k, 4);
-      node.textContent = `${Math.round(to * e)}${suffix}`;
-      if (k < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    }, { threshold: 0.5 });
+    nodes.forEach((n) => io.observe(n));
   }
 
   function activeLinks() {
@@ -161,13 +164,38 @@
     }
   }
 
+  // Step three of "how it works": the orb finds, writes and checks once (about four seconds),
+  // then the cited answer takes its place.
+  function stepOrb(vis) {
+    const orb = folioOrb();
+    $("#vSlot").prepend(orb);
+    let run = 0;
+    return async (on) => {
+      const mine = ++run;
+      vis.classList.toggle("thinking", on && !reduced);
+      if (!on || reduced) return;
+      for (const [stage, ms] of [["searching", 1500], ["writing", 1600], ["checking", 1100]]) {
+        orb.dataset.stage = stage;
+        await sleep(ms);
+        if (mine !== run) return;
+      }
+      vis.classList.remove("thinking");
+    };
+  }
+
   // Sticky "how it works": the step nearest the middle of the screen drives the visual.
   function story() {
     const steps = $$(".step");
     const vis = $$(".vis");
+    $$(".v-files i").forEach((n, i) => n.style.setProperty("--i", String(i)));
+    const think = stepOrb(vis[2]);
+    let current = -1;
     const show = (i) => {
+      if (i === current) return;
+      current = i;
       steps.forEach((s, j) => s.classList.toggle("on", j === i));
       vis.forEach((v, j) => v.classList.toggle("on", j === i));
+      think(i === 2);
     };
     show(0);
     if (!("IntersectionObserver" in window)) return;
@@ -195,19 +223,23 @@
     });
   }
 
-  // Privacy panel: the Offline switch flips while the panel is on screen.
-  function privacyLoop() {
+  // The Offline switch turns on once when the panel is first seen, then off again: under five
+  // seconds and never a loop (WCAG 2.2.2).
+  function privacyDemo() {
     const panel = $("#panel");
     const toggle = $("#toggle");
     if (!panel || reduced || !("IntersectionObserver" in window)) return;
-    let visible = false;
-    new IntersectionObserver(([e]) => (visible = e.isIntersecting), { threshold: 0.4 }).observe(panel);
-    setInterval(() => {
-      if (!visible || document.hidden) return;
-      const on = !toggle.classList.contains("on");
+    const set = (on) => {
       toggle.classList.toggle("on", on);
       panel.classList.toggle("offline", on);
-    }, 2800);
+    };
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      setTimeout(() => set(true), 1200);
+      setTimeout(() => set(false), 4200);
+    }, { threshold: 0.6 });
+    io.observe(panel);
   }
 
   function menu() {
@@ -217,7 +249,11 @@
       links.classList.toggle("open", open);
       btn.setAttribute("aria-expanded", String(open));
     };
-    btn.addEventListener("click", () => set(!links.classList.contains("open")));
+    btn.addEventListener("click", () => {
+      set(!links.classList.contains("open"));
+      // The links sit before the button in the page, so Tab would skip past an open menu.
+      if (links.classList.contains("open")) links.querySelector("a").focus();
+    });
     links.addEventListener("click", (e) => e.target.closest("a") && set(false));
     addEventListener("keydown", (e) => {
       if (e.key === "Escape" && links.classList.contains("open")) {
@@ -342,6 +378,8 @@
   }
 
   // ---------------------------------------------------------------- live demo
+  // Two searches, then a question and the passage that proves the answer. It plays once and rests
+  // on the proof; the button pauses or replays it (WCAG 2.2.2).
 
   const SCENES = [
     {
@@ -354,18 +392,18 @@
       ],
     },
     {
-      q: "What notice period applies now to Acme Logistics?",
-      ask: true,
-      answer: ["Either party can end the agreement with 30 days' written notice [1]. This replaced the 60 days in the 2023 agreement [2]."],
-      sources: ["acme_logistics_msa_2025.pdf · p.3", "acme_logistics_msa_2023.pdf · p.4"],
-    },
-    {
       q: "बजट बैठक",
       info: "2 results · 9 ms",
       hits: [
         ["md", "meeting_notes_hi.md", "words + meaning", "Notes · बैठक नोट्स", "…**बैठक** में **बजट** पर चर्चा हुई। अगली समीक्षा अगले महीने होगी…"],
         ["pptx", "q3_budget_review.pptx", "meaning", "Finance · Slide 4", "…Q3 budget review: procurement savings and the revised forecast…"],
       ],
+    },
+    {
+      q: "What notice period applies now to Acme Logistics?",
+      ask: true,
+      answer: ["Either party can end the agreement with 30 days' written notice [1]. This replaced the 60 days in the 2023 agreement [2]."],
+      sources: ["acme_logistics_msa_2025.pdf · p.3", "acme_logistics_msa_2023.pdf · p.4"],
     },
   ];
 
@@ -381,11 +419,20 @@
     const askBtn = $("#dAskBtn");
     const navS = $("#dNavS");
     const navA = $("#dNavA");
+    const main = $("#dMain");
+    const win = $("#demo");
+    const btn = $("#demoBtn");
     if (!q) return;
     let visible = true;
-    if ("IntersectionObserver" in window) new IntersectionObserver(([e]) => (visible = e.isIntersecting)).observe($("#demo"));
-    const waitVisible = async () => {
-      while (!visible || document.hidden) await sleep(300);
+    let paused = false;
+    let done = false;
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(([e]) => (visible = e.intersectionRatio >= 0.3), { threshold: [0, 0.3] }).observe(win);
+    }
+    // Every wait in the story goes through here, so pausing or scrolling away holds it.
+    const wait = async (ms) => {
+      await sleep(ms);
+      while (paused || !visible || document.hidden) await sleep(200);
     };
     const view = (which) => {
       paneS.hidden = which !== "s";
@@ -410,112 +457,137 @@
       });
       info.textContent = scene.info;
     };
-    const type = async (text, target = q) => {
+    const type = async (text) => {
       for (let i = 1; i <= text.length; i++) {
-        target.textContent = text.slice(0, i);
-        await sleep(36 + Math.random() * 52);
+        q.textContent = text.slice(0, i);
+        await wait(36 + Math.random() * 52);
       }
     };
     const erase = async () => {
       const t = q.textContent;
       for (let i = t.length; i >= 0; i -= 3) {
         q.textContent = t.slice(0, i);
-        await sleep(14);
+        await wait(14);
       }
       q.textContent = "";
     };
+    const showQuestion = (scene) => {
+      view("a");
+      thread.replaceChildren(el("div", "d-question", scene.q), el("div", "d-meta", "On this computer"));
+    };
+    const readingCard = () => {
+      const node = el("div", "d-reading");
+      const orb = folioOrb();
+      const text = el("div");
+      const label = el("div", "d-rd-l");
+      const steps = el("div", "d-steps");
+      const spans = ["Find", "Write", "Check"].map((n) => steps.appendChild(el("span", null, n)));
+      text.append(label, steps);
+      node.append(orb, text);
+      const set = (i, stage, words) => {
+        orb.dataset.stage = stage;
+        label.textContent = words;
+        spans.forEach((s, j) => {
+          s.classList.toggle("done", j < i);
+          s.classList.toggle("active", j === i);
+        });
+      };
+      return { node, set };
+    };
+    const showAnswer = (scene) => {
+      const ans = el("div", "d-ans");
+      for (const para of scene.answer) {
+        const p = el("p");
+        for (const part of para.split(/(\[\d\])/)) {
+          if (/^\[\d\]$/.test(part)) p.appendChild(ref(part.slice(1, -1)));
+          else if (part) p.appendChild(document.createTextNode(part));
+        }
+        ans.appendChild(p);
+      }
+      ans.appendChild(el("span", "d-conf", "Confidence: High · as of 2026-11-28"));
+      const src = el("div", "d-src");
+      scene.sources.forEach((s, i) => {
+        const row = el("span");
+        row.append(el("i", null, String(i + 1)), document.createTextNode(s));
+        src.appendChild(row);
+      });
+      ans.appendChild(src);
+      [...ans.children].forEach((c, i) => c.style.setProperty("--i", String(i)));
+      thread.appendChild(ans);
+      return ans;
+    };
+    // The proof: the first citation and its source lift, and the page opens at the passage.
+    const prove = (ans) => {
+      ans.querySelector("sup").classList.add("lift");
+      ans.querySelector(".d-src span").classList.add("lift");
+      main.classList.add("proof");
+    };
 
     if (reduced) {
-      q.textContent = SCENES[0].q;
-      empty.hidden = true;
-      renderHits(SCENES[0]);
+      const scene = SCENES.find((s) => s.ask);
+      showQuestion(scene);
+      prove(showAnswer(scene));
       return;
     }
-    await sleep(1600);
-    for (;;) {
+
+    async function play() {
+      done = false;
+      btn.textContent = "Pause demo";
+      main.classList.remove("proof");
       for (const scene of SCENES) {
-        await waitVisible();
-        if (!scene.ask) {
-          view("s");
-          empty.hidden = false;
-          hits.replaceChildren();
-          info.textContent = "";
-          bar.classList.add("busy");
-          await type(scene.q);
-          await sleep(150);
-          empty.hidden = true;
-          renderHits(scene);
-          bar.classList.remove("busy");
-          await sleep(3600);
-          await erase();
-          continue;
-        }
-        // Ask: type the question into the search bar, press Enter, then the Ask view plays.
+        await wait(0);
         view("s");
         empty.hidden = false;
         hits.replaceChildren();
         info.textContent = "";
-        await type(scene.q);
-        await sleep(350);
         q.textContent = "";
-        view("a");
-        thread.replaceChildren();
-        thread.appendChild(el("div", "d-question", scene.q));
-        thread.appendChild(el("div", "d-meta", "On this computer"));
+        if (!scene.ask) {
+          bar.classList.add("busy");
+          await type(scene.q);
+          await wait(150);
+          empty.hidden = true;
+          renderHits(scene);
+          bar.classList.remove("busy");
+          await wait(2400);
+          await erase();
+          continue;
+        }
+        // Ask: type the question into the search bar, press Enter, then the Ask view plays.
+        await type(scene.q);
+        await wait(350);
+        q.textContent = "";
+        showQuestion(scene);
         askBtn.classList.add("press");
         setTimeout(() => askBtn.classList.remove("press"), 180);
-        const reading = el("div", "d-reading");
-        const pages = el("div", "d-pages");
-        pages.append(el("span"), el("span"));
-        const pg = el("div", "d-pg");
-        for (let i = 0; i < 4; i++) pg.appendChild(el("i"));
-        pg.appendChild(el("b"));
-        pages.appendChild(pg);
-        const orb = el("span", "d-orb");
-        orb.setAttribute("aria-hidden", "true");
-        orb.append(el("span", "d-orb-mark"), el("i"));
-        const text = el("div");
-        const label = el("div", "d-rd-l");
-        const steps = el("div", "d-steps");
-        const names = ["Find", "Write", "Check"];
-        const spans = names.map((n) => steps.appendChild(el("span", null, n)));
-        text.append(label, steps);
-        reading.append(pages, orb, text);
-        thread.appendChild(reading);
-        const stages = [["find", "Finding the right passages…", 1500], ["write", "Writing the answer…", 1600], ["check", "Checking every sentence…", 1200]];
+        const card = readingCard();
+        thread.appendChild(card.node);
+        const stages = [["searching", "Finding the right passages…", 1600], ["writing", "Writing the answer…", 1900], ["checking", "Checking every sentence…", 1300]];
         for (let i = 0; i < stages.length; i++) {
-          const [key, words, ms] = stages[i];
-          reading.dataset.stage = key;
-          label.textContent = words;
-          spans.forEach((s, j) => {
-            s.classList.toggle("done", j < i);
-            s.classList.toggle("active", j === i);
-          });
-          await sleep(ms);
+          const [stage, words, ms] = stages[i];
+          card.set(i, stage, words);
+          await wait(ms);
         }
-        reading.remove();
-        const ans = el("div", "d-ans");
-        for (const para of scene.answer) {
-          const p = el("p");
-          for (const part of para.split(/(\[\d\])/)) {
-            if (/^\[\d\]$/.test(part)) p.appendChild(ref(part.slice(1, -1)));
-            else if (part) p.appendChild(document.createTextNode(part));
-          }
-          ans.appendChild(p);
-        }
-        ans.appendChild(el("span", "d-conf", "Confidence: High · as of 2026-11-28"));
-        const src = el("div", "d-src");
-        scene.sources.forEach((s, i) => {
-          const row = el("span");
-          row.append(el("i", null, String(i + 1)), document.createTextNode(s));
-          src.appendChild(row);
-        });
-        ans.appendChild(src);
-        [...ans.children].forEach((c, i) => c.style.setProperty("--i", String(i)));
-        thread.appendChild(ans);
-        await sleep(5200);
+        card.node.remove();
+        const ans = showAnswer(scene);
+        await wait(1700);
+        prove(ans);
       }
+      done = true;
+      btn.textContent = "Replay demo";
     }
+
+    btn.hidden = false;
+    btn.addEventListener("click", () => {
+      if (done) {
+        play().catch((e) => console.error(e));
+        return;
+      }
+      paused = !paused;
+      win.classList.toggle("paused", paused);
+      btn.textContent = paused ? "Play demo" : "Pause demo";
+    });
+    await wait(1400);
+    await play();
   }
 
   // ---------------------------------------------------------------- start
@@ -523,7 +595,7 @@
   $$(".hero-title .w").forEach((w, i) => w.style.setProperty("--i", String(i)));
   $$(".hero-in").forEach((w, i) => w.style.setProperty("--i", String(i)));
   // Each part runs on its own: one failing never leaves the rest of the page hidden.
-  for (const init of [intro, scrollFx, reveals, activeLinks, story, privacyLoop, menu, signup, pricing]) {
+  for (const init of [intro, scrollFx, inView, activeLinks, story, privacyDemo, menu, signup, pricing]) {
     try {
       init();
     } catch (e) {

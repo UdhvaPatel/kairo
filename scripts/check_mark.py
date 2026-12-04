@@ -25,7 +25,8 @@ COPIES = {
     "apps/web/assets/kairo-mark.svg": (1, 1, 1),
     "apps/desktop/ui/index.html": (3, 4, 4),  # tile, flat, sidebar; the intro draws its stem in CSS
     "apps/desktop/ui/app.js": (1, 0, 0),  # the thinking orb's bookmark
-    "apps/web/index.html": (4, 5, 5),  # tile, flat, header, footer, intro pages
+    "apps/web/index.html": (5, 6, 6),  # tile, flat, header, footer, closing logo, intro pages
+    "apps/web/main.js": (1, 0, 0),  # the thinking orb's bookmark
 }
 # Numbers worked out from the geometry, which the polygon check cannot see.
 DERIVED = {

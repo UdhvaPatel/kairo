@@ -14,9 +14,9 @@
   <link rel="icon" type="image/svg+xml" href="assets/kairo-mark.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
   <script src="js.js"></script>
-  <script defer src="main.js?v=3"></script>
+  <script defer src="main.js?v=4"></script>
 </head>
 <body>
   <svg class="defs" aria-hidden="true" focusable="false">
@@ -71,10 +71,10 @@
   <header class="nav" id="nav">
     <a class="logo" href="#top" aria-label="Kairo home"><svg class="mark" viewBox="12 8 42 48" aria-hidden="true"><path class="mark-stem" d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/><path d="M28 32L40 8H54L42 32Z" fill="currentColor"/><path d="M28 32H42L54 56H40Z"/></svg><span>Kairo</span></a>
     <nav class="links" id="links" aria-label="Main">
-      <a href="#features">Features</a>
       <a href="#how">How it works</a>
       <a href="#privacy">Privacy</a>
       <a href="#security">Security</a>
+      <a href="#features">Features</a>
       <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
     </nav>
@@ -86,24 +86,24 @@
     <!-- ========================================================= hero -->
     <section class="hero">
       <div class="hero-copy">
-        <p class="kicker hero-in"><span class="dot"></span>Private beta · Windows</p>
         <h1 class="hero-title" aria-label="The right answer, right when you need it.">
-          <span class="line" aria-hidden="true"><span class="w">The</span> <span class="w">right</span></span>
-          <span class="line" aria-hidden="true"><span class="w hl-word"><span>answer,</span></span> <span class="w">right</span></span>
-          <span class="line" aria-hidden="true"><span class="w">when</span> <span class="w">you</span> <span class="w">need</span> <span class="w">it.</span></span>
+          <span class="line" aria-hidden="true"><span class="w">The</span> <span class="w">right</span> <span class="w"><span class="hl-word">answer</span>,</span></span>
+          <span class="line" aria-hidden="true"><span class="w">right</span> <span class="w">when</span> <span class="w">you</span> <span class="w">need</span> <span class="w">it.</span></span>
         </h1>
-        <p class="hero-sub hero-in">Kairo is your private memory for AI. As you type, search every file in the folders you choose, and get answers that cite the exact passage, checked sentence by sentence. Your files stay on your machine unless you turn on Cloud AI.</p>
+      </div>
+      <div class="hero-side">
+        <p class="hero-sub hero-in">Ask your own files. Kairo shows the passage behind each answer and checks it sentence by sentence. Your files stay on your computer unless you turn on Cloud AI.</p>
         <div class="cta hero-in">
           <a class="btn btn-ink" href="#how">See how it works<svg aria-hidden="true"><use href="#iArrow"/></svg></a>
-          <a class="btn btn-line" href="#beta" data-cta="Join the private beta">Private beta opens soon</a>
         </div>
-        <p class="hero-note hero-in">Works offline · No account · Free during the beta</p>
+        <p class="hero-note hero-in"><a href="#beta" data-cta="Join the Windows beta">Windows beta opens soon</a> · Free during the beta · No account</p>
       </div>
 
-      <!-- Live product demo: main.js types a search, shows results, then plays a cited answer. -->
+      <!-- Live product demo: main.js types two searches, asks a question and opens
+           the passage behind the answer. It plays once and rests there. -->
       <div class="stage" id="stage">
-        <div class="stage-caption" aria-hidden="true"><span>A look inside Kairo</span><span>Search → source</span></div>
-        <div class="window" id="demo" role="img" aria-label="The Kairo app: searching files and answering with citations">
+        <div class="stage-caption"><span>A look inside Kairo, with sample files · cited answers: Plus, and the 7-day trial</span><button class="stage-btn" id="demoBtn" type="button" hidden>Pause demo</button></div>
+        <div class="window" id="demo" role="img" aria-label="The Kairo app searching sample files, answering a question with two sources, and opening the highlighted passage behind the answer">
           <div class="win-bar"><span class="win-title"><svg aria-hidden="true"><use href="#kmark"/></svg>Kairo</span><span class="win-ctrl"><i class="min"></i><i class="max"></i><i class="cls"></i></span></div>
           <div class="win-body">
             <aside class="d-side">
@@ -117,7 +117,7 @@
               </div>
               <ul class="d-health"><li class="ok">Local AI ready</li><li>Cloud AI not set up</li><li class="ok">Encrypted on disk</li></ul>
             </aside>
-            <div class="d-main">
+            <div class="d-main" id="dMain">
               <div class="d-pane" id="dSearch">
                 <div class="d-bar" id="dBar"><svg aria-hidden="true"><use href="#iSearch"/></svg><span class="d-q" id="dQ"></span><span class="caret"></span><span class="d-hint">Enter asks</span><span class="d-scan"></span></div>
                 <p class="d-info" id="dInfo"></p>
@@ -128,6 +128,12 @@
                 <div class="d-thread" id="dThread"></div>
                 <div class="d-composer"><span class="d-compose-text">Ask a question about your files</span><span class="d-compose-bar"><span class="d-switch"><i></i></span><span class="d-engine">Cloud AI</span><span class="d-note">Answers are written on this computer.</span><span class="d-ask-btn" id="dAskBtn">Ask<svg aria-hidden="true"><use href="#iUp"/></svg></span></span></div>
               </div>
+              <div class="d-view">
+                <small>acme_logistics_msa_2025.pdf · page 3</small>
+                <p>7.1 Term. This agreement starts on the effective date and continues for two years.</p>
+                <p>7.2 <mark>Either party may terminate this agreement by giving 30 days' written notice</mark> to the other party.</p>
+                <p>7.3 Fees already invoiced remain payable after termination.</p>
+              </div>
             </div>
           </div>
         </div>
@@ -135,84 +141,21 @@
     </section>
 
     <!-- ========================================================= formats -->
-    <section class="marquee" aria-label="Supported file types">
-      <div class="track">
-        <span>PDF</span><span>Word</span><span>Excel</span><span>PowerPoint</span><span>CSV</span><span>Markdown</span><span>Text</span><span>Email</span><span>HTML</span><span>CSS</span><span>JavaScript</span><span>Python</span>
-        <span aria-hidden="true">PDF</span><span aria-hidden="true">Word</span><span aria-hidden="true">Excel</span><span aria-hidden="true">PowerPoint</span><span aria-hidden="true">CSV</span><span aria-hidden="true">Markdown</span><span aria-hidden="true">Text</span><span aria-hidden="true">Email</span><span aria-hidden="true">HTML</span><span aria-hidden="true">CSS</span><span aria-hidden="true">JavaScript</span><span aria-hidden="true">Python</span>
-      </div>
-    </section>
+    <p class="formats">Reads PDF, Word, Excel, PowerPoint, CSV, Markdown, text, email, HTML, CSS, JavaScript and Python files.</p>
 
     <!-- ========================================================= numbers -->
     <section class="numbers" aria-label="Measured results">
-      <div class="num reveal"><b data-count="7" data-suffix=" ms">7 ms</b><span>per keystroke across 5,000 files</span></div>
-      <div class="num reveal"><b data-count="0">0</b><span>failures on our prompt-injection attack set</span></div>
-      <div class="num reveal"><b data-count="100" data-suffix="%">100%</b><span>recall@10 on our multilingual search set</span></div>
-      <div class="num reveal"><b data-count="14" data-suffix=" MB">14 MB</b><span>installer; models download separately, verified</span></div>
-      <p class="foot reveal">Measured on Kairo's evaluation sets on a 2022 laptop (Intel i7-12650H). Keystroke time is the 95th percentile.</p>
-    </section>
-
-    <!-- ========================================================= features -->
-    <section class="section" id="features">
-      <header class="head reveal">
-        <p class="eyebrow">Features</p>
-        <h2>Everything you need to find, <em>and nothing you don't.</em></h2>
-      </header>
-      <div class="feature-grid">
-        <article class="feature big reveal">
-          <span class="f-num">01</span>
-          <h3>Results as you type</h3>
-          <p>File names and the passages inside them, ranked by your words and by what you mean. The matching words are marked, like a highlighter on the page.</p>
-          <div class="f-demo f-type" aria-hidden="true">
-            <span class="ft-q">termination notice<i></i></span>
-            <span class="ft-r"><b>acme_msa_2025.pdf</b> Either party may <mark>terminate</mark> with 30 days' written <mark>notice</mark>…</span>
-            <span class="ft-r"><b>sharma_msa_2023.docx</b> <mark>Termination</mark> for convenience requires 45 days' <mark>notice</mark>…</span>
-          </div>
-        </article>
-        <article class="feature reveal">
-          <span class="f-num">02<span class="f-plan">Plus</span></span>
-          <h3>Answers with citations</h3>
-          <p>Press Enter and every claim links to the exact passage it came from. Anything Kairo can't verify is removed or flagged.</p>
-          <div class="f-demo f-cite" aria-hidden="true">Either party may end the agreement with 30 days' notice<sup>1</sup>, replacing the 60 days in 2023<sup>2</sup>.</div>
-        </article>
-        <article class="feature reveal">
-          <span class="f-num">03<span class="f-plan">Plus</span></span>
-          <h3>Checked before you see it</h3>
-          <p>Numbers and names are verified against the cited source. Wrong citations are corrected; unsupported sentences are removed.</p>
-        </article>
-        <article class="feature reveal">
-          <span class="f-num">04<span class="f-plan">Plus</span></span>
-          <h3>Says "I don't know"</h3>
-          <p>When your files don't contain the answer, Kairo says so instead of making one up.</p>
-        </article>
-        <article class="feature reveal">
-          <span class="f-num">05</span>
-          <h3>Opens at the passage</h3>
-          <p>Click a result or a citation and the document opens beside it, scrolled to the highlighted passage.</p>
-        </article>
-        <article class="feature reveal">
-          <span class="f-num">06</span>
-          <h3>Search source code</h3>
-          <p>Find a name or idea across HTML, CSS, JavaScript, TypeScript, Python, Rust, and other common text-based source files.</p>
-        </article>
-        <article class="feature wide reveal">
-          <span class="f-num">07<span class="f-plan">Plus</span></span>
-          <h3>Bring your own cloud AI, only when you want it</h3>
-          <p>Add your own key and turn on Cloud AI for a question: only the question and a few passages are sent, with secrets and personal data replaced first. On Pro, answers can also be written on your computer, with no internet at all.</p>
-          <ul class="providers-list" aria-label="Supported providers"><li>NVIDIA</li><li>Anthropic</li><li>OpenAI</li><li>Google Gemini</li><li>Mistral</li><li>Groq</li><li>OpenRouter</li></ul>
-        </article>
-        <article class="feature reveal">
-          <span class="f-num">08</span>
-          <h3>Runs on the laptop you have</h3>
-          <p>Kairo checks your hardware and picks the right setup. Search is instant on any recent laptop. On Pro, with a supported graphics card, answers written on your computer take seconds.</p>
-        </article>
-      </div>
+      <div class="num"><b>7 ms</b><span>per keystroke across 5,000 files</span></div>
+      <div class="num"><b>0</b><span>failures on our prompt-injection attack set</span></div>
+      <div class="num"><b>100%</b><span>recall@10 on our multilingual search set</span></div>
+      <div class="num"><b>14 MB</b><span>installer; models download separately, verified</span></div>
+      <p class="foot">Measured on Kairo's evaluation sets on a 2022 laptop (Intel i7-12650H). Keystroke time is the 95th percentile.</p>
     </section>
 
     <!-- ========================================================= how it works -->
     <section class="section how" id="how">
-      <header class="head reveal">
-        <p class="eyebrow">How it works</p>
-        <h2>Three steps, <em>all on your computer.</em></h2>
+      <header class="head">
+        <h2>Three steps, all on your computer.</h2>
       </header>
       <div class="story">
         <ol class="steps">
@@ -229,7 +172,7 @@
           <li class="step" data-step="2">
             <span class="n">03</span>
             <h3>Search or ask</h3>
-            <p>Type for instant results. Press Enter for an answer that cites every source, verified against your documents before you see it.</p>
+            <p>Type for instant results. Press Enter for an answer that cites every source, verified against your documents before you see it.<span class="f-plan">Answers: Plus</span></p>
           </li>
         </ol>
         <div class="visual" aria-hidden="true">
@@ -245,7 +188,9 @@
           </div>
           <div class="vis" data-vis="2">
             <div class="v-q">What notice period applies now?</div>
-            <div class="v-ans">30 days, under the 2025 agreement<sup>1</sup>, which replaced the earlier 60 days<sup>2</sup>.<small><span class="ok">Confidence: High</span> · 2 sources</small></div>
+            <div class="v-slot" id="vSlot"><!-- main.js adds the Folio Orb here -->
+              <div class="v-ans">30 days, under the 2025 agreement<sup>1</sup>, which replaced the earlier 60 days<sup>2</sup>.<small><span class="ok">Confidence: High</span> · 2 sources</small></div>
+            </div>
           </div>
         </div>
       </div>
@@ -254,9 +199,8 @@
     <!-- ========================================================= privacy (ink band) -->
     <section class="privacy" id="privacy">
       <div class="privacy-in">
-        <div class="reveal">
-          <p class="eyebrow">Privacy</p>
-          <h2>Your files never leave <em>unless you say so.</em></h2>
+        <div>
+          <h2>Your files never leave unless you say so.</h2>
           <p class="lede">Kairo is built for people who can't send client files to the cloud. Search and local answers run entirely on your PC, and you can prove it.</p>
           <ul class="checks">
             <li><svg aria-hidden="true"><use href="#iWifiOff"/></svg><div><b>Offline mode</b><span>One switch blocks every network connection: no cloud answers, downloads, update checks or usage reports.</span></div></li>
@@ -264,7 +208,7 @@
             <li><svg aria-hidden="true"><use href="#iMask"/></svg><div><b>Secrets stay hidden</b><span>Passwords, API keys and card numbers are masked everywhere and never sent. Aadhaar, PAN, phone numbers and emails are replaced before anything goes to a cloud model.</span></div></li>
           </ul>
         </div>
-        <div class="panel reveal" id="panel" aria-hidden="true">
+        <div class="panel" id="panel" aria-hidden="true">
           <div class="p-row"><div><b>Offline mode</b><small>No network connections at all</small></div><span class="toggle" id="toggle"><i></i></span></div>
           <div class="p-ledger">
             <div class="p-h"><span>When</span><span>Where</span><span>Why</span><span>Sent</span></div>
@@ -279,92 +223,132 @@
 
     <!-- ========================================================= security -->
     <section class="section" id="security">
-      <header class="head reveal">
-        <p class="eyebrow">Security</p>
-        <h2>Engineered like it matters, <em>because for you it does.</em></h2>
+      <header class="head">
+        <h2>Engineered like it matters, because for you it does.</h2>
       </header>
       <div class="sec-grid">
-        <div class="sec reveal"><svg aria-hidden="true"><use href="#iLock"/></svg><h3>Encrypted at rest</h3><p>Index, vectors and database are encrypted (XChaCha20-Poly1305, SQLCipher) with a key tied to your Windows account.</p></div>
-        <div class="sec reveal"><svg aria-hidden="true"><use href="#iBox"/></svg><h3>Sandboxed reading</h3><p>Documents are parsed in a Windows AppContainer with no network and no file access, so a malicious PDF goes nowhere.</p></div>
-        <div class="sec reveal"><svg aria-hidden="true"><use href="#iShield"/></svg><h3>Prompt-injection defence</h3><p>Instructions hidden inside documents are removed before any model sees them. Tested against a dedicated attack set: zero leaks.</p></div>
-        <div class="sec reveal"><svg aria-hidden="true"><use href="#iSign"/></svg><h3>Signed updates, pinned models</h3><p>Updates install only if their signature verifies. Every model file is checked against a pinned SHA-256 fingerprint.</p></div>
-        <div class="sec reveal"><svg aria-hidden="true"><use href="#iGate"/></svg><h3>One door to the internet</h3><p>All traffic goes through a single allowlisted gateway that writes to the ledger before anything is sent.</p></div>
-        <div class="sec reveal"><svg aria-hidden="true"><use href="#iFile"/></svg><h3>Complete deletion</h3><p>Remove a folder and every passage, vector and index entry from it is purged from disk, not just hidden.</p></div>
+        <div class="sec"><svg aria-hidden="true"><use href="#iLock"/></svg><h3>Encrypted at rest</h3><p>Index, vectors and database are encrypted (XChaCha20-Poly1305, SQLCipher) with a key tied to your Windows account.</p></div>
+        <div class="sec"><svg aria-hidden="true"><use href="#iBox"/></svg><h3>Sandboxed reading</h3><p>Documents are parsed in a Windows AppContainer with no network and no file access, so a malicious PDF goes nowhere.</p></div>
+        <div class="sec"><svg aria-hidden="true"><use href="#iShield"/></svg><h3>Prompt-injection defence</h3><p>Instructions hidden inside documents are removed before any model sees them. Tested against a dedicated attack set: zero leaks.</p></div>
+        <div class="sec"><svg aria-hidden="true"><use href="#iSign"/></svg><h3>Signed updates, pinned models</h3><p>Updates install only if their signature verifies. Every model file is checked against a pinned SHA-256 fingerprint.</p></div>
+        <div class="sec"><svg aria-hidden="true"><use href="#iGate"/></svg><h3>One door to the internet</h3><p>All traffic goes through a single allowlisted gateway that writes to the ledger before anything is sent.</p></div>
+        <div class="sec"><svg aria-hidden="true"><use href="#iFile"/></svg><h3>Complete deletion</h3><p>Remove a folder and every passage, vector and index entry from it is purged from disk, not just hidden.</p></div>
+      </div>
+    </section>
+
+    <!-- ========================================================= features -->
+    <section class="section" id="features">
+      <header class="head">
+        <h2>Everything you need to find, and nothing you don't.</h2>
+      </header>
+      <div class="feature-grid">
+        <article class="feature big">
+          <h3>Results as you type</h3>
+          <p>File names and the passages inside them, ranked by your words and by what you mean. The matching words are marked, like a highlighter on the page.</p>
+          <div class="f-demo f-type" aria-hidden="true">
+            <span class="ft-q">termination notice<i></i></span>
+            <span class="ft-r"><b>acme_msa_2025.pdf</b> Either party may <mark>terminate</mark> with 30 days' written <mark>notice</mark>…</span>
+            <span class="ft-r"><b>sharma_msa_2023.docx</b> <mark>Termination</mark> for convenience requires 45 days' <mark>notice</mark>…</span>
+            <span class="ft-r"><b>northstar_engagement_letter.pdf</b> …may be ended by either side with one month's prior written intimation…</span>
+          </div>
+        </article>
+        <article class="feature">
+          <h3>Cited, checked answers<span class="f-plan">Plus</span></h3>
+          <p>Press Enter and every claim links to the exact passage it came from. Numbers and names are verified against that source: wrong citations are corrected, unsupported sentences are removed, and anything Kairo can't check is flagged. When your files don't contain the answer, it says "I don't know" instead of making one up.</p>
+          <div class="f-demo f-cite" aria-hidden="true">Either party may end the agreement with 30 days' notice<sup>1</sup>, replacing the 60 days in 2023<sup>2</sup>.</div>
+        </article>
+        <article class="feature">
+          <h3>Opens at the passage</h3>
+          <p>Click a result or a citation and the document opens beside it, scrolled to the highlighted passage.</p>
+        </article>
+        <article class="feature">
+          <h3>Files and source code</h3>
+          <p>Find a name or idea in your documents, and across HTML, CSS, JavaScript, TypeScript, Python, Rust and other common text-based source files.</p>
+        </article>
+        <article class="feature wide">
+          <h3>Your computer first, cloud by choice</h3>
+          <p>Kairo checks your hardware and picks the right setup. Search is instant on any recent laptop. On Pro, answers can also be written on your computer, with no internet at all; with a supported graphics card they take seconds. From Plus up, you can add your own key and turn on Cloud AI for a question: only the question and a few passages are sent, with secrets and personal data replaced first.</p>
+          <ul class="providers-list" aria-label="Supported providers"><li>NVIDIA</li><li>Anthropic</li><li>OpenAI</li><li>Google Gemini</li><li>Mistral</li><li>Groq</li><li>OpenRouter</li></ul>
+        </article>
       </div>
     </section>
 
     <!-- ========================================================= who -->
     <section class="section" id="who">
-      <header class="head reveal">
-        <p class="eyebrow">Who it's for</p>
-        <h2>For people whose files <em>are their work.</em></h2>
+      <header class="head">
+        <h2>For people whose files are their work.</h2>
       </header>
       <div class="who">
-        <article class="person reveal"><h3>Lawyers</h3><p>Thousands of contracts and strict confidentiality.</p><span class="ask-chip"><span>Ask</span>What notice period applies now to a supplier's contract?</span></article>
-        <article class="person reveal"><h3>Chartered accountants</h3><p>Invoices, GST filings and client emails.</p><span class="ask-chip"><span>Ask</span>Which invoices from this vendor are dated March 2025?</span></article>
-        <article class="person reveal"><h3>Consultants</h3><p>Years of project history across clients.</p><span class="ask-chip"><span>Ask</span>What did we agree with this client on liability?</span></article>
-        <article class="person reveal"><h3>Doctors &amp; researchers</h3><p>Records and papers that must stay private.</p><span class="ask-chip"><span>Ask</span>Which papers mention the dosage change?</span></article>
+        <article class="person"><h3>Lawyers</h3><p>Thousands of contracts and strict confidentiality.</p><span class="ask-chip"><span>Ask</span>What notice period applies now to a supplier's contract?</span></article>
+        <article class="person"><h3>Chartered accountants</h3><p>Invoices, GST filings and client emails.</p><span class="ask-chip"><span>Ask</span>Which invoices from this vendor are dated March 2025?</span></article>
+        <article class="person"><h3>Consultants</h3><p>Years of project history across clients.</p><span class="ask-chip"><span>Ask</span>What did we agree with this client on liability?</span></article>
+        <article class="person"><h3>Doctors &amp; researchers</h3><p>Records and papers that must stay private.</p><span class="ask-chip"><span>Ask</span>Which papers mention the dosage change?</span></article>
       </div>
+    </section>
+
+    <!-- ========================================================= pricing -->
+    <section class="section" id="pricing">
+      <header class="head">
+        <h2>Try every feature free for 7 days.</h2>
+      </header>
+      <p class="sec-lead">No account or payment details. Your trial starts when you choose it; afterward, Starter stays free.</p>
+      <div class="plans">
+        <article class="plan"><h3>Starter</h3><div class="price"><span data-price="starter">$0</span><small>forever</small></div><p class="who-for">Free search for your own files</p><ul><li>About 400 pages a month</li><li>Search documents and source code by words or meaning</li><li>Built-in viewer, passage highlighted</li></ul></article>
+        <article class="plan"><h3>Plus</h3><div class="price"><span data-price="plus">$8</span><small>/month</small></div><p class="who-for">Daily work, with cited answers</p><ul><li>About 1,600 pages a month</li><li>Better answer ranking</li><li>Cited, checked answers with your own cloud key</li></ul></article>
+        <article class="plan featured"><span class="badge">Recommended</span><h3>Pro</h3><div class="price"><span data-price="pro">$12</span><small>/month</small></div><p class="who-for">Everything, fully offline</p><ul><li>About 4,000 pages a month</li><li>Answers written on your computer</li><li>Everything in Plus</li><li>Email, OCR and new features as they ship</li></ul></article>
+        <article class="plan"><h3>Teams &amp; Enterprise</h3><div class="price">Custom<small>talk to us</small></div><p class="who-for">For firms and regulated organisations</p><ul><li>Shared workspaces, Kairo Server</li><li>On-premise GPU</li><li>SSO, SCIM, audit</li><li>MSI / Group Policy, SLA</li></ul></article>
+      </div>
+      <p class="fine"><span id="priceNote">Prices in US dollars.</span> Planned launch pricing. Yearly plans about 20% off. Monthly limits are measured by text, not by files: a page is about 3,000 characters, so a one-page invoice uses far less than a 40-page contract. All current plan features unlock during the 7-day trial; Starter remains free after it ends.</p>
     </section>
 
     <!-- ========================================================= roadmap -->
     <section class="section" id="roadmap">
-      <header class="head reveal">
-        <p class="eyebrow">Roadmap</p>
+      <header class="head">
         <h2>Shipping in the open.</h2>
       </header>
       <div class="road">
-        <div class="phase now reveal">
+        <div class="phase now">
           <span class="tag">Now · private beta</span>
           <ul><li>Instant search and cited answers</li><li>PDF, Word, Excel, PowerPoint, text</li><li>Offline mode and privacy ledger</li><li>Local AI, or your own cloud key</li><li>Search in the languages your files use</li><li>Windows installer, signature-checked updates</li></ul>
         </div>
-        <div class="phase reveal">
+        <div class="phase">
           <span class="tag">Next · v1.0</span>
           <ul><li>macOS</li><li>Email: Outlook, Gmail, mbox</li><li>OCR for scans and images</li><li>Knowledge graph and multi-step answers</li><li>Exact totals computed in code</li><li>MCP server for other AI tools</li></ul>
         </div>
-        <div class="phase reveal">
+        <div class="phase">
           <span class="tag">Later · Teams</span>
           <ul><li>Shared, permission-aware workspaces</li><li>Drive, SharePoint, Slack, Notion</li><li>Admin console, SSO, audit log</li><li>On-premise GPU deployment</li></ul>
         </div>
       </div>
     </section>
 
-    <!-- ========================================================= pricing -->
-    <section class="section" id="pricing">
-      <header class="head reveal">
-        <p class="eyebrow">Pricing</p>
-        <h2>Try every feature free for <em>7 days.</em></h2>
-      </header>
-      <p class="sec-lead">No account or payment details. Your trial starts when you choose it; afterward, Starter stays free.</p>
-      <div class="plans">
-        <article class="plan reveal"><h3>Starter</h3><div class="price"><span data-price="starter">$0</span><small>forever</small></div><p class="who-for">Free search for your own files</p><ul><li>About 400 pages a month</li><li>Search documents and source code by words or meaning</li><li>Built-in viewer, passage highlighted</li></ul></article>
-        <article class="plan reveal"><h3>Plus</h3><div class="price"><span data-price="plus">$8</span><small>/month</small></div><p class="who-for">Daily work, with cited answers</p><ul><li>About 1,600 pages a month</li><li>Better answer ranking</li><li>Cited, checked answers with your own cloud key</li></ul></article>
-        <article class="plan featured reveal"><span class="badge">Recommended</span><h3>Pro</h3><div class="price"><span data-price="pro">$12</span><small>/month</small></div><p class="who-for">Everything, fully offline</p><ul><li>About 4,000 pages a month</li><li>Answers written on your computer</li><li>Everything in Plus</li><li>Email, OCR and new features as they ship</li></ul></article>
-        <article class="plan reveal"><h3>Teams &amp; Enterprise</h3><div class="price">Custom<small>talk to us</small></div><p class="who-for">For firms and regulated organisations</p><ul><li>Shared workspaces, Kairo Server</li><li>On-premise GPU</li><li>SSO, SCIM, audit</li><li>MSI / Group Policy, SLA</li></ul></article>
-      </div>
-      <p class="fine reveal"><span id="priceNote">Prices in US dollars.</span> Planned launch pricing. Yearly plans about 20% off. Monthly limits are measured by text, not by files: a page is about 3,000 characters, so a one-page invoice uses far less than a 40-page contract. All current plan features unlock during the 7-day trial; Starter remains free after it ends.</p>
-    </section>
-
     <!-- ========================================================= FAQ -->
     <section class="section faq" id="faq">
-      <header class="head reveal"><p class="eyebrow">FAQ</p><h2>Questions, <em>answered.</em></h2></header>
+      <header class="head"><h2>Questions, answered.</h2></header>
       <div class="qa">
-        <details class="reveal"><summary>Do my files ever leave my computer?</summary><p>No. Indexing, search and local answers run entirely on your PC. Kairo's network uses are engine downloads, update checks, Cloud AI if you add a key and turn it on for a question, a one-time report that your licence key is in use (a random install id, the key's id, the plan and the version), and weekly usage counts only if you turn them on. The licence report and usage counts never contain anything from your files; Cloud AI sends only your question and a few passages, with secrets and personal data replaced first, and only when you use it. Each one is listed in the privacy ledger, and Offline mode blocks them all.</p></details>
-        <details class="reveal"><summary>What counts toward the monthly limit?</summary><p>The text Kairo reads from your files, once, measured in pages (a page is about 3,000 characters), not in files: a one-page invoice uses far less than a 40-page contract. Fixing a file is free; adding pages uses only the new pages. Near the limit Kairo reads the smallest files first. At the limit you can still search everything you've added and remove anything; new and changed files are read when your month resets.</p></details>
-        <details class="reveal"><summary>How is this different from ChatGPT or Copilot?</summary><p>Kairo works over your own files, offline, and cites the exact passage behind each claim. Unsupported sentences are removed before you see them, anything it can't check is flagged, and when the answer isn't in your files, it says so.</p></details>
-        <details class="reveal"><summary>Which cloud AI providers can I use?</summary><p>NVIDIA, Anthropic, OpenAI, Google Gemini, Mistral, Groq and OpenRouter, with your own API key. Cloud AI is off unless you turn it on for a question, and you can choose the model.</p></details>
-        <details class="reveal"><summary>Which files does it understand?</summary><p>PDF, Word, Excel, PowerPoint, CSV, Markdown, text, email, HTML, CSS, JavaScript, TypeScript, Python, Rust, and other common text source files. An optional local engine can also search visible text in screenshots and sampled video frames. Scanned PDF OCR is still planned for v1.0.</p></details>
-        <details class="reveal"><summary>What computer do I need?</summary><p>Windows 10 or 11. Any recent laptop gives instant search. Local answers take about half a minute on a laptop processor; with a graphics card of 4 GB or more and Kairo's GPU engine they take seconds. Or use Cloud AI with your own key.</p></details>
-        <details class="reveal"><summary>Is there a Mac version?</summary><p>Windows comes first because most of the professionals we build for use it. macOS is planned for v1.0.</p></details>
-        <details class="reveal"><summary>What does the beta cost?</summary><p>Nothing. Each beta tester gets a free licence key with their invitation, and helps shape what ships. Beta keys are valid for the beta period and renewed while it runs. The key is checked on your computer; Kairo never needs an account or the internet to start.</p></details>
+        <details><summary>Do my files ever leave my computer?</summary><p>No. Indexing, search and local answers run entirely on your PC. Kairo's network uses are engine downloads, update checks, Cloud AI if you add a key and turn it on for a question, a one-time report that your licence key is in use (a random install id, the key's id, the plan and the version), and weekly usage counts only if you turn them on. The licence report and usage counts never contain anything from your files; Cloud AI sends only your question and a few passages, with secrets and personal data replaced first, and only when you use it. Each one is listed in the privacy ledger, and Offline mode blocks them all.</p></details>
+        <details><summary>What counts toward the monthly limit?</summary><p>The text Kairo reads from your files, once, measured in pages (a page is about 3,000 characters), not in files: a one-page invoice uses far less than a 40-page contract. Fixing a file is free; adding pages uses only the new pages. Near the limit Kairo reads the smallest files first. At the limit you can still search everything you've added and remove anything; new and changed files are read when your month resets.</p></details>
+        <details><summary>How is this different from ChatGPT or Copilot?</summary><p>Kairo works over your own files, offline, and cites the exact passage behind each claim. Unsupported sentences are removed before you see them, anything it can't check is flagged, and when the answer isn't in your files, it says so.</p></details>
+        <details><summary>Which cloud AI providers can I use?</summary><p>NVIDIA, Anthropic, OpenAI, Google Gemini, Mistral, Groq and OpenRouter, with your own API key. Cloud AI is off unless you turn it on for a question, and you can choose the model.</p></details>
+        <details><summary>Which files does it understand?</summary><p>PDF, Word, Excel, PowerPoint, CSV, Markdown, text, email, HTML, CSS, JavaScript, TypeScript, Python, Rust, and other common text source files. An optional local engine can also search visible text in screenshots and sampled video frames. Scanned PDF OCR is still planned for v1.0.</p></details>
+        <details><summary>What computer do I need?</summary><p>Windows 10 or 11. Any recent laptop gives instant search. Local answers take about half a minute on a laptop processor; with a graphics card of 4 GB or more and Kairo's GPU engine they take seconds. Or use Cloud AI with your own key.</p></details>
+        <details><summary>Is there a Mac version?</summary><p>Windows comes first because most of the professionals we build for use it. macOS is planned for v1.0.</p></details>
+        <details><summary>What does the beta cost?</summary><p>Nothing. Each beta tester gets a free licence key with their invitation, and helps shape what ships. Beta keys are valid for the beta period and renewed while it runs. The key is checked on your computer; Kairo never needs an account or the internet to start.</p></details>
       </div>
     </section>
 
     <!-- ========================================================= CTA -->
     <section class="final" id="beta">
-      <div class="final-card reveal">
-        <svg class="final-mark" aria-hidden="true"><use href="#kmark"/></svg>
-        <h2>Your files, <em>finally answerable.</em></h2>
+      <div class="final-card">
+        <!-- Drawn in full here so the bookmark and pages can open once (ADR-0027). -->
+        <svg class="final-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="14" fill="#111113"/>
+          <rect x=".5" y=".5" width="63" height="63" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".12"/>
+          <path class="fm-stem" d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/>
+          <path class="fm-page fm-up" d="M28 32L40 8H54L42 32Z" fill="#F7F4EC"/>
+          <path class="fm-page fm-down" d="M28 32H42L54 56H40Z" fill="#BDB4A0"/>
+        </svg>
+        <h2>Your files, finally answerable.</h2>
         <p id="betaText">The private beta for Windows opens soon. Sign-ups will open on this page.</p>
         <p class="soon" id="betaSoon">Waitlist opening soon</p>
         <form class="signup" id="signup" novalidate hidden>
@@ -383,9 +367,9 @@
       <p>The right answer, right when you need it.</p>
     </div>
     <div class="f-cols">
-      <div><h4>Product</h4><a href="#features">Features</a><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="#roadmap">Roadmap</a></div>
-      <div><h4>Trust</h4><a href="#privacy">Privacy</a><a href="#security">Security</a><a href="#privacy-notice">This site's privacy</a><a href="#faq">FAQ</a></div>
-      <div><h4>Get Kairo</h4><a href="#beta" data-cta="Join the beta">Private beta: opening soon</a></div>
+      <div><h3>Product</h3><a href="#how">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#roadmap">Roadmap</a></div>
+      <div><h3>Trust</h3><a href="#privacy">Privacy</a><a href="#security">Security</a><a href="#privacy-notice">This site's privacy</a><a href="#faq">FAQ</a></div>
+      <div><h3>Get Kairo</h3><a href="#beta" data-cta="Join the beta">Private beta: opening soon</a></div>
     </div>
     <p class="f-privacy" id="privacy-notice"><b>Privacy on this site.</b> This page sets no cookies and loads nothing from third parties. Your browser remembers only whether you've seen the intro. Prices follow your computer's time zone and language, worked out on this page; nothing is sent anywhere. When the waitlist opens, your email will be used only to send your invite.</p>
     <div class="f-bottom"><span>© 2026 Kairo</span><span>No cookies · no trackers · nothing from third parties</span></div>
