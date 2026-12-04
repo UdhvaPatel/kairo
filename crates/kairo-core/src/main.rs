@@ -5,7 +5,8 @@
 //!   kairo-core index <folder> [--data DIR] [--workers N] [--no-embed]
 //!   kairo-core embed [--data DIR]                     embed chunks that have no vector yet
 //!   kairo-core search "<query>" [--data DIR] [--k N] [--mode keyword|vector|hybrid] [--rerank]
-//!   kairo-core search --json [--data DIR]             eval-harness mode: stdin {"query","k"} → stdout JSON
+//!   kairo-core search --json "<query>" [--data DIR] [--k N]  structured search evidence as JSON
+//!   kairo-core search --json [--data DIR]             eval mode: stdin {"query","k"} → stdout JSON
 //!   kairo-core ask "<question>" [--cloud] [--html FILE] [--data DIR]   checked, cited answer
 //!   kairo-core key set|remove <provider>              store / delete a cloud AI key (DPAPI): nvidia, anthropic, openai, …
 //!   kairo-core ledger [--data DIR]                    what left this machine, when and why
@@ -200,21 +201,30 @@ fn search(a: &Args) -> Result<(), String> {
     }
     let mode = a.mode.unwrap_or_else(|| app.default_mode());
     if a.json {
-        let mut input = String::new();
-        std::io::stdin()
-            .read_to_string(&mut input)
-            .map_err(|e| e.to_string())?;
-        let v: serde_json::Value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
-        let q = v["query"].as_str().ok_or("missing query")?;
-        let k = v["k"].as_u64().unwrap_or(a.k as u64) as usize;
+        let query_arg = a.positional[1..].join(" ");
+        let (q, k) = if !query_arg.trim().is_empty() {
+            (query_arg, a.k)
+        } else {
+            let mut input = String::new();
+            std::io::stdin()
+                .read_to_string(&mut input)
+                .map_err(|e| e.to_string())?;
+            let v: serde_json::Value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+            let q = v["query"].as_str().ok_or("missing query")?.to_owned();
+            let k = v["k"].as_u64().unwrap_or(a.k as u64) as usize;
+            (q, k)
+        };
         // Folded duplicates follow their primary, so the eval still sees every document.
         let mut out: Vec<serde_json::Value> = Vec::new();
-        for r in app.search_mode(q, k, mode)? {
+        for r in app.search_mode(&q, k, mode)? {
             out.push(serde_json::json!({
                 "doc_id": app.relative_path(&r.path),
+                "path": app.relative_path(&r.path),
                 "kairo_id": r.doc_id,
                 "score": r.score,
                 "matched": r.matched.label(),
+                "header": r.header,
+                "snippet": r.snippet,
             }));
             for d in &r.duplicates {
                 out.push(serde_json::json!({
