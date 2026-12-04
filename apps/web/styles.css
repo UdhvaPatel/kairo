@@ -367,6 +367,7 @@ body.go .stage { animation: stageIn 1.2s var(--ease) .7s forwards; }
 .vis { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 32px; opacity: 0; transform: translateY(20px); transition: opacity .6s var(--ease), transform .7s var(--ease); pointer-events: none; }
 .vis.on { opacity: 1; transform: none; }
 html:not(.js) .vis[data-vis="2"] { opacity: 1; transform: none; } /* no script: show the answer */
+html:not(.js) .caret { animation: none; } /* no script means no pause button, so nothing blinks */
 .v-folder { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 24px 34px; border-radius: 18px; background: var(--ink-2); border: 1px solid rgba(255, 255, 255, .1); }
 .v-folder svg { width: 38px; height: 38px; color: var(--amber); margin-bottom: 8px; }
 .v-folder small { font: 12px var(--mono); color: var(--on-ink-2); }
@@ -613,4 +614,5 @@ html:not(.js) .vis[data-vis="2"] { opacity: 1; transform: none; } /* no script: 
 /* Windows contrast themes drop fills and shadows: give the dark panels an edge. */
 @media (forced-colors: active) {
   .window, .visual, .final-card { outline: 1px solid CanvasText; }
+  .d-scan { display: none; } /* its gradient becomes a solid block over the box edge */
 }

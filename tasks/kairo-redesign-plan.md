@@ -1,6 +1,6 @@
 # Implementation Plan: Kairo redesign (app and website)
 
-**Status (2026-12-03): T0–T6 are built and uncommitted. You approved the Phase 2 design and reported the trademark check done. The logo checkpoint (after T3) waits for your approval. On the website only the mark and intro changed; T7 onwards has not started.**
+**Status (2026-12-03): T0–T9 are built. You approved the Phase 2 design, the logo and the intro, and reported the trademark check done. The website phase waits for your approval at its checkpoint. T10 onwards has not started.**
 Preview: [`kairo-redesign-preview.html`](kairo-redesign-preview.html), or the [private page](https://claude.ai/artifact/FeDdYh9zyRJW3VBUbJqbFH).
 Trail: [`founder/brand.md`](../founder/brand.md) (v1) → [`founder/redesign-review.md`](../founder/redesign-review.md) (design critique, founder check, ponytail) → this plan (unslop direction, frontend-ui-engineering and planning-and-task-breakdown). Where this plan and v1 differ, this plan wins. `tasks/plan.md` and `tasks/todo.md` are left alone.
 
@@ -142,7 +142,7 @@ Every task also has to pass: no console errors; keyboard and visible focus; both
 - [x] **T1 Mark source** (M): `docs/brand/*.svg`, `scripts/make_icons.py`, regenerated icons, new `scripts/check_mark.py`. *Accept:* icons crisp at 16 and 32 px on a dark taskbar. *Verify:* the check fails if any copy of the polygons differs. *Done 2026-12-03:* every .ico size is now rendered by the script (no more coloured fringes), with a 1 px faint edge; `src-tauri/build.rs` watches `icons/`, because the .exe kept the old icon otherwise.
 - [x] **T2 App mark and intro** (M): `apps/desktop/ui/index.html`, `style.css`, `motion.js` (`flyToSidebar` crop numbers). The flat mark now needs two theme colours; today's `kflat` has only `currentColor`, so add a CSS custom property for the lower page and check it reaches the `<use>` copy in WebView2. *Accept:* mark lands exactly on the sidebar mark; skip, replay, failsafe work; flat mark correct in light and dark, sidebar and empty states. *Depends:* T1. *Done 2026-12-03:* checked in headless Edge (same engine as WebView2), not in a real app window. Also fixed: the source viewer's highlight animation had the same name as the intro's, which hid the intro highlight.
 - [x] **T3 Website mark and intro** (M): `apps/web/index.html`, `styles.css`, `main.js`, `assets/`. *Accept:* flat mark correct on paper and ink, including the navigation. *Depends:* T1. *Done 2026-12-03.* The logo animation in the website's final section is left for the website phase.
-- [ ] **Checkpoint:** you approve the real logo and intro. Re-render the launch video if you plan to use it.
+- [x] **Checkpoint:** you approve the real logo and intro. Re-render the launch video if you plan to use it. *Approved 2026-12-03. The launch video still shows the old logo.*
 
 ### Phase 2: the signature moment
 - [x] **T4 Motion tokens, type and hover** (M): app `style.css`, bundled fonts and licence if D2. *Accept:* section 7 behaviours; installer stays under 50 MB. *Done 2026-12-03:* Newsreader (215 KB, upstream `productiontype/Newsreader`, with `OFL.txt`) in `apps/desktop/ui/fonts/`. The installer was not rebuilt.
@@ -151,10 +151,10 @@ Every task also has to pass: no console errors; keyboard and visible focus; both
 - [x] **Checkpoint:** ask a real question on a slow and a fast setup; you approve the feel. *You approved the feel on 2026-12-03. Not tried on a slow computer.*
 
 ### Phase 3: website
-- [ ] **T7 Hero and demo moment** (M): `apps/web/index.html`, `styles.css`, `main.js`. *Depends:* T3, T5.
-- [ ] **T8 Order, copy and clean-up** (M): same files. *Accept:* section 9 and D6; claims unchanged in substance; no third-party requests.
-- [ ] **T9 How it works and features** (M): same files. *Depends:* T7.
-- [ ] **Checkpoint:** keyboard and screen-reader pass; run the `accessibility-engineering` skill on both surfaces.
+- [x] **T7 Hero and demo moment** (M): `apps/web/index.html`, `styles.css`, `main.js`. *Depends:* T3, T5. *Done 2026-12-03:* Newsreader bundled; the demo plays once, rests on the proof and has Pause / Replay; orb 120 px (80 px on phones). The beta line reads "Windows beta opens soon" so it stays short.
+- [x] **T8 Order, copy and clean-up** (M): same files. *Accept:* section 9 and D6; claims unchanged in substance; no third-party requests. *Done 2026-12-03:* section 9 does not place Security, so it sits right after Privacy. "Works offline" left the hero line; the FAQ, privacy section and page description still say it.
+- [x] **T9 How it works and features** (M): same files. *Depends:* T7. *Done 2026-12-03:* eight feature cards became five with their claims merged; step 3 shows the orb and an "Answers: Plus" tag. Open question: the heading "Three steps, all on your computer" is not exactly true for Plus, where cited answers use your own cloud key.
+- [ ] **Checkpoint:** keyboard and screen-reader pass; run the `accessibility-engineering` skill on both surfaces. *Pass run 2026-12-03 in headless Edge (accessibility-tree names, headings, landmarks, text and focus-ring contrast, target size, Tab order, contrast themes, small windows; the app against a test double); found problems fixed. Not tried with a real screen reader, and no axe-core or pa11y (not installed). Left open: the "Sources" heading in an app answer skips a level (`crates/kairo-core/src/render.rs`), and focus stays on the citation when the viewer opens. Waits for your approval.*
 
 ### Phase 4: structure
 - [ ] **T10 Library, first run, privacy, trial card** (M): `app.js`, `index.html`, `style.css`. *Accept:* folder picked → first result → first cited answer, timed.

@@ -1195,6 +1195,7 @@ async function ask(question) {
     qa.scrollIntoView({ block: "start", behavior: "instant" });
     return heading;
   });
+  let outcome = "Answer ready.";
   try {
     const ans = await invoke("ask", { question, cloud });
     if (state.stopping) throw new Error("Stopped.");
@@ -1215,12 +1216,13 @@ async function ask(question) {
       card.classList.add("error");
       card.textContent = errText(e);
     }
+    outcome = card.textContent;
   } finally {
     clearInterval(thinking?.timer);
     thinking = null;
     state.asking = false;
     state.stopping = false;
-    $("askLive").textContent = "";
+    $("askLive").textContent = outcome; // otherwise a screen reader hears nothing when the answer lands
     setAskButton(false);
   }
 }
