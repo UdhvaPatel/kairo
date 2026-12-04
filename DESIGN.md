@@ -1,6 +1,6 @@
 # Kairo Design System
 
-This is the project-specific design contract for Kairo's desktop app and website. It records the accepted visual direction in [ADR-0017](docs/adr/0017-brand-premium-ui-website.md) and translates it into rules for future UI work. The desktop implementation source is [apps/desktop/ui/style.css](apps/desktop/ui/style.css); the website sources are [apps/web/styles.css](apps/web/styles.css), [apps/web/index.html](apps/web/index.html), and [apps/web/main.js](apps/web/main.js).
+This is the project-specific design contract for Kairo's desktop app and website. It records the accepted visual direction in [ADR-0017](docs/adr/0017-brand-premium-ui-website.md), as partly superseded by [ADR-0027](docs/adr/0027-redesign-motion-folio-orb.md), and translates it into rules for future UI work. The redesign ships in phases ([plan](tasks/kairo-redesign-plan.md)): the Folio K logo is built; the website changes beyond the logo and intro are approved but not built yet. The desktop implementation source is [apps/desktop/ui/style.css](apps/desktop/ui/style.css); the website sources are [apps/web/styles.css](apps/web/styles.css), [apps/web/index.html](apps/web/index.html), and [apps/web/main.js](apps/web/main.js).
 
 ## Direction
 
@@ -8,7 +8,7 @@ This is the project-specific design contract for Kairo's desktop app and website
 - **Character:** calm, exact, bookish.
 - **World:** paper documents, dark ink, and a passage marked while reading.
 - **Moments:** an amber highlight on a matched passage; the source viewer and checked answer show where a result came from.
-- **Signature:** the bookmark-stem K, its pointing chevron, and highlighter amber used only for the found passage or a meaningful state.
+- **Signature:** the **Folio K** mark (ADR-0027: a bookmark stem plus one turned page, light on top and shaded underneath), and highlighter amber used only for what is found, selected or kept. Sources are in `docs/brand/`; after changing a shape run `scripts/make_icons.py`, then `scripts/check_mark.py`. The owner reported the trademark checks in [founder/brand.md](founder/brand.md) done on 2026-12-03.
 
 ## Reference
 
@@ -37,11 +37,11 @@ Hairlines use `--line` and `--line-2`. Amber marks a match, the current reading 
 ## Typography
 
 - Interface and controls: `--sans` (Segoe UI Variable, Segoe UI, then system sans).
-- Questions, answers, page titles, and document reading: `--serif` / `--serif-text` (Sitka, Iowan Old Style, Georgia fallbacks).
+- Questions, answers, page titles, and document reading: `--serif` / `--serif-text`: **Newsreader**, bundled locally (SIL OFL, `apps/desktop/ui/fonts/`), then Sitka, Iowan Old Style and Georgia fallbacks. The website moves to it in its own phase.
 - Numbers, model names, and technical metadata: `--mono` (Cascadia Mono, then system mono).
 - Keep body copy at the existing 14px/1.55 rhythm. Use the serif for reading hierarchy, not for navigation, labels, or buttons.
 - Use sentence case for headings, table labels, and status text. Avoid tracked uppercase micro-labels.
-- System fonts only. No CDN, remote font, or extra build step.
+- Everything else uses system fonts. No CDN, remote font, or extra build step. No italic for emphasis.
 
 ## Layout and spacing
 
@@ -56,13 +56,24 @@ Hairlines use `--line` and `--line-2`. Amber marks a match, the current reading 
 
 - **Navigation:** transparent rows with muted line icons; the selected row uses one quiet raised surface and hairline.
 - **Search:** a single 52px input surface, warm amber focus treatment, and restrained `Enter` shortcut hint.
-- **Results:** group returned hits under Documents, Code, and Other files; counts describe the visible result set. Keep file-type labels compact and factual. Amber highlighting marks exact query words; semantic-only matches name the similar-meaning signal and show the supporting passage without inventing a highlighted phrase.
+- **Results:** group returned hits under Documents, Code, Images, Videos, and Other files; counts describe the visible result set. Keep file-type labels compact and factual. Amber highlighting marks exact query words; semantic-only matches name the similar-meaning signal and show the supporting passage without inventing a highlighted phrase. OCR hits are labeled as image text or sampled video frames; when the optional local engine is missing, preserve name search and report that content is unavailable. Show video timestamps in the source line.
 - **Trial:** state the seven-day all-feature period, no payment details, and the free Starter fallback in direct language. Treat it as account-free onboarding, not a countdown or upgrade nag.
 - **Answers and citations:** readable serif answer text, clear sentence-level citations, numbered source rows, and direct access to the source passage.
 - **Composer:** one raised surface with a clear submit action and visible local/cloud state.
 - **Cards and dialogs:** use `--surface`, a quiet border, and the existing radius scale. Reserve larger elevation for overlays and the source viewer.
-- **Controls:** preserve visible keyboard focus, disabled states, loading progress, and semantic status colors. Do not rely on color alone.
+- **Source viewer:** a paper page in both themes, beside the ink desk.
+- **Controls:** preserve visible keyboard focus, disabled states, loading progress, and semantic status colors. When duration varies by device or corpus, estimate remaining time from observed progress and label it as an estimate; do not imply a fixed completion time.
 - **Website proof:** keep the measured-results strip, exact beta state, feature/roadmap distinctions, and privacy disclosures accurate. The static site stays local-only and dependency-free.
+
+## Admin dashboard
+
+The founder's key manager is a private, local Tauri window. Reuse the same paper/ink surfaces, bookmark mark, serif page titles, mono metadata, and semantic amber/green states. Its dense ledger can be more compact than the consumer app, but names, plans, expiry, status, and actions must remain easy to scan at the supported 900px window width.
+
+- Keep the local-workspace indicator and signing location visible; usage-service connectivity is a separate state from local ledger availability.
+- Keep issuance and replacement in a focused dialog. Show a single primary action, and reveal the signed-key handoff only after issuance succeeds.
+- Explain that plan/expiry edits issue a replacement and that offline clients may keep accepting an old key until expiry or a later revocation update.
+- A usage reset starts a fresh allowance period when the replacement activates; preserve weekly usage history and say so beside the control.
+- Respect keyboard focus, native form validation, and reduced motion. Never display hidden form or success states at the same time.
 
 ## Depth and surfaces
 
@@ -70,7 +81,15 @@ Build hierarchy from the light/dark surface ladder and quiet hairlines. Keep sha
 
 ## Motion
 
-Keep motion tied to product meaning: the intro's page lines resolve into the bookmark mark, the marker wipes across a match, a source page turns, and verification checks appear. The desktop answer card and website demo may use one small thinking orb beside their Find → Write → Check animation: an amber bookmark core with a quiet ring that signals find/write and turns green during checking. Keep it inside that real working state, without ambient glow or extra decoration. Use transform and opacity for transitions; keep hover feedback to color or surface changes. Respect reduced motion and the existing intro failsafe.
+Every animation is one of three verbs (ADR-0027): **Gather** (looking), **Catch** (match, select, hover) or **Seal** (checked, done). Keep the intro's page lines resolving into the bookmark mark and the marker wipe across a match.
+
+- **Logo and intro:** "Open the folio" (about 1.1 s): the bookmark settles, the two pages unfold from it, the word rises and amber sweeps behind it. A first launch starts from a page whose highlighted line stands up as the bookmark, and leaves at 2.8 s; later launches play only the logo animation. On hover over the sidebar or website logo, only the bookmark dips 2 px. No idle loop.
+
+- **Tokens:** `--t-press` 90 ms, `--t-quick` 160 ms, `--t-base` 260 ms, `--t-slow` 480 ms, with `--ease` and `--ease-io`. No springs or overshoot in new motion.
+- **Thinking:** the **Folio Orb**, a globe of seven rings of word-length dashes around a bookmark, is the single thinking visual in the answer card (and later the website demo and "how it works"). Searching: the globe turns once in 9 s and one amber ring sweeps. Writing: four lines write inside it. Checking: rings turn green and a tick draws. For answers written on this computer, all motion in the thinking card rests after 10 s (stage changes still show; the seconds still count), because it takes CPU the local model needs; cloud answers keep moving. It never delays the answer, and it is not used in the intro, model downloads or the first folder scan.
+- **Hover:** allowed movement is small and meaningful: a bookmark ribbon slides down on result and source rows (neutral on hover, amber when selected); an amber marker sweeps behind the composer's Ask button and text links; a cited source lifts 3 px; other buttons press to scale .98.
+- **Transitions:** a question may travel into its heading with the View Transitions API, only when motion is on, and never delaying the request. When the answer arrives, the screen keeps its short cross-fade while the bookmark travels to its source (owner's choice, 2026-12-03).
+- Animate transform and opacity; colour changes and one-shot sweeps or ticks are fine. Nothing loops unless Kairo is working. Respect both reduced-motion paths and the intro failsafe.
 
 ## Accessibility and implementation
 
@@ -82,6 +101,6 @@ Keep motion tied to product meaning: the intro's page lines resolve into the boo
 ## Avoid
 
 - Replacing Kairo's amber, paper/ink surfaces, serif reading type, or bookmark mark with another product's brand.
-- Generic AI decoration such as sparkles, glowing brains, gradients, or orbs outside a real thinking/loading state.
+- Generic AI decoration such as sparkles, glowing brains, gradients, glows, or an orb anywhere except a real thinking state.
 - Turning every control, badge, and card into a pill.
 - Copy that promises features Kairo does not currently ship.

@@ -115,6 +115,8 @@ pub(crate) fn estimate(kind: kairo_parse::Kind, size: u64) -> u64 {
         Kind::Docx | Kind::Pptx => size / 3,
         Kind::Xlsx => size / 2,
         Kind::Pdf => size / 12,
+        Kind::Image => size / 4,
+        Kind::Video => size / 2,
     }
 }
 

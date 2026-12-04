@@ -73,7 +73,7 @@
     addEventListener("wheel", finish, { once: true, passive: true });
     addEventListener("touchstart", finish, { once: true, passive: true });
     addEventListener("keydown", finish, { once: true });
-    setTimeout(finish, 2700);
+    setTimeout(finish, 2800);
   }
 
   // ---------------------------------------------------------------- scroll effects

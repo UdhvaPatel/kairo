@@ -28,6 +28,7 @@ kairo-egress = { path = "../kairo-egress" }
 blake3.workspace = true
 regex.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 getrandom.workspace = true
 # Signed updates: Tauri updater format (minisign signature, base64-wrapped), verified in Rust.
 minisign-verify = "0.3"

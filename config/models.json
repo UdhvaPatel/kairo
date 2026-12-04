@@ -52,5 +52,34 @@
       "Llama-3.2-3B-Instruct-Q4_K_M.gguf": 2019377696
     },
     "purpose": "Local AI answers (optional)"
+  },
+  "kairo-screen-text": {
+    "_comment": "Optional local OCR for screenshots and sampled video frames. PP-OCRv6 tiny files are Apache-2.0 and pinned by source revision and SHA-256.",
+    "optional": true,
+    "license": "Apache-2.0",
+    "files": {
+      "det.onnx": {
+        "repo": "PaddlePaddle/PP-OCRv6_tiny_det_onnx",
+        "revision": "2ba1506c0380b8f0b03dd142459aac66d4421f6c",
+        "path": "inference.onnx",
+        "sha256": "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
+        "size": 1780590
+      },
+      "rec.onnx": {
+        "repo": "PaddlePaddle/PP-OCRv6_tiny_rec_onnx",
+        "revision": "2612ab37152ae0a677521bae4e1e3d4fb4cf7c30",
+        "path": "inference.onnx",
+        "sha256": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
+        "size": 4462639
+      },
+      "ppocrv6_dict.txt": {
+        "repo": "PaddlePaddle/PaddleOCR",
+        "revision": "b03f46425e8ff4442b268ce449e3eef758146cd4",
+        "path": "ppocr/utils/dict/ppocrv6_dict.txt",
+        "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+        "size": 74947
+      }
+    },
+    "purpose": "Search text inside screenshots and video frames"
   }
 }

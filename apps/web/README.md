@@ -18,5 +18,5 @@ Open `index.html` in a browser, or serve the folder:
   them when new measurements replace them; don't round up.
 - **Prices:** `PRICES` in `main.js` holds the planned monthly price per currency (Plus, Pro; Starter is free, Teams and Enterprise are "talk to us"); `COUNTRY_CURRENCY` and `TZ_COUNTRY` decide which one a visitor sees (time zone first, then browser language, else USD; there is no switch; the price always follows the visitor's location). Detection never leaves the browser. Only USD and INR are decided prices (`DECIDED`); the others are labelled "approximate" on the page until you set them. Add a currency to `DECIDED` once its price is final.
 - **Icons:** regenerate with `python scripts/make_icons.py` after changing the mark
-  (`docs/brand/kairo-mark.svg`).
+  (`docs/brand/kairo-mark.svg`), then run `python scripts/check_mark.py`.
 - Prefer serving with real HTTP headers mirroring the meta CSP, plus `Referrer-Policy: no-referrer`.

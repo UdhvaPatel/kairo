@@ -19,11 +19,13 @@
 //!   kairo-license export-revoked [--db FILE] [--out FILE]
 //!       Write revoked ids for config/license_revoked.txt (the next release refuses them).
 //!   kairo-license verify KEY [--dir DIR]
+//!   kairo-license admin [--dir DIR] [--db FILE]
+//!       Open the local interactive founder dashboard. Key changes create signed replacement
+//!       keys; offline revocation still requires a later app release.
 //!   kairo-license dashboard [--dir DIR] [--db FILE] [--out FILE]
-//!       Write a private HTML page: keys by plan, every key with its installations and last
-//!       use, and (for users who opted in) which features are used. Usage data comes from the
-//!       usage service when KAIRO_SUPABASE_URL and KAIRO_SUPABASE_SERVICE_KEY are set
-//!       (ADR-0022); the service key is read from the environment only, never stored.
+//!       Export a private read-only HTML report. Usage data comes from the usage service when
+//!       KAIRO_SUPABASE_URL and KAIRO_SUPABASE_SERVICE_KEY are set (ADR-0022); the service key
+//!       is read from the environment only, never stored.
 //!
 //! DIR defaults to %USERPROFILE%\.kairo; the ledger (SQLite) to DIR\licenses.sqlite.
 
@@ -33,6 +35,8 @@ mod dashboard;
 
 use kairo_core::license::{self, Check, PLANS};
 use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -155,6 +159,10 @@ fn new_id() -> Result<String, String> {
     ))
 }
 
+fn admin_days(date: &str) -> i64 {
+    kairo_core::plan::days_from_date(date).unwrap_or(0)
+}
+
 fn password() -> Option<String> {
     std::env::var("KAIRO_LICENSE_PASSWORD")
         .ok()
@@ -203,7 +211,10 @@ fn keygen(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
-fn load_keys(a: &Args) -> Result<(minisign::SecretKey, minisign::PublicKey, String), String> {
+fn load_keys_with_password(
+    a: &Args,
+    password_override: Option<&str>,
+) -> Result<(minisign::SecretKey, minisign::PublicKey, String), String> {
     let d = dir(a);
     let sk_text = std::fs::read_to_string(d.join(SECRET_FILE)).map_err(|e| {
         format!(
@@ -215,17 +226,43 @@ fn load_keys(a: &Args) -> Result<(minisign::SecretKey, minisign::PublicKey, Stri
     let parse = || minisign::SecretKeyBox::from_string(&sk_text).map_err(|e| e.to_string());
     // Unencrypted (--no-password) keys load directly; otherwise the password comes from
     // KAIRO_LICENSE_PASSWORD or, when that is unset, a terminal prompt.
-    let sk = match parse()?.into_unencrypted_secret_key() {
+    let key_password = password_override.map(str::to_owned).or_else(password);
+    let boxed = parse()?;
+    let sk = match boxed.into_unencrypted_secret_key() {
         Ok(sk) if !sk.is_encrypted() => sk,
-        _ => parse()?
-            .into_secret_key(password())
-            .map_err(|e| format!("secret key: {e}"))?,
+        _ => {
+            let Some(key_password) = key_password else {
+                return Err("Enter the password for the signing key.".into());
+            };
+            parse()?
+                .into_secret_key(Some(key_password))
+                .map_err(|e| format!("secret key: {e}"))?
+        }
     };
     let pk = minisign::PublicKey::from_base64(pk_text.trim()).map_err(|e| e.to_string())?;
     Ok((sk, pk, pk_text.trim().to_string()))
 }
 
-fn issue(a: &Args) -> Result<(), String> {
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IssuedKey {
+    id: String,
+    key: String,
+    plan: String,
+    licensee: String,
+    issued: String,
+    expires: Option<String>,
+    tokens_per_month: Option<u64>,
+    reset_usage: bool,
+}
+
+fn issue_with(
+    a: &Args,
+    issued: String,
+    password_override: Option<&str>,
+    replaces_id: Option<&str>,
+    reset_usage: bool,
+) -> Result<IssuedKey, String> {
     let licensee = a
         .opts
         .get("to")
@@ -241,7 +278,6 @@ fn issue(a: &Args) -> Result<(), String> {
     if !PLANS.contains(&plan.as_str()) {
         return Err(format!("--plan must be one of: {}", PLANS.join(", ")));
     }
-    let issued = date_in(0);
     let expires = if a.flags.contains("no-expiry") {
         None
     } else if let Some(e) = a.opts.get("expires") {
@@ -293,7 +329,7 @@ fn issue(a: &Args) -> Result<(), String> {
         "tokens_per_month": tokens_per_month, "features": features,
     })
     .to_string();
-    let (sk, pk, pk_b64) = load_keys(a)?;
+    let (sk, pk, pk_b64) = load_keys_with_password(a, password_override)?;
     let sig = minisign::sign(Some(&pk), &sk, Cursor::new(payload.as_bytes()), None, None)
         .map_err(|e| e.to_string())?;
     let key = license::encode(&payload, &sig.to_string());
@@ -302,8 +338,9 @@ fn issue(a: &Args) -> Result<(), String> {
         Check::Active(_) => {}
         other => return Err(format!("self-check failed: {other:?}")),
     }
-    let db = open_db(&db_path(a))?;
-    db.execute(
+    let mut db = open_db(&db_path(a))?;
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    tx.execute(
         "INSERT INTO licenses (id, licensee, email, plan, issued, expires, key, note, created_at,
                                tokens_per_month, features)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, strftime('%s','now'), ?9, ?10)",
@@ -321,12 +358,55 @@ fn issue(a: &Args) -> Result<(), String> {
         ],
     )
     .map_err(|e| e.to_string())?;
+    if let Some(old_id) = replaces_id {
+        let old_note: Option<String> = tx
+            .query_row(
+                "SELECT note FROM licenses WHERE id = ?1 AND revoked = 0",
+                [old_id],
+                |row| row.get(0),
+            )
+            .map_err(|_| format!("No active licence {old_id} was found"))?;
+        let replacement_note = format!("Replaced by {id}");
+        let note = match old_note.as_deref().filter(|n| !n.trim().is_empty()) {
+            Some(old) => format!("{old}\n{replacement_note}"),
+            None => replacement_note,
+        };
+        let changed = tx
+            .execute(
+                "UPDATE licenses SET revoked = 1, note = ?1 WHERE id = ?2 AND revoked = 0",
+                params![note, old_id],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed != 1 {
+            return Err(format!(
+                "Licence {old_id} changed while it was being replaced"
+            ));
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(IssuedKey {
+        id,
+        key,
+        plan,
+        licensee,
+        issued,
+        expires,
+        tokens_per_month,
+        reset_usage,
+    })
+}
+
+fn issue(a: &Args) -> Result<(), String> {
+    let result = issue_with(a, date_in(0), None, None, false)?;
     println!(
-        "Issued {id} · {plan} · {licensee} · {} · expires {}",
-        limit_text(tokens_per_month),
-        expires.as_deref().unwrap_or("never")
+        "Issued {} · {} · {} · {} · expires {}",
+        result.id,
+        result.plan,
+        result.licensee,
+        limit_text(result.tokens_per_month),
+        result.expires.as_deref().unwrap_or("never"),
     );
-    println!("{key}");
+    println!("{}", result.key);
     Ok(())
 }
 
@@ -462,6 +542,374 @@ fn verify(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Clone)]
+struct AdminState {
+    dir: PathBuf,
+    db: PathBuf,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminLicense {
+    id: String,
+    licensee: String,
+    email: Option<String>,
+    plan: String,
+    issued: String,
+    expires: Option<String>,
+    revoked: bool,
+    tokens_per_month: Option<u64>,
+    installs: usize,
+    last_seen: Option<String>,
+    searches: u64,
+    questions: u64,
+    files_read: u64,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminWeek {
+    week: String,
+    searches: u64,
+    questions: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminSnapshot {
+    today: String,
+    plans: Vec<(String, String)>,
+    licenses: Vec<AdminLicense>,
+    weeks: Vec<AdminWeek>,
+    total_keys: usize,
+    active_keys: usize,
+    installations: usize,
+    active_7_days: usize,
+    active_30_days: usize,
+    sharing_installations: usize,
+    searches: u64,
+    questions: u64,
+    usage_connected: bool,
+    usage_message: String,
+    signing_key_ready: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminIssueRequest {
+    licensee: String,
+    email: Option<String>,
+    plan: String,
+    expires: Option<String>,
+    no_expiry: bool,
+    replaces_id: Option<String>,
+    reset_usage: bool,
+    signing_password: Option<String>,
+}
+
+fn read_admin_data(state: &AdminState) -> Result<AdminSnapshot, String> {
+    let today = date_in(0);
+    let db = open_db(&state.db)?;
+    let mut st = db
+        .prepare(
+            "SELECT id, licensee, email, plan, issued, expires, revoked, tokens_per_month,
+                    files_per_month, features IS NULL
+             FROM licenses ORDER BY created_at DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, i64>(6)? == 1,
+                r.get::<_, Option<i64>>(7)?,
+                r.get::<_, Option<i64>>(8)?,
+                r.get::<_, bool>(9)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    drop(st);
+
+    let (installs, weeks, usage_connected, usage_message) = match dashboard::fetch(&today) {
+        Ok(Some((installs, weeks))) => (
+            installs,
+            weeks,
+            true,
+            "Opt-in usage counts · last four weeks".to_string(),
+        ),
+        Ok(None) => (
+            Vec::new(),
+            Vec::new(),
+            false,
+            "Usage service not connected · license ledger only".to_string(),
+        ),
+        Err(_) => (
+            Vec::new(),
+            Vec::new(),
+            false,
+            "Usage data unavailable · check the service configuration".to_string(),
+        ),
+    };
+    let by_lic: HashMap<&str, Vec<&dashboard::Install>> =
+        installs.iter().fold(HashMap::new(), |mut map, install| {
+            map.entry(install.licence_id.as_str())
+                .or_default()
+                .push(install);
+            map
+        });
+    let lic_of: HashMap<&str, &str> = installs
+        .iter()
+        .map(|install| (install.install_id.as_str(), install.licence_id.as_str()))
+        .collect();
+    let today_days = kairo_core::plan::days_from_date(&today).unwrap_or(0);
+    let cutoff = kairo_core::plan::date_from_days(today_days - 28);
+    let mut per_lic: HashMap<String, (u64, u64, u64)> = HashMap::new();
+    let mut by_week: BTreeMap<String, AdminWeek> = BTreeMap::new();
+    let mut sharing_installations = std::collections::HashSet::new();
+    for week in weeks.iter().filter(|week| week.week >= cutoff) {
+        let licence_id = if week.licence_id.is_empty() {
+            lic_of.get(week.install_id.as_str()).copied().unwrap_or("?")
+        } else {
+            week.licence_id.as_str()
+        };
+        let searches = week.counts.get("searches").copied().unwrap_or(0);
+        let questions = week.counts.get("asks_cloud").copied().unwrap_or(0)
+            + week.counts.get("asks_local").copied().unwrap_or(0);
+        let files = week.counts.get("files_read").copied().unwrap_or(0);
+        let totals = per_lic.entry(licence_id.to_string()).or_default();
+        totals.0 += searches;
+        totals.1 += questions;
+        totals.2 += files;
+        let bucket = by_week
+            .entry(week.week.clone())
+            .or_insert_with(|| AdminWeek {
+                week: week.week.clone(),
+                ..Default::default()
+            });
+        bucket.searches += searches;
+        bucket.questions += questions;
+        sharing_installations.insert(week.install_id.as_str());
+    }
+    let mut total_searches = 0;
+    let mut total_questions = 0;
+    let licenses: Vec<AdminLicense> = rows
+        .into_iter()
+        .map(
+            |(id, licensee, email, plan, issued, expires, revoked, tokens, files, v1)| {
+                let ins = by_lic.get(id.as_str()).cloned().unwrap_or_default();
+                let last_seen = ins
+                    .iter()
+                    .map(|i| i.last_seen.as_str())
+                    .max()
+                    .map(str::to_owned);
+                let stats = per_lic.get(&id).copied().unwrap_or_default();
+                let tokens_per_month = match (tokens, files) {
+                    (Some(n), _) => Some(n.max(0) as u64),
+                    (None, Some(n)) => Some(n.max(0) as u64 * kairo_core::plan::LEGACY_FILE_TOKENS),
+                    (None, None) if v1 => kairo_core::plan::plan_defaults(&plan).1,
+                    (None, None) => None,
+                };
+                total_searches += stats.0;
+                total_questions += stats.1;
+                AdminLicense {
+                    id,
+                    licensee,
+                    email,
+                    plan,
+                    issued,
+                    expires,
+                    revoked,
+                    tokens_per_month,
+                    installs: ins.len(),
+                    last_seen,
+                    searches: stats.0,
+                    questions: stats.1,
+                    files_read: stats.2,
+                }
+            },
+        )
+        .collect();
+    let active_keys = licenses
+        .iter()
+        .filter(|license| {
+            !license.revoked
+                && license
+                    .expires
+                    .as_deref()
+                    .is_none_or(|e| e >= today.as_str())
+        })
+        .count();
+    let active_7_days = installs
+        .iter()
+        .filter(|i| today_days - admin_days(&i.last_seen) <= 7)
+        .count();
+    let active_30_days = installs
+        .iter()
+        .filter(|i| today_days - admin_days(&i.last_seen) <= 30)
+        .count();
+    Ok(AdminSnapshot {
+        today,
+        plans: PLANS
+            .iter()
+            .map(|p| {
+                (
+                    p.to_string(),
+                    if *p == "free" {
+                        "Free (legacy)".to_string()
+                    } else {
+                        kairo_core::plan::plan_name(p).to_string()
+                    },
+                )
+            })
+            .collect(),
+        total_keys: licenses.len(),
+        active_keys,
+        installations: installs.len(),
+        active_7_days,
+        active_30_days,
+        sharing_installations: sharing_installations.len(),
+        searches: total_searches,
+        questions: total_questions,
+        licenses,
+        weeks: by_week.into_values().collect(),
+        usage_connected,
+        usage_message,
+        signing_key_ready: state.dir.join(SECRET_FILE).is_file()
+            && state.dir.join(PUBLIC_FILE).is_file(),
+    })
+}
+
+#[tauri::command]
+fn admin_data(state: tauri::State<'_, AdminState>) -> Result<AdminSnapshot, String> {
+    read_admin_data(&state)
+}
+
+#[tauri::command]
+fn create_license(
+    state: tauri::State<'_, AdminState>,
+    request: AdminIssueRequest,
+) -> Result<IssuedKey, String> {
+    let licensee = request.licensee.trim();
+    if licensee.is_empty() || licensee.len() > 120 || licensee.chars().any(char::is_control) {
+        return Err("Enter a name up to 120 characters.".into());
+    }
+    let email = request
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if email.is_some_and(|s| s.len() > 254 || s.chars().any(char::is_control)) {
+        return Err("Enter an email under 255 characters.".into());
+    }
+    let plan = request.plan.trim().to_lowercase();
+    if !PLANS.contains(&plan.as_str()) {
+        return Err("Choose a plan Kairo supports.".into());
+    }
+    if request
+        .signing_password
+        .as_deref()
+        .is_some_and(|s| s.len() > 4096)
+    {
+        return Err("Signing password is too long.".into());
+    }
+    let expires = if request.no_expiry {
+        None
+    } else {
+        request
+            .expires
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let today = date_in(0);
+    if expires.as_deref().is_some_and(|d| {
+        kairo_core::plan::days_from_date(d)
+            .is_none_or(|n| kairo_core::plan::date_from_days(n) != d || d < today.as_str())
+    }) {
+        return Err("Choose a valid expiry date today or later, or choose no expiry.".into());
+    }
+    let replaces_id = request
+        .replaces_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if request.reset_usage && replaces_id.is_none() {
+        return Err("Usage can only be reset while replacing an existing key.".into());
+    }
+    if replaces_id.is_some_and(|id| {
+        id.len() != 16 || !id.starts_with("lic_") || !id[4..].bytes().all(|b| b.is_ascii_hexdigit())
+    }) {
+        return Err("The selected licence id is invalid.".into());
+    }
+    let issued = if let Some(old_id) = replaces_id {
+        let db = open_db(&state.db)?;
+        let (old_issued, revoked): (String, i64) = db
+            .query_row(
+                "SELECT issued, revoked FROM licenses WHERE id = ?1",
+                [old_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|_| "The selected licence was not found in the local ledger.".to_string())?;
+        if revoked != 0 {
+            return Err("The selected licence is already revoked.".into());
+        }
+        if request.reset_usage {
+            today
+        } else {
+            old_issued
+        }
+    } else {
+        today
+    };
+    let mut args = Args {
+        cmd: "issue".into(),
+        pos: Vec::new(),
+        opts: Default::default(),
+        flags: Default::default(),
+    };
+    args.opts.insert("to".into(), licensee.to_string());
+    args.opts.insert("plan".into(), plan);
+    args.opts
+        .insert("dir".into(), state.dir.to_string_lossy().into_owned());
+    args.opts
+        .insert("db".into(), state.db.to_string_lossy().into_owned());
+    if let Some(email) = email {
+        args.opts.insert("email".into(), email.into());
+    }
+    if let Some(expires) = expires {
+        args.opts.insert("expires".into(), expires);
+    } else {
+        args.flags.insert("no-expiry".into());
+    }
+    issue_with(
+        &args,
+        issued,
+        request.signing_password.as_deref(),
+        replaces_id,
+        request.reset_usage,
+    )
+}
+
+fn admin(a: &Args) -> Result<(), String> {
+    let state = AdminState {
+        dir: dir(a),
+        db: db_path(a),
+    };
+    tauri::Builder::default()
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![admin_data, create_license])
+        .run(tauri::generate_context!())
+        .map_err(|e| format!("could not open Kairo Admin: {e}"))
+}
+
 fn dashboard(a: &Args) -> Result<(), String> {
     let db = open_db(&db_path(a))?;
     let mut st = db
@@ -503,8 +951,9 @@ fn main() -> ExitCode {
         "revoke" => revoke(&a),
         "export-revoked" => export_revoked(&a),
         "verify" => verify(&a),
+        "admin" => admin(&a),
         "dashboard" => dashboard(&a),
-        _ => Err("usage: kairo-license keygen|issue|list|revoke|export-revoked|verify|dashboard (see --help in the source header)".into()),
+        _ => Err("usage: kairo-license keygen|issue|list|revoke|export-revoked|verify|admin|dashboard (see --help in the source header)".into()),
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,

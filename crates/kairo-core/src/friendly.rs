@@ -6,7 +6,9 @@
 
 /// The name people see for an engine (a model in `config/models.json`).
 pub fn engine_name(key: &str) -> &'static str {
-    if key.contains("reranker") {
+    if key.contains("kairo-screen-text") {
+        "Screen text recognition"
+    } else if key.contains("reranker") {
         "Answer ranking engine"
     } else if key.contains("instruct") || key.contains("llama") {
         "Local answer engine"
@@ -20,6 +22,7 @@ pub fn engine_name(key: &str) -> &'static str {
 /// The plan feature an engine belongs to (`plan.rs` ids).
 pub fn engine_feature(key: &str) -> &'static str {
     match engine_name(key) {
+        "Screen text recognition" => crate::plan::INSTANT,
         "Answer ranking engine" => crate::plan::RANKING,
         "Local answer engine" => crate::plan::LOCAL_AI,
         _ => crate::plan::MEANING,
@@ -29,6 +32,7 @@ pub fn engine_feature(key: &str) -> &'static str {
 /// What an engine does, one line.
 pub fn engine_purpose(key: &str) -> &'static str {
     match engine_name(key) {
+        "Screen text recognition" => "Finds visible text in screenshots and sampled video frames",
         "Answer ranking engine" => "Puts the best passages first in answers",
         "Local answer engine" => "Writes answers on this computer, without the internet",
         _ => "Finds passages by meaning, not only by exact words",

@@ -62,6 +62,7 @@ const state = {
   reindexing: false,
   languageMigrationQueued: false,
   sharing: null,
+  embedEstimate: null,
 };
 
 // ------------------------------------------------------------------ plans
@@ -87,6 +88,7 @@ const LEGAL = [
   ["Local answer engine (Pro)", "Built with Llama. Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved."],
   ["Meaning search engine", "Based on multilingual-e5-small, MIT License."],
   ["Answer ranking engine", "Based on gte-multilingual-reranker-base, Apache License 2.0."],
+  ["Reading typeface", "Newsreader, Copyright 2020 The Newsreader Project Authors, SIL Open Font License 1.1."],
   ["Open-source software", "Kairo uses Tauri, SQLite and SQLCipher, Tantivy, ONNX Runtime, llama.cpp and other open-source components under the MIT, Apache-2.0 and BSD licences. Their full texts are in THIRD_PARTY_LICENSES, installed with Kairo."],
 ];
 
@@ -104,6 +106,14 @@ function shortDate(iso) {
 function longDate(iso) {
   const d = new Date(`${iso}T00:00:00`);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+function etaLabel(seconds) {
+  if (seconds < 60) return `${Math.max(1, Math.ceil(seconds))} sec`;
+  const minutes = Math.ceil(Math.max(1, seconds) / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
 }
 /** Bar colour by share of the limit: green < 35 %, yellow-orange < 80 %, dark orange < 90 %,
  *  red from 90 % (the last stretch). */
@@ -159,6 +169,25 @@ function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
+/**
+ * Moves one thing across a DOM change (View Transitions): `from` becomes the element
+ * `change` returns. Only the change is wrapped, so no caller waits on anything else, and
+ * without support or with motion off it simply happens.
+ */
+async function carry(name, from, change) {
+  if (!from || !document.startViewTransition || document.hidden || reduced()) return void change();
+  from.style.setProperty("view-transition-name", name);
+  let to;
+  const t = document.startViewTransition(() => {
+    from.style.removeProperty("view-transition-name");
+    to = change();
+    to?.style.setProperty("view-transition-name", name);
+  });
+  t.ready.catch(() => {}); // a skipped transition is fine: the change still happens
+  t.finished.catch(() => {}).then(() => to?.style.removeProperty("view-transition-name"));
+  return t.updateCallbackDone;
+}
+
 function plural(n, one, many) {
   const v = Number(n) || 0;
   return `${v.toLocaleString()} ${v === 1 ? one : many || one + "s"}`;
@@ -179,9 +208,11 @@ function extOf(name) {
 
 const CODE_EXT = new Set("js mjs cjs jsx ts mts cts tsx css scss sass less py pyi rs go java kt kts swift rb php c h cc hh cpp hpp cs fs fsx vb sh bash zsh ps1 psm1 bat cmd sql toml yaml yml ini cfg conf vue svelte astro graphql gql dockerfile".split(" "));
 const DOC_EXT = new Set("pdf docx pptx xlsx odt ods odp rtf txt md markdown csv tsv log json xml html htm eml".split(" "));
+const IMAGE_EXT = new Set("png jpg jpeg bmp tif tiff gif webp".split(" "));
+const VIDEO_EXT = new Set("mp4 mov m4v wmv avi".split(" "));
 function resultGroup(hit) {
   const ext = extOf(hit.title);
-  return CODE_EXT.has(ext) ? "Code" : DOC_EXT.has(ext) ? "Documents" : "Other files";
+  return CODE_EXT.has(ext) ? "Code" : DOC_EXT.has(ext) ? "Documents" : IMAGE_EXT.has(ext) ? "Images" : VIDEO_EXT.has(ext) ? "Videos" : "Other files";
 }
 
 const GB = 1024 ** 3;
@@ -810,6 +841,7 @@ async function removeFolder(folder, li) {
 
 function onIndexProgress(ev) {
   const p = ev.payload;
+  if (p.phase !== "embedding") state.embedEstimate = null;
   state.progFolderId = p.folder_id || null;
   const card = $("progress");
   card.hidden = false;
@@ -841,7 +873,19 @@ function onIndexProgress(ev) {
     frac = p.total ? p.done / p.total : 1;
     $("progTitle").textContent = "Understanding meaning";
     num.textContent = `${p.done.toLocaleString()} / ${p.total.toLocaleString()}`;
-    text.textContent = "Search already works; results get smarter as this finishes.";
+    const now = performance.now();
+    if (!state.embedEstimate || state.embedEstimate.folderId !== p.folder_id || state.embedEstimate.total !== p.total || p.done === 0) {
+      state.embedEstimate = { folderId: p.folder_id, total: p.total, startedAt: now };
+    }
+    const elapsed = (now - state.embedEstimate.startedAt) / 1000;
+    if (p.done > 0 && p.done < p.total && elapsed > 0) {
+      const remaining = elapsed * (p.total - p.done) / p.done;
+      text.textContent = `Search works now. Estimated time remaining: about ${etaLabel(remaining)} at this pace.`;
+    } else if (p.done >= p.total && p.total > 0) {
+      text.textContent = "Finishing the meaning index…";
+    } else {
+      text.textContent = "Search works now. Estimating time from this run…";
+    }
     $("imLabel").textContent = "Understanding";
     if (p.report && !$("progReport").firstChild) renderReport(p.report);
   } else if (p.phase === "done") {
@@ -938,7 +982,7 @@ function renderHits(out) {
     if (!grouped.has(group)) grouped.set(group, []);
     grouped.get(group).push(hit);
   }
-  const order = ["Documents", "Code", "Other files"];
+  const order = ["Documents", "Code", "Images", "Videos", "Other files"];
   const groups = order.filter((name) => grouped.has(name)).map((name) => [name, grouped.get(name)]);
   state.hits = groups.flatMap(([, hits]) => hits);
   state.active = -1;
@@ -1045,7 +1089,13 @@ function paintThinking() {
     $("askLive").textContent = `${STAGES[thinking.stageKey]}.`;
   }
   thinking.node.dataset.stage = thinking.stageKey;
-  thinking.label.textContent = STAGES[thinking.stageKey];
+  // Motion takes CPU the local model needs (ADR-0027), so on this computer it rests after 10 s.
+  thinking.node.classList.toggle("held", !thinking.cloud && secs >= 10);
+  if (!state.stopping) {
+    // Writing is the long wait on this computer, so say where the time goes.
+    const here = !thinking.cloud && thinking.stageKey === "writing" ? " on this computer" : "";
+    thinking.label.textContent = STAGES[thinking.stageKey] + here;
+  }
   thinking.time.textContent = `${secs} s`;
   const at = STEP_ORDER.indexOf(thinking.stageKey);
   thinking.steps.forEach((li, i) => {
@@ -1054,22 +1104,41 @@ function paintThinking() {
   });
 }
 
+// Word-length dashes for the orb's seven rings, in degrees of a circle.
+const ORB_RINGS = ["24 12 10 12 38 14", "14 11 30 11 8 13", "40 12 16 10 22 12", "9 10 34 12 20 11", "28 14 12 10 30 10", "18 12 26 12 10 12", "32 16 14 14 20 14"];
+
+function shape(cls, viewBox, tag, attrs) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", cls);
+  svg.setAttribute("viewBox", viewBox);
+  const child = svg.appendChild(document.createElementNS(ns, tag));
+  for (const [k, v] of Object.entries(attrs)) child.setAttribute(k, v);
+  return svg;
+}
+
+// The thinking visual (ADR-0027). Decoration only: the stage text beside it carries the news.
+function folioOrb() {
+  const orb = el("div", "orb");
+  orb.setAttribute("aria-hidden", "true");
+  const space = orb.appendChild(el("div", "orb-space"));
+  const globe = space.appendChild(el("div", "orb-tilt")).appendChild(el("div", "orb-globe"));
+  const ring = (cls, dashes) => shape(`orb-ring ${cls}`, "0 0 100 100", "circle", { cx: 50, cy: 50, r: 48, pathLength: 360, "stroke-dasharray": dashes });
+  ORB_RINGS.forEach((dashes, i) => globe.appendChild(ring(`r${i}`, dashes)));
+  globe.appendChild(ring("orb-scan", "70 290"));
+  space.appendChild(el("div", "orb-veil"));
+  space.appendChild(shape("orb-core", "12 8 12 48", "path", { d: "M12 8H24V56L18 48L12 56Z" }));
+  // Outside the 3D space, so the rings can never cut through what is written or ticked.
+  const lines = orb.appendChild(el("div", "orb-lines"));
+  for (let i = 0; i < 4; i++) lines.appendChild(el("i"));
+  orb.appendChild(shape("orb-tick", "0 0 100 100", "path", { d: "M32 52l13 13 24-28" }));
+  return orb;
+}
+
 function readingCard() {
   const node = el("div", "reading");
   node.dataset.stage = "searching";
-  const pages = el("div", "rd-pages");
-  pages.setAttribute("aria-hidden", "true");
-  pages.appendChild(el("span", "rd-page p3"));
-  pages.appendChild(el("span", "rd-page p2"));
-  const p1 = el("div", "rd-page p1");
-  for (let i = 0; i < 5; i++) p1.appendChild(el("i"));
-  p1.appendChild(el("b", "rd-hl"));
-  pages.appendChild(p1);
-  node.appendChild(pages);
-  const orb = el("span", "rd-orb");
-  orb.setAttribute("aria-hidden", "true");
-  orb.append(el("span", "rd-orb-mark"), el("i"));
-  node.appendChild(orb);
+  node.appendChild(folioOrb());
   const text = el("div", "rd-text");
   const label = el("div", "rd-stage");
   text.appendChild(label);
@@ -1093,14 +1162,15 @@ async function ask(question) {
   state.asking = true;
   state.stopping = false;
   setAskButton(true);
-  show("ask", { focus: false });
-  $("askEmpty").hidden = true;
+  // Where the question was typed: it travels from there into its heading.
+  const composer = !$("view-ask").hidden;
+  const from = composer ? $("askInput") : $("q");
   state.answers += 1;
   $("askCount").textContent = String(state.answers);
 
   const cloud = $("cloud").checked;
   const qa = el("article", "qa");
-  qa.appendChild(el("h2", "question", question));
+  const heading = qa.appendChild(el("h2", "question", question));
   const meta = el("div", "question-meta");
   meta.appendChild(icon(cloud ? "iCloud" : "iChip"));
   meta.appendChild(el("span", null, cloud ? `Cloud AI · ${state.status?.cloud_provider || ""}` : "On this computer"));
@@ -1109,16 +1179,33 @@ async function ask(question) {
   const r = readingCard();
   card.appendChild(r.node);
   qa.appendChild(card);
-  $("thread").appendChild(qa);
-  qa.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
 
   thinking = { ...r, cloud, started: Date.now(), stageKey: "searching", tokens: 0 };
   thinking.timer = setInterval(paintThinking, 1000);
   paintThinking();
+  // Not awaited: the request below goes out without waiting for the screen.
+  carry("question", from, () => {
+    if (composer) {
+      $("askInput").value = "";
+      autoGrow();
+    }
+    show("ask", { focus: false });
+    $("askEmpty").hidden = true;
+    $("thread").appendChild(qa);
+    qa.scrollIntoView({ block: "start", behavior: "instant" });
+    return heading;
+  });
   try {
     const ans = await invoke("ask", { question, cloud });
     if (state.stopping) throw new Error("Stopped.");
-    renderAnswer(card, ans, question);
+    clearInterval(thinking.timer);
+    thinking = null; // from here on nothing repaints the card
+    r.node.dataset.stage = "done";
+    // The orb's bookmark becomes the first citation.
+    await carry("bookmark", $("view-ask").hidden ? null : r.node.querySelector(".orb-core"), () => {
+      renderAnswer(card, ans, question);
+      return card.querySelector("sup.cite");
+    });
   } catch (e) {
     clear(card);
     if (state.stopping || errText(e) === "Stopped.") {
@@ -1129,7 +1216,7 @@ async function ask(question) {
       card.textContent = errText(e);
     }
   } finally {
-    clearInterval(thinking.timer);
+    clearInterval(thinking?.timer);
     thinking = null;
     state.asking = false;
     state.stopping = false;
@@ -1197,6 +1284,14 @@ function renderAnswer(card, ans, question) {
       open(hit.dataset.source, hit);
     }
   });
+  // Pointing at, or tabbing to, a citation lifts the source it came from.
+  const lift = (e) => {
+    const cite = e.target instanceof Element ? e.target.closest("sup.cite") : null;
+    if (!cite) return;
+    const row = card.querySelector(`li[data-source="${CSS.escape(cite.dataset.source || "")}"]`);
+    row?.classList.toggle("lift", e.type === "pointerover" || e.type === "focusin");
+  };
+  for (const type of ["pointerover", "pointerout", "focusin", "focusout"]) card.addEventListener(type, lift);
   for (const c of card.querySelectorAll("sup.cite, li[data-source]")) {
     c.tabIndex = 0;
     c.setAttribute("role", "button");
@@ -2053,10 +2148,7 @@ function start() {
       return;
     }
     const q = $("askInput").value.trim();
-    if (!q) return;
-    $("askInput").value = "";
-    autoGrow();
-    ask(q);
+    if (q) ask(q); // clears the box as the question leaves it
   });
   $("askInput").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {

@@ -42,6 +42,7 @@ A transformer encoder on CPU costs roughly the same per token for every model in
 5. **Revised speed targets** (README §19): CPU ≥ 30 chunks/s on 4 threads, GPU ≥ 80 chunks/s. For a typical 10k-file corpus (~100k chunks): ~55 min CPU, ~18 min GPU, in the background after keyword search is already working.
 6. bge-m3 / EmbeddingGemma are **not** defaults (8× slower). Revisit a "Pro quality" option once SP-1 tests CUDA/fp16 GPU paths.
 7. Vectors store `embedding_model_id` (README §9.3), so the model can be upgraded later via background re-embedding.
+8. Desktop indexing captures pending vector ids once per folder run and processes that snapshot in small batches, rather than rescanning the full backlog after each batch. The UI estimates remaining time from this run's observed throughput and labels it as an estimate.
 
 ## Consequences
 - ✅ Strong multilingual search (incl. cross-language & Hinglish) in a 118 MB model with 3.6 ms queries

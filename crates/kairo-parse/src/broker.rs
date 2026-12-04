@@ -7,7 +7,7 @@
 use crate::protocol::{Reply, read_frame, write_frame};
 use crate::{Kind, ParsedDoc};
 use kairo_ingest::placeholder::{OpenError, open_for_read};
-use kairo_sandbox::{AppContainer, Child, spawn};
+use kairo_sandbox::{AppContainer, Child, spawn_with_ocr_model_dir};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
@@ -23,6 +23,7 @@ pub struct BrokerConfig {
     pub timeout_per_mb: Duration,
     pub recycle_after: u32,
     pub max_file_size: u64,
+    pub ocr_model_dir: Option<PathBuf>,
 }
 
 impl BrokerConfig {
@@ -34,7 +35,13 @@ impl BrokerConfig {
             timeout_per_mb: Duration::from_millis(500),
             recycle_after: 200,
             max_file_size: 50 << 20,
+            ocr_model_dir: None,
         }
+    }
+
+    pub fn with_ocr_model_dir(mut self, model_dir: Option<PathBuf>) -> Self {
+        self.ocr_model_dir = model_dir;
+        self
     }
 }
 
@@ -81,6 +88,9 @@ impl Broker {
                 ac.grant_read_execute(&dll)?;
             }
         }
+        if let Some(dir) = cfg.ocr_model_dir.as_deref().filter(|dir| dir.is_dir()) {
+            ac.grant_read_dir(dir)?;
+        }
         Ok(Self {
             cfg,
             ac,
@@ -91,7 +101,12 @@ impl Broker {
 
     fn start_worker(&mut self) -> io::Result<()> {
         self.ac.wipe_private_temp();
-        let mut child = spawn(&self.cfg.worker_exe, &self.ac, self.cfg.memory_limit)?;
+        let mut child = spawn_with_ocr_model_dir(
+            &self.cfg.worker_exe,
+            &self.ac,
+            self.cfg.memory_limit,
+            self.cfg.ocr_model_dir.as_deref(),
+        )?;
         let stdin = child
             .stdin
             .take()
@@ -162,7 +177,11 @@ impl Broker {
         if self.worker.is_none() {
             self.start_worker()?;
         }
-        let timeout = self.cfg.base_timeout + self.cfg.timeout_per_mb * (bytes.len() as u32 >> 20);
+        let timeout = match kind_tag {
+            tag if tag == Kind::Video as u8 => Duration::from_secs(180),
+            tag if tag == Kind::Image as u8 => Duration::from_secs(60),
+            _ => self.cfg.base_timeout + self.cfg.timeout_per_mb * (bytes.len() as u32 >> 20),
+        };
         let mut msg = Vec::with_capacity(bytes.len() + 1);
         msg.push(kind_tag);
         msg.extend_from_slice(bytes);

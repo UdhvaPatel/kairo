@@ -14,21 +14,26 @@
   <link rel="icon" type="image/svg+xml" href="assets/kairo-mark.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
   <script src="js.js"></script>
-  <script defer src="main.js?v=2"></script>
+  <script defer src="main.js?v=3"></script>
 </head>
 <body>
   <svg class="defs" aria-hidden="true" focusable="false">
     <defs>
+      <!-- Folio K (ADR-0027). kflat's underside has no fill: it inherits the host's.
+           scripts/check_mark.py checks every copy of these shapes. -->
       <symbol id="kmark" viewBox="0 0 64 64">
         <rect width="64" height="64" rx="14" fill="#111113"/>
-        <path d="M13 11H25V53L19 47.5L13 53Z" fill="#F2B33D"/>
-        <path d="M28 32L40 11H52L40.5 32L52 53H40Z" fill="#F7F4EC"/>
+        <rect x=".5" y=".5" width="63" height="63" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".12"/>
+        <path d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/>
+        <path d="M28 32L40 8H54L42 32Z" fill="#F7F4EC"/>
+        <path d="M28 32H42L54 56H40Z" fill="#BDB4A0"/>
       </symbol>
-      <symbol id="kflat" viewBox="10 8 46 48">
-        <path d="M13 11H25V53L19 47.5L13 53Z" fill="#F2B33D"/>
-        <path d="M28 32L40 11H52L40.5 32L52 53H40Z" fill="currentColor"/>
+      <symbol id="kflat" viewBox="12 8 42 48">
+        <path d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/>
+        <path d="M28 32L40 8H54L42 32Z" fill="currentColor"/>
+        <path d="M28 32H42L54 56H40Z"/>
       </symbol>
       <symbol id="iSearch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M19.5 19.5l-4.6-4.6"/></g></symbol>
       <symbol id="iArrow" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></g></symbol>
@@ -48,14 +53,14 @@
     </defs>
   </svg>
 
-  <!-- Intro, once per visit: a page of text, one line highlighted, the highlight becomes the
-       bookmark, the K's arms point at it. Click, scroll or press a key to skip. -->
+  <!-- Intro, once per visit: a page of text, one line highlighted, the line stands up as the
+       bookmark and two pages unfold from it. Click, scroll or press a key to skip. -->
   <div id="intro" class="intro" aria-hidden="true">
     <div class="intro-center">
       <div class="intro-logo">
         <div class="intro-page"><i></i><i></i><i></i><i></i><i class="hit"><b class="hl"></b></i><i></i><i></i><i></i><i></i></div>
         <span class="il-stem"></span>
-        <svg class="il-chev" viewBox="0 0 64 64"><path d="M28 32L40 11H52L40.5 32L52 53H40Z"/></svg>
+        <svg class="il-pages" viewBox="0 0 64 64"><path class="page page-up" d="M28 32L40 8H54L42 32Z"/><path class="page page-down" d="M28 32H42L54 56H40Z"/></svg>
       </div>
       <div class="intro-word"><span>K</span><span>a</span><span>i</span><span>r</span><span>o</span></div>
     </div>
@@ -64,7 +69,7 @@
   <div class="progress" aria-hidden="true"><span id="scrollBar"></span></div>
 
   <header class="nav" id="nav">
-    <a class="logo" href="#top" aria-label="Kairo home"><svg class="mark" aria-hidden="true"><use href="#kflat"/></svg><span>Kairo</span></a>
+    <a class="logo" href="#top" aria-label="Kairo home"><svg class="mark" viewBox="12 8 42 48" aria-hidden="true"><path class="mark-stem" d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/><path d="M28 32L40 8H54L42 32Z" fill="currentColor"/><path d="M28 32H42L54 56H40Z"/></svg><span>Kairo</span></a>
     <nav class="links" id="links" aria-label="Main">
       <a href="#features">Features</a>
       <a href="#how">How it works</a>
@@ -348,7 +353,7 @@
         <details class="reveal"><summary>What counts toward the monthly limit?</summary><p>The text Kairo reads from your files, once, measured in pages (a page is about 3,000 characters), not in files: a one-page invoice uses far less than a 40-page contract. Fixing a file is free; adding pages uses only the new pages. Near the limit Kairo reads the smallest files first. At the limit you can still search everything you've added and remove anything; new and changed files are read when your month resets.</p></details>
         <details class="reveal"><summary>How is this different from ChatGPT or Copilot?</summary><p>Kairo works over your own files, offline, and cites the exact passage behind each claim. Unsupported sentences are removed before you see them, anything it can't check is flagged, and when the answer isn't in your files, it says so.</p></details>
         <details class="reveal"><summary>Which cloud AI providers can I use?</summary><p>NVIDIA, Anthropic, OpenAI, Google Gemini, Mistral, Groq and OpenRouter, with your own API key. Cloud AI is off unless you turn it on for a question, and you can choose the model.</p></details>
-        <details class="reveal"><summary>Which files does it understand?</summary><p>PDF, Word, Excel, PowerPoint, CSV, Markdown, text, email, HTML, CSS, JavaScript, TypeScript, Python, Rust, and other common text source files. Scanned documents need OCR, which arrives in v1.0.</p></details>
+        <details class="reveal"><summary>Which files does it understand?</summary><p>PDF, Word, Excel, PowerPoint, CSV, Markdown, text, email, HTML, CSS, JavaScript, TypeScript, Python, Rust, and other common text source files. An optional local engine can also search visible text in screenshots and sampled video frames. Scanned PDF OCR is still planned for v1.0.</p></details>
         <details class="reveal"><summary>What computer do I need?</summary><p>Windows 10 or 11. Any recent laptop gives instant search. Local answers take about half a minute on a laptop processor; with a graphics card of 4 GB or more and Kairo's GPU engine they take seconds. Or use Cloud AI with your own key.</p></details>
         <details class="reveal"><summary>Is there a Mac version?</summary><p>Windows comes first because most of the professionals we build for use it. macOS is planned for v1.0.</p></details>
         <details class="reveal"><summary>What does the beta cost?</summary><p>Nothing. Each beta tester gets a free licence key with their invitation, and helps shape what ships. Beta keys are valid for the beta period and renewed while it runs. The key is checked on your computer; Kairo never needs an account or the internet to start.</p></details>
@@ -374,7 +379,7 @@
 
   <footer class="footer">
     <div class="f-top">
-      <a class="logo" href="#top" aria-label="Kairo home"><svg class="mark" aria-hidden="true"><use href="#kflat"/></svg><span>Kairo</span></a>
+      <a class="logo" href="#top" aria-label="Kairo home"><svg class="mark" viewBox="12 8 42 48" aria-hidden="true"><path class="mark-stem" d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/><path d="M28 32L40 8H54L42 32Z" fill="currentColor"/><path d="M28 32H42L54 56H40Z"/></svg><span>Kairo</span></a>
       <p>The right answer, right when you need it.</p>
     </div>
     <div class="f-cols">

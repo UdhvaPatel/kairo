@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Kairo Admin</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="rail" aria-label="Kairo Admin">
+        <a class="brand" href="#main" aria-label="Kairo Admin home">
+          <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true"><path d="M6 4.5h12.5L22 8v15.5l-8-5-8 5V4.5Z"/><path d="M18.5 4.5V9H22"/></svg>
+          <span><b>Kairo</b><small>Admin</small></span>
+        </a>
+        <div class="rail-rule"></div>
+        <p class="nav-label">Workspace</p>
+        <a class="nav-link selected" href="#overview" aria-current="page">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1"/></svg>
+          <span>Overview</span>
+        </a>
+        <a class="nav-link" href="#licenses">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 8.5 4 11a3 3 0 0 0 4.2 4.2l2.3-2.3M13.5 11.5 16 9a3 3 0 0 0-4.2-4.2L9.5 7.1M7.5 12.5l5-5"/></svg>
+          <span>Licenses</span>
+          <span class="nav-count" id="navCount">—</span>
+        </a>
+        <div class="rail-spacer"></div>
+        <div class="local-card">
+          <span class="local-indicator" aria-hidden="true"></span>
+          <div><b>Local workspace</b><span>Signing stays on this PC</span></div>
+        </div>
+        <p class="rail-foot">Kairo License Tool</p>
+      </aside>
+
+      <main id="main" class="content">
+        <header class="topbar">
+          <div class="crumb"><span>Founder tools</span><span class="crumb-sep">/</span><b>License ledger</b></div>
+          <div class="top-actions">
+            <span class="local-pill"><i aria-hidden="true"></i>Private · local only</span>
+            <button id="refreshBtn" class="icon-btn" type="button" aria-label="Refresh dashboard" title="Refresh">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.2 8A6.5 6.5 0 0 0 4.5 6.4L3 8m0 0V4.8M3 8h3.2M3.8 12a6.5 6.5 0 0 0 11.7 1.6l1.5-1.6m0 0v3.2M17 12h-3.2"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="page" id="overview">
+          <section class="page-head">
+            <div>
+              <p class="eyebrow">License operations <span class="eyebrow-line"></span><span id="todayLabel">—</span></p>
+              <h1>License ledger</h1>
+              <p class="intro">Issue signed access, keep plans current, and see opt-in product usage.</p>
+            </div>
+            <button class="btn primary" id="newKeyBtn" type="button">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+              Create license
+            </button>
+          </section>
+
+          <section class="stats" aria-label="License overview" aria-busy="true" id="stats">
+            <article class="stat-card featured-stat"><span class="stat-label">Active licenses</span><b id="activeKeys">—</b><span class="stat-foot" id="activeKeysFoot">of — issued</span></article>
+            <article class="stat-card"><span class="stat-label">Installations</span><b id="installations">—</b><span class="stat-foot" id="installationsFoot">Usage service not connected</span></article>
+            <article class="stat-card"><span class="stat-label">Seen in 7 days</span><b id="active7">—</b><span class="stat-foot">Installations active recently</span></article>
+            <article class="stat-card"><span class="stat-label">Shared usage</span><b id="sharing">—</b><span class="stat-foot">Opt-in installations</span></article>
+          </section>
+
+          <section class="overview-grid" aria-label="Recent product usage">
+            <article class="panel activity-panel">
+              <header class="panel-head">
+                <div><p class="eyebrow">Opt-in counts</p><h2>Product activity</h2></div>
+                <div class="activity-total"><b id="activityTotal">—</b><span>searches · 4 weeks</span></div>
+              </header>
+              <div class="chart-wrap" id="chartWrap">
+                <svg id="activityChart" viewBox="0 0 720 168" role="img" aria-label="Weekly searches and questions for the last four weeks"></svg>
+                <div class="chart-legend"><span><i class="legend-search"></i>Searches</span><span><i class="legend-questions"></i>Questions</span><span class="chart-note" id="chartNote"></span></div>
+              </div>
+            </article>
+            <article class="panel plan-panel">
+              <header class="panel-head"><div><p class="eyebrow">Distribution</p><h2>By plan</h2></div><span class="mono small-muted" id="planTotal">—</span></header>
+              <div class="plan-breakdown" id="planBreakdown" aria-label="License counts by plan"></div>
+            </article>
+          </section>
+
+          <section class="ledger-section" id="licenses" aria-labelledby="ledgerTitle">
+            <div class="section-head">
+              <div><p class="eyebrow">Access records</p><h2 id="ledgerTitle">Licenses</h2><p class="section-copy">Replacement keys preserve the allowance cycle unless you choose a reset.</p></div>
+              <div class="table-tools">
+                <label class="search-box">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.4"/><path d="m13 13 4 4"/></svg>
+                  <span class="sr-only">Search licenses</span>
+                  <input id="licenseSearch" type="search" placeholder="Search licenses" autocomplete="off">
+                  <kbd>Ctrl K</kbd>
+                </label>
+                <label class="filter-select"><span class="sr-only">Filter by plan</span><select id="planFilter"><option value="all">All plans</option></select></label>
+              </div>
+            </div>
+            <div class="table-frame">
+              <table>
+                <thead><tr><th scope="col">Licensee</th><th scope="col">Plan</th><th scope="col">Status</th><th scope="col">Expires</th><th scope="col" class="numeric">Installs</th><th scope="col" class="numeric">Searches</th><th scope="col">Last seen</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody id="licenseRows"><tr><td colspan="8" class="loading-cell"><span class="skeleton"></span><span class="skeleton short"></span><span class="skeleton"></span></td></tr></tbody>
+              </table>
+              <div class="empty-state" id="emptyState" hidden><span class="empty-mark" aria-hidden="true">K</span><h3>No licenses match</h3><p>Try another name, email, or plan.</p></div>
+            </div>
+            <footer class="table-foot"><span id="rowCount">Loading the local ledger…</span><span id="usageFoot">—</span></footer>
+          </section>
+          <footer class="page-foot"><span>License records stay in your local ledger.</span><span id="signerStatus">Checking signing key…</span></footer>
+        </div>
+      </main>
+    </div>
+
+    <dialog id="licenseDialog" class="dialog">
+      <form id="licenseForm" method="dialog" novalidate>
+        <header class="dialog-head">
+          <div><p class="eyebrow" id="dialogEyebrow">New access</p><h2 id="dialogTitle">Create license</h2><p class="dialog-copy" id="dialogCopy">A signed key is created locally and recorded in your license ledger.</p></div>
+          <button class="icon-btn close-btn" id="closeDialog" type="button" aria-label="Close dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+        </header>
+        <div id="issueFields" class="form-fields">
+          <div class="field-grid">
+            <label class="field span-two"><span>Name</span><input id="licenseeInput" name="licensee" maxlength="120" autocomplete="name" required placeholder="e.g. Priya Shah"></label>
+            <label class="field span-two"><span>Email <small>Optional</small></span><input id="emailInput" name="email" maxlength="254" autocomplete="email" type="email" placeholder="name@example.com"></label>
+            <label class="field"><span>Plan</span><select id="licensePlan" name="plan" required></select></label>
+            <label class="field"><span>Expires</span><input id="expiresInput" name="expires" type="date"></label>
+          </div>
+          <label class="check-row"><input id="noExpiry" type="checkbox"><span><b>No expiry date</b><small>This key remains valid until revoked in a future app release.</small></span></label>
+          <label class="check-row reset-row" id="resetRow" hidden><input id="resetUsage" type="checkbox"><span><b>Reset this user’s usage period</b><small>Starts a new monthly allowance cycle when they activate the replacement key. Weekly usage history remains in the ledger.</small></span></label>
+          <div class="notice warning-notice" id="replacementNotice" hidden>
+            <span class="notice-mark" aria-hidden="true">!</span>
+            <p>This creates a replacement key and marks the old key revoked in your ledger. Because Kairo verifies keys offline, the old key can still work until it expires or a later app release ships its revocation.</p>
+          </div>
+          <label class="field password-field"><span>Signing key password <small>Only needed for a password-protected key</small></span><input id="signingPassword" name="signingPassword" type="password" autocomplete="current-password" maxlength="4096"></label>
+          <p class="form-error" id="formError" role="alert" hidden></p>
+        </div>
+        <div id="issuedPanel" class="issued-panel" hidden>
+          <div class="success-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></svg></div>
+          <h3>Key created</h3>
+          <p class="issued-copy" id="issuedCopy">Copy the key and send it to the licensee. It is also stored in the local ledger.</p>
+          <label class="field"><span>Signed key</span><textarea id="issuedKey" readonly rows="4" spellcheck="false"></textarea></label>
+          <button class="btn secondary copy-btn" id="copyKey" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9" height="10" rx="1.5"/><path d="M12.5 7V4.5A1.5 1.5 0 0 0 11 3H5.5A1.5 1.5 0 0 0 4 4.5V12a1.5 1.5 0 0 0 1.5 1.5H7"/></svg><span>Copy key</span></button>
+          <p class="copy-status" id="copyStatus" aria-live="polite"></p>
+        </div>
+        <footer class="dialog-actions" id="formActions">
+          <button class="btn secondary" id="cancelDialog" type="button">Cancel</button>
+          <button class="btn primary" id="submitLicense" type="submit"><span id="submitLabel">Create license</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
+        </footer>
+        <footer class="dialog-actions" id="issuedActions" hidden>
+          <button class="btn primary" id="doneDialog" type="button">Done</button>
+        </footer>
+      </form>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

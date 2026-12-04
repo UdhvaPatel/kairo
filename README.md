@@ -145,7 +145,7 @@ Kairo is a **downloadable desktop app** that:
 ### 5.2 v1.0 (paid launch)
 - [ ] macOS
 - [ ] **Email**: Outlook (PST/IMAP), Gmail (OAuth), local `.eml/.mbox`
-- [ ] **OCR** for scanned PDFs and images
+- [ ] **OCR** for scanned PDF pages
 - [ ] **Knowledge graph** (structural + entity layers) and **graph view**
 - [ ] **Multi-hop answers**: "Which vendors did Ramesh onboard, and who approved their invoices?"
 - [ ] **Time awareness**: prefers the latest version; "as of" dates on answers
@@ -301,7 +301,7 @@ Kairo runs as **several small processes, each with only the permissions it needs
 1. **Bootstrap discovery with a parallel walk** (`min(cores, 8)` threads, exclusions applied while walking, symlinks/junctions never followed, metadata from the directory listing): 227k files in 0.4–2.0 s on NVMe (SP-4, ADR-0007) → instant file-name search from minute one. The Windows Search index was tested and rejected (8× slower, 89% coverage, misses non-indexed drives).
 2. **Watch** user-selected folders (`notify` crate: ReadDirectoryChangesW / FSEvents).
 3. **Filter before reading**:
-   - Default exclusions: `node_modules`, `.git`, `dist`, `build`, `target`, `__pycache__`, `.venv`, installers, archives, videos, audio, images (unless OCR on), files > 50 MB
+   - Default exclusions: `node_modules`, `.git`, `dist`, `build`, `target`, `__pycache__`, `.venv`, installers, archives, audio, videos and images unless optional screen text search is enabled, files > 50 MB
    - **Secret files never indexed**: `.env*`, `*.pem`, `*.key`, `id_rsa*`, `.ssh/`, `.aws/`, `.gnupg/`, password-manager exports (`*.kdbx`, `*.1pux`), browser profile folders
    - **Cloud placeholder files** (OneDrive/Dropbox "files on demand") are listed (file-name search works) but their content is skipped by default. Detected from directory-listing attributes (`RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE`). **Opening a placeholder for read downloads it**, so every read goes through one guarded helper that re-checks attributes first (SP-7, ADR-0010). User can opt in, with throttled downloads
    - Network drives: opt-in, with throttling
@@ -1077,7 +1077,7 @@ Keyword index lives in Tantivy (encrypted Directory) and vectors in Kairo's encr
 | Revenue | Free → Pro conversion (3–5%); MRR; churn (< 3%/mo) |
 | Reliability | Crash-free sessions (> 99.5%); indexing failures per 1k files |
 
-Weekly usage counts are **opt-in**; a licence key's activation is reported once. Nothing ever includes content (ADR-0022). The founder's view is `kairo-license dashboard`.
+Weekly usage counts are **opt-in**; a licence key's activation is reported once. Nothing ever includes content (ADR-0022). Use `cargo run -p kairo-license -- admin` to open the local interactive key manager (optional `--dir PATH --db FILE` overrides); `cargo run -p kairo-license -- dashboard` still exports the read-only HTML report. Plan or expiry changes issue a replacement key. Resetting usage starts a new monthly allowance period when that key is activated, while weekly usage history stays in the ledger. Because app verification is offline, an old key can remain usable until its expiry or a later app release ships its revocation list.
 
 ---
 

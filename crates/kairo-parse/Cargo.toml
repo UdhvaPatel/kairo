@@ -25,6 +25,10 @@ kairo-ingest = { path = "../kairo-ingest" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
+windows.workspace = true
+image.workspace = true
+sha2.workspace = true
+ppocr-rs = { path = "../../vendor/ppocr-rs" }
 kairo-sandbox = { path = "../kairo-sandbox" }
 
 [dev-dependencies]

@@ -1,8 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" role="img" aria-label="Kairo">
-  <!-- Kairo mark: a K whose stem is a bookmark (the place Kairo keeps for you in your files)
-       and whose arms point at it. Ink tile, highlighter-amber bookmark, paper chevron.
-       Geometry is mirrored in scripts/make_icons.py and the app/website; keep them in sync. -->
+  <!-- Folio K (ADR-0027). The stem is a bookmark, the place Kairo keeps for you in your files;
+       the arms are one turned page, light on top and shaded underneath. The faint edge keeps the
+       ink tile visible on dark backgrounds. The mark is copied by hand into scripts/make_icons.py,
+       the app and the website: scripts/check_mark.py fails if any copy differs. -->
   <rect width="64" height="64" rx="14" fill="#111113"/>
-  <path d="M13 11H25V53L19 47.5L13 53Z" fill="#F2B33D"/>
-  <path d="M28 32L40 11H52L40.5 32L52 53H40Z" fill="#F7F4EC"/>
+  <rect x=".5" y=".5" width="63" height="63" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".12"/>
+  <path d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/>
+  <path d="M28 32L40 8H54L42 32Z" fill="#F7F4EC"/>
+  <path d="M28 32H42L54 56H40Z" fill="#BDB4A0"/>
 </svg>

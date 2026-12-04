@@ -205,3 +205,42 @@ fn parse_file_uses_guarded_open_and_size_limit() {
         Err(ParseError::Unsupported)
     ));
 }
+
+#[test]
+fn screenshot_and_sampled_video_text_are_searchable() {
+    let _g = lock();
+    let Some(model_dir) = std::env::var_os("KAIRO_OCR_FIXTURE_MODELS").map(PathBuf::from) else {
+        eprintln!("SKIPPED: set KAIRO_OCR_FIXTURE_MODELS to the pinned OCR fixture assets");
+        return;
+    };
+    let Some(media_dir) = std::env::var_os("KAIRO_OCR_FIXTURE_MEDIA").map(PathBuf::from) else {
+        eprintln!("SKIPPED: set KAIRO_OCR_FIXTURE_MEDIA to synthetic image/video fixtures");
+        return;
+    };
+
+    let cfg = BrokerConfig::new(worker()).with_ocr_model_dir(Some(model_dir));
+    let mut broker = Broker::new(cfg).expect("sandboxed OCR broker");
+    let screenshot = std::fs::read(media_dir.join("screenshot.png")).expect("synthetic screenshot");
+    let image = ok(broker.parse_bytes(Kind::Image as u8, &screenshot));
+    assert!(
+        image
+            .full_text()
+            .to_lowercase()
+            .contains("cloud engineering")
+    );
+
+    let video = std::fs::read(media_dir.join("screenshot.mp4")).expect("synthetic video");
+    let video = ok(broker.parse_bytes(Kind::Video as u8, &video));
+    assert!(
+        video
+            .full_text()
+            .to_lowercase()
+            .contains("cloud engineering")
+    );
+    assert!(video.sections.iter().any(|section| {
+        section
+            .heading
+            .as_deref()
+            .is_some_and(|heading| heading.starts_with("Frame at "))
+    }));
+}

@@ -31,6 +31,8 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
+    // tauri-build doesn't watch the icon files, so a new logo would leave the old one in the .exe.
+    println!("cargo:rerun-if-changed=icons");
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),

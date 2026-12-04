@@ -67,6 +67,7 @@ fn worker_environment_block(vars: impl IntoIterator<Item = (OsString, OsString)>
             WORKER_ENV
                 .iter()
                 .any(|allowed| name.eq_ignore_ascii_case(allowed))
+                || name.eq_ignore_ascii_case("KAIRO_OCR_MODEL_DIR")
                 || is_drive_directory_var(&name)
         })
         .collect();
@@ -91,11 +92,19 @@ fn is_drive_directory_var(name: &str) -> bool {
     bytes.len() == 3 && bytes[0] == b'=' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':'
 }
 
-fn worker_environment(current_dir: &Path) -> Vec<u16> {
+fn worker_environment(current_dir: &Path, ocr_model_dir: Option<&Path>) -> Vec<u16> {
     let mut vars: Vec<_> = WORKER_ENV
         .iter()
         .filter_map(|name| std::env::var_os(name).map(|value| (OsString::from(*name), value)))
         .collect();
+    // This value comes from the host after verifying the managed model. Never inherit an
+    // arbitrary KAIRO_OCR_MODEL_DIR from the ambient process environment.
+    if let Some(dir) = ocr_model_dir {
+        vars.push((
+            OsString::from("KAIRO_OCR_MODEL_DIR"),
+            dir.as_os_str().to_os_string(),
+        ));
+    }
 
     // A custom Windows environment block must preserve the current drive's `=C:` entry.
     if let Some(Component::Prefix(prefix)) = current_dir.components().next() {
@@ -367,10 +376,20 @@ fn make_job(memory_bytes: usize) -> io::Result<HANDLE> {
 
 /// Spawn `exe` inside `ac` with a Job Object memory limit and stdio pipes.
 pub fn spawn(exe: &Path, ac: &AppContainer, memory_bytes: usize) -> io::Result<Child> {
+    spawn_with_ocr_model_dir(exe, ac, memory_bytes, None)
+}
+
+/// Spawn a parser with read access to its verified OCR model directory, if installed.
+pub fn spawn_with_ocr_model_dir(
+    exe: &Path,
+    ac: &AppContainer,
+    memory_bytes: usize,
+    ocr_model_dir: Option<&Path>,
+) -> io::Result<Child> {
     let current_dir = std::env::current_dir()?;
     let mut current_dir_w: Vec<u16> = current_dir.as_os_str().encode_wide().collect();
     current_dir_w.push(0);
-    let environment = worker_environment(&current_dir);
+    let environment = worker_environment(&current_dir, ocr_model_dir);
 
     let (child_in, parent_in) = make_pipe()?;
     let (parent_out, child_out) = make_pipe()?;

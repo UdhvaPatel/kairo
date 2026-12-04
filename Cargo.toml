@@ -46,6 +46,8 @@ calamine = "0.38"
 pdfium-render = "0.8"
 # ONNX Runtime: prebuilt CPU binaries are downloaded and statically linked at build time.
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "download-binaries"] }
+# Optional local OCR in the sandboxed parser worker (models stay user-downloaded).
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 # llama.cpp bindings (built from source by CMake). Only the sandboxed LLM worker links it.
 llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["openmp"] }
 llama-cpp-sys-2 = "=0.1.161"
@@ -64,6 +66,14 @@ windows-sys = { version = "0.59", features = [
   "Win32_Security_Isolation",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_Console",
+] }
+windows = { version = "0.61.3", features = [
+  "Win32_Foundation",
+  "Win32_Media_MediaFoundation",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Memory",
+  "Win32_System_Variant",
 ] }
 
 [workspace.lints.rust]

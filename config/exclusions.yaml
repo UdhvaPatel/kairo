@@ -50,24 +50,12 @@ skip_extensions:
   - gz
   - bz2
   - xz
-  # media
-  - mp4
+  # Audio and Matroska video are not supported by the local parser
   - mkv
-  - mov
-  - avi
   - mp3
   - wav
   - flac
   - aac
-  # images (indexed only when OCR is enabled)
-  - png
-  - jpg
-  - jpeg
-  - gif
-  - bmp
-  - tiff
-  - webp
-  - heic
   # databases & VM disks
   - sqlite
   - db

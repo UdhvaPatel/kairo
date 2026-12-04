@@ -9,6 +9,11 @@
 ## Execution & Validation (Highest Priority)
 1. **[2026-12-02] Phase 1 has a local automated exit report; manual acceptance remains open.**
    Do instead: read `eval/reports/phase1-exit.md` before rerunning the full evaluation, use a unique scratch `--work` directory, and preserve existing ignored reports.
+2. **[2026-12-03] Desktop meaning indexing should reuse one pending-vector snapshot across batches.**
+   Do instead: avoid rescanning all stored chunks for each embedding step and show ETA from completed chunks over elapsed time, without hard-coding one device speed.
+
+3. **[2026-12-03] CSS `@keyframes` names are global per stylesheet; a later duplicate silently replaces the earlier one (it hid the intro highlight).**
+   Do instead: after adding an animation, check `style.css` and `apps/web/styles.css` for duplicate keyframe names, and after changing the mark run `python scripts/check_mark.py`.
 
 ## Security Boundaries
 1. **[2026-12-02] AppContainer workers need `LOCALAPPDATA` and current-drive metadata to launch with a restricted environment block.**
@@ -24,7 +29,11 @@
 2. **[2026-12-03] The website is a static, local-only page; its demo and the desktop answer card use Find → Write → Check thinking motion.**
    Do instead: preserve the no-dependency/no-third-party-request setup, preview with `python -m http.server 8080 --directory apps/web`, and keep the bookmark-core orb confined to those thinking states with reduced motion respected.
 3. **[2026-12-03] Trial and search coverage are local product behavior.**
-   Do instead: keep the seven-day trial in encrypted local settings with a Starter fallback, preserve all-plan language retrieval, group only returned search hits, and leave image object search disabled until an offline model passes license/runtime review.
+   Do instead: keep the seven-day trial in encrypted local settings with a Starter fallback, preserve all-plan language retrieval, group only returned search hits, and keep image-object search disabled until a suitable offline subject model passes a separate license/runtime review.
+4. **[2026-12-03] `tools/kairo-license admin` is the local key manager; `dashboard` remains a static report export.**
+   Do instead: use replacement keys for plan/expiry changes, explain the offline revocation delay, and make a usage reset start a new allowance period without deleting weekly history.
+5. **[2026-12-03] Screenshot/video OCR is optional local PP-OCRv6 tiny text extraction.**
+   Do instead: preserve sandbox-only parsing, hash-pinned model downloads, separate Images/Videos results, sampled-frame timestamps, and the 30-frame video cap; OCR does not recognize image subjects or transcribe audio.
 
 ## User Directives
 1. **[2026-12-02] Tooling and provider setup require explicit authorization.**

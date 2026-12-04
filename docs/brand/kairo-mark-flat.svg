@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 8 46 48" width="460" height="480" role="img" aria-label="Kairo">
-  <!-- Mark without the tile, for light backgrounds: amber bookmark, ink chevron. -->
-  <path d="M13 11H25V53L19 47.5L13 53Z" fill="#F2B33D"/>
-  <path d="M28 32L40 11H52L40.5 32L52 53H40Z" fill="#111113"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 8 42 48" width="420" height="480" role="img" aria-label="Kairo">
+  <!-- Folio K without the tile, for light backgrounds: amber bookmark, ink page, shaded underside. -->
+  <path d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/>
+  <path d="M28 32L40 8H54L42 32Z" fill="#111113"/>
+  <path d="M28 32H42L54 56H40Z" fill="#5A564D"/>
 </svg>

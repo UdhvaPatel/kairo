@@ -12,6 +12,7 @@
   --line: rgba(21, 21, 23, .1);
   --line-2: rgba(21, 21, 23, .16);
   --amber: #f2b33d;
+  --fold: #5a564d; /* the shaded underside of the mark's page, on paper */
   --amber-ink: #8a5a00;
   --amber-soft: rgba(242, 179, 61, .18);
   --marker: rgba(242, 179, 61, .5);
@@ -55,34 +56,43 @@ mark { color: inherit; background: linear-gradient(var(--marker), var(--marker))
 .intro-page i:nth-child(4) { width: 64%; } .intro-page i:nth-child(5) { width: 100%; } .intro-page i:nth-child(6) { width: 90%; }
 .intro-page i:nth-child(7) { width: 72%; } .intro-page i:nth-child(8) { width: 96%; } .intro-page i:nth-child(9) { width: 58%; }
 .intro-page .hl { position: absolute; inset: -3px -4px; border-radius: 3px; background: var(--amber); transform: scaleX(0); transform-origin: left; }
-.il-stem { position: absolute; background: var(--amber); opacity: 0; left: -68px; top: 48px; width: 248px; height: 16px; border-radius: 3px; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 100%, 0 100%); }
-.il-chev { position: absolute; inset: 0; width: 112px; height: 112px; fill: var(--on-ink); clip-path: inset(0 100% 0 0); }
-.intro-word { display: flex; margin-top: 22px; font: 400 46px/1 var(--serif); }
+/* 1 unit of the mark = 1.75 px. The stem is the highlighted line, stood up (transform only). */
+.il-stem { position: absolute; left: 21px; top: 14px; width: 21px; height: 84px; background: var(--amber); border-radius: 1px; opacity: 0; transform-origin: 0 0; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 100%, 0 100%); }
+.il-pages { position: absolute; inset: 0; width: 112px; height: 112px; overflow: visible; }
+.il-pages .page { opacity: 0; transform-box: fill-box; }
+.il-pages .page-up { fill: #f7f4ec; transform-origin: 0 100%; }
+.il-pages .page-down { fill: #bdb4a0; transform-origin: 0 0; }
+.intro-word { position: relative; isolation: isolate; display: flex; margin-top: 22px; font: 400 46px/1 var(--serif); }
 .intro-word span { display: inline-block; opacity: 0; }
-.intro.play .intro-page i { animation: lineIn .5s var(--ease) calc(var(--i) * 45ms) forwards, lineOut .55s var(--ease) 1.12s forwards; }
-.intro.play .intro-page .hit { animation: lineIn .5s var(--ease) calc(var(--i) * 45ms) forwards, hide .01s linear 1.16s forwards; }
-.intro.play .intro-page .hl { animation: sweep .5s var(--ease-io) .62s forwards; }
-.intro.play .il-stem { animation: stem .62s var(--ease) 1.16s forwards, notch .35s var(--ease) 1.66s forwards; }
-.intro.play .il-chev { animation: chev .55s var(--ease) 1.62s forwards; }
-.intro.play .intro-word span { animation: rise .7s var(--ease) forwards; }
-.intro.play .intro-word span:nth-child(1) { animation-delay: 1.92s; } .intro.play .intro-word span:nth-child(2) { animation-delay: 1.98s; }
-.intro.play .intro-word span:nth-child(3) { animation-delay: 2.04s; } .intro.play .intro-word span:nth-child(4) { animation-delay: 2.10s; }
-.intro.play .intro-word span:nth-child(5) { animation-delay: 2.16s; }
+.intro-word::before { content: ""; position: absolute; left: -5px; right: -5px; bottom: 4px; height: 36%; z-index: -1; background: rgba(242, 179, 61, .34); transform: scaleX(0); transform-origin: left; }
+.intro.play .intro-page i { animation: lineIn .36s var(--ease) calc(var(--i) * 30ms) forwards, lineOut .4s var(--ease) 1.1s forwards; }
+.intro.play .intro-page .hit { animation: lineIn .36s var(--ease) calc(var(--i) * 30ms) forwards, hide .01s linear 1.1s forwards; }
+.intro.play .intro-page .hl { animation: sweep .45s var(--ease-io) .6s forwards; }
+.intro.play .il-stem { animation: stem .5s var(--ease) 1.1s forwards, notch .2s var(--ease) 1.55s forwards; }
+.intro.play .page-up { animation: unfold .45s var(--ease) 1.65s forwards; }
+.intro.play .page-down { animation: unfold .45s var(--ease) 1.73s forwards; }
+.intro.play .intro-word span { animation: introRise .4s var(--ease) forwards; }
+.intro.play .intro-word span:nth-child(1) { animation-delay: 1.85s; } .intro.play .intro-word span:nth-child(2) { animation-delay: 1.89s; }
+.intro.play .intro-word span:nth-child(3) { animation-delay: 1.93s; } .intro.play .intro-word span:nth-child(4) { animation-delay: 1.97s; }
+.intro.play .intro-word span:nth-child(5) { animation-delay: 2.01s; }
+.intro.play .intro-word::before { animation: sweep .5s var(--ease-io) 2.05s forwards; }
 .intro.out { animation: curtain .85s var(--ease-io) forwards; pointer-events: none; }
 @keyframes lineIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
-@keyframes lineOut { to { opacity: 0; transform: translateY(var(--dy, 0)) scaleX(.6); filter: blur(4px); } }
+@keyframes lineOut { to { opacity: 0; transform: translateY(var(--dy, 0)) scaleX(.6); } }
 @keyframes hide { to { opacity: 0; } }
 @keyframes sweep { to { transform: scaleX(1); } }
+/* From the highlight's rectangle (-68, 48, 248 × 16 px) to the stem (21, 14, 21 × 84). */
 @keyframes stem {
-  0% { opacity: 1; left: -68px; top: 48px; width: 248px; height: 16px; border-radius: 3px; }
-  45% { left: 20px; top: 44px; width: 64px; height: 24px; }
-  100% { opacity: 1; left: 22.75px; top: 19.25px; width: 21px; height: 73.5px; border-radius: 1px; }
+  0% { opacity: 1; transform: translate(-89px, 34px) scale(11.81, .1905); }
+  45% { transform: translate(-1px, 30px) scale(3.048, .2857); }
+  100% { opacity: 1; transform: none; }
 }
 @keyframes notch {
-  from { opacity: 1; left: 22.75px; top: 19.25px; width: 21px; height: 73.5px; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 100%, 0 100%); }
-  to { opacity: 1; left: 22.75px; top: 19.25px; width: 21px; height: 73.5px; border-radius: 1px; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86.9%, 0 100%); }
+  from { clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 100%, 0 100%); }
+  to { clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 83.333%, 0 100%); }
 }
-@keyframes chev { from { clip-path: inset(0 100% 0 0); transform: translateX(-10px); } to { clip-path: inset(0 0 0 0); transform: none; } }
+@keyframes unfold { from { opacity: 0; transform: scaleX(0); } 25% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes introRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes curtain { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 100% 0); } }
 
@@ -96,8 +106,10 @@ mark { color: inherit; background: linear-gradient(var(--marker), var(--marker))
 }
 .nav.scrolled { height: 60px; background: rgba(247, 245, 240, .86); backdrop-filter: saturate(1.4) blur(14px); border-color: var(--line); }
 .logo { display: inline-flex; align-items: center; gap: 10px; font: 400 25px/1 var(--serif); color: var(--ink); }
-.logo .mark { width: 22px; height: 23px; transition: transform .5s var(--ease); }
-.logo:hover .mark { transform: translateY(-2px); }
+/* The mark is 7:8; its underside takes `fill`. On hover only the bookmark moves. */
+.logo .mark { width: 21px; height: 24px; fill: var(--fold); overflow: visible; }
+.mark-stem { transition: transform .16s var(--ease); }
+.logo:hover .mark-stem { transform: translateY(4px); } /* drawing units: 2 px on screen */
 .links { display: flex; gap: 2px; margin-left: auto; }
 .links a { padding: 7px 12px; border-radius: 8px; font-size: 14.5px; color: var(--text-2); transition: color .2s, background .2s; }
 .links a:hover, .links a.on { color: var(--ink); background: rgba(21, 21, 23, .05); }
@@ -162,7 +174,7 @@ body.go .stage { animation: stageIn 1.2s var(--ease) .7s forwards; }
 .win-body { flex: 1; display: flex; min-height: 0; }
 .d-side { width: 190px; flex: none; display: flex; flex-direction: column; padding: 16px 10px 14px; background: #141417; border-right: 1px solid rgba(255, 255, 255, .06); }
 .d-brand { display: flex; align-items: center; gap: 8px; padding: 0 8px 18px; font: 400 19px/1 var(--serif); }
-.d-brand svg { width: 17px; height: 18px; color: var(--on-ink); }
+.d-brand svg { width: 17.5px; height: 20px; color: var(--on-ink); fill: #bdb4a0; }
 .d-nav { display: flex; flex-direction: column; gap: 2px; }
 .d-item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 9px; border-radius: 8px; color: rgba(242, 239, 232, .62); font-weight: 500; transition: background .3s, color .3s; }
 .d-item svg { width: 15px; height: 15px; }
@@ -200,7 +212,7 @@ body.go .stage { animation: stageIn 1.2s var(--ease) .7s forwards; }
 .d-snip mark, .d-ans mark { background: linear-gradient(rgba(242, 179, 61, .34), rgba(242, 179, 61, .34)) no-repeat 0 60% / 0% 75%; animation: mark .45s var(--ease) forwards; animation-delay: calc(.2s + var(--i, 0) * 70ms); }
 @keyframes mark { to { background-size: 100% 75%; } }
 .d-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: rgba(242, 239, 232, .5); }
-.d-empty svg { width: 36px; height: 38px; color: var(--on-ink); margin-bottom: 8px; }
+.d-empty svg { width: 35px; height: 40px; color: var(--on-ink); fill: #bdb4a0; margin-bottom: 8px; }
 .d-empty b { font: 400 24px/1.2 var(--serif); color: var(--on-ink); }
 .d-thread { flex: 1; display: flex; flex-direction: column; gap: 12px; max-width: 560px; width: 100%; margin: 0 auto; overflow: hidden; }
 .d-question { font: 400 21px/1.25 var(--serif); animation: fade .4s var(--ease); }

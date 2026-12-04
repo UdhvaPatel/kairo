@@ -483,6 +483,7 @@ pub fn parse_non_pdf(kind: Kind, bytes: &[u8]) -> Result<ParsedDoc> {
         Kind::Xlsx => parse_xlsx(bytes),
         Kind::Text => parse_text(bytes),
         Kind::Pdf => Err("PDF requires the PDFium worker".into()),
+        Kind::Image | Kind::Video => Err("media requires the local media worker".into()),
     }
 }
 

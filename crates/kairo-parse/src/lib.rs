@@ -7,6 +7,8 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod formats;
+#[cfg(windows)]
+pub mod media;
 pub mod protocol;
 
 #[cfg(windows)]
@@ -23,6 +25,8 @@ pub enum Kind {
     Pptx = 3,
     Xlsx = 4,
     Text = 5,
+    Image = 6,
+    Video = 7,
 }
 
 impl Kind {
@@ -32,6 +36,8 @@ impl Kind {
             "docx" => Some(Kind::Docx),
             "pptx" => Some(Kind::Pptx),
             "xlsx" => Some(Kind::Xlsx),
+            "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "gif" | "webp" => Some(Kind::Image),
+            "mp4" | "mov" | "m4v" | "wmv" | "avi" => Some(Kind::Video),
             // Common source and config files use the same bounded plain-text parser.
             "txt" | "md" | "markdown" | "csv" | "tsv" | "log" | "json" | "xml" | "html" | "htm"
             | "eml" | "js" | "mjs" | "cjs" | "jsx" | "ts" | "mts" | "cts" | "tsx" | "css"
@@ -45,9 +51,17 @@ impl Kind {
     }
 
     pub fn from_tag(t: u8) -> Option<Self> {
-        [Kind::Pdf, Kind::Docx, Kind::Pptx, Kind::Xlsx, Kind::Text]
-            .into_iter()
-            .find(|k| *k as u8 == t)
+        [
+            Kind::Pdf,
+            Kind::Docx,
+            Kind::Pptx,
+            Kind::Xlsx,
+            Kind::Text,
+            Kind::Image,
+            Kind::Video,
+        ]
+        .into_iter()
+        .find(|k| *k as u8 == t)
     }
 }
 
@@ -80,5 +94,19 @@ impl ParsedDoc {
             .map(|s| s.text.as_str())
             .collect::<Vec<_>>()
             .join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Kind;
+
+    #[test]
+    fn media_extensions_keep_distinct_wire_kinds() {
+        assert_eq!(Kind::from_extension("Screenshot.PNG"), Some(Kind::Image));
+        assert_eq!(Kind::from_extension("walkthrough.mp4"), Some(Kind::Video));
+        assert_eq!(Kind::from_tag(Kind::Image as u8), Some(Kind::Image));
+        assert_eq!(Kind::from_tag(Kind::Video as u8), Some(Kind::Video));
+        assert_eq!(Kind::from_extension("mkv"), None);
     }
 }

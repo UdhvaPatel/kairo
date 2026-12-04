@@ -1,26 +1,27 @@
 # Monopoly lens
-Score: 4/10 | Vote: FUND IF
+Score: 6/10 | Vote: FUND IF
 
 ## What is strong
 
-- Kairo has a clear starting product shape: a Windows app that searches selected local files and returns answers with citations. Local-first processing, offline use, and privacy are already core product promises in the brief; together they could be meaningful for a narrowly chosen buyer whose work is sensitive.
-- There is a plausible path to a small first market inside the broad customer list: one role, one recurring document workflow, and one distribution channel. **Assumption:** a narrow group of small law firms with matter files could be a candidate, but the brief supplies no evidence that this is the best or most reachable segment.
-- Local language search and categorized results may strengthen a focused workflow. Image search and a more polished interface are proposed improvements, but the brief gives no evidence that either creates a defensible advantage.
+- The first task is substantially defined: for a code change, find the existing implementation pattern plus relevant tests or documentation spread across a repository. This gives Kairo a narrow job to prove before expanding to other agent workflows or repository types.
+- The proposed division of work is sensible and specific: leave exact filename, symbol, and literal lookups to the agent's native fast path, and use Kairo for broader semantic, cross-file context questions. Evidence cards with source locations, short excerpts, and match reasons could make that cross-file result easier to verify. Those cards are not yet supported by the current CLI JSON output, so this is a product hypothesis rather than a demonstrated edge.
+- Kairo has a local search engine with keyword, vector, and hybrid modes, plus a portable skill concept for Codex and Claude Code. That is a credible technical base for a prototype. The brief also makes clear that host skill directories differ and a skill does not guarantee invocation by the agent.
 
 ## What would kill it (the top 3, most dangerous first)
 
-1. **No beachhead or path to first customers is established.** The proposed customers span law, accounting, consulting, research, and privacy-sensitive work, and the brief says the segment is unvalidated. There is no stated channel, first-100-customer plan, acquisition cost, or evidence that Kairo can win a large share of one small market. **Assumption:** without a reachable niche, Kairo will compete broadly with general search and document-answering products; the brief does not identify or compare those alternatives.
-2. **No durable edge is demonstrated yet.** Local indexing and cited answers describe the product, but the brief gives no benchmark showing a breakthrough or an order-of-magnitude advantage on an important task. It also gives no evidence of network effects, scale economies, proprietary know-how, or a brand buyers already trust. **Assumption:** features such as image search and visual polish could be copied unless Kairo builds a harder-to-copy technical or workflow advantage.
-3. **The timing, team advantage, and founder insight are unknown.** The brief does not explain why this is the right moment, what capabilities the team has, or what the founder knows about the target buyer that competitors miss. Without a specific insight and a repeatable route to buyers, a useful app can remain a product without a business.
+1. **Kairo may not beat normal repository search on the task that matters.** The brief identifies normal repository search as the baseline, but has no comparison showing better evidence, faster correct retrieval, or less total reading without a correctness loss. Since exact lookups deliberately remain on the native fast path, Kairo must show a clear advantage on broad, task-specific, cross-file context to earn repeated use.
+2. **Cross-agent distribution can add enough friction to prevent adoption.** The skill must be installed in host-specific locations, and the agent may not load or invoke it when needed. A local MCP service may add setup and invocation steps. The brief does not yet select a first host or show a discovery and installation path to the first active users.
+3. **Integration and maintenance costs could exceed the value.** The current CLI JSON output lacks the excerpt and precise source span needed for evidence cards. Cold-start/model readiness and incremental indexing are unmeasured, and the choice between one-shot CLI, resident MCP, and a daemon remains open. Supporting multiple hosts, keeping citations useful as files change, and protecting project boundaries create ongoing work; the brief does not state the maintainer capacity for it. **Inference:** an open-source tool will retain adoption only if the integration stays dependable and low-friction; no community or maintenance history is provided.
 
 ## The questions I would ask the founder
 
-- Which single buyer and document workflow can Kairo own first? How many such buyers are reachable, what do they use today, and what evidence shows they will switch and pay?
-- Against the actual alternatives for that workflow, what measured result makes Kairo dramatically better on a matter the buyer values? What technical know-how or accumulated workflow advantage would still be hard to copy in six months?
-- Why now, what does this team know or do unusually well, and how will the first 100 customers arrive? What will each acquisition channel cost?
+- Which one host and repository type will the first prototype target, and what representative code-change task should it solve?
+- What benchmark against normal repository search will establish better evidence and faster correct retrieval while ensuring correctness does not fall? How will the comparison account for all reading and latency, rather than token count alone?
+- Which invocation path is simplest and reliable for that host, how will users discover and install it, and what host/version and indexing support can the maintainers realistically keep working?
 
 ## If FUND IF: the conditions
 
-- Choose one beachhead segment and workflow, then validate urgent demand and willingness to pay with real prospective buyers.
-- Compare Kairo with the alternatives those buyers actually use. Demonstrate a large, repeatable advantage on a buyer-valued task and identify how that advantage can become durable.
-- Name and test a distribution path to the first 100 customers; record conversion and acquisition cost before treating the proposed plans or trial as viable.
+- Prototype the defined implementation-pattern-plus-tests/docs task for one host and one repository type before adding a second integration.
+- Add the evidence excerpts and precise source locations the agent needs, then compare retrieval quality, task completion, total reading/context, and latency with normal repository search.
+- Measure setup, invocation, cold-start, and incremental-indexing behavior. Keep exact lookups on the native fast path and preserve local, read-only, project-scoped behavior.
+- Set a small supported-host/version boundary and name an open-source discovery path and maintenance owner before broad distribution.

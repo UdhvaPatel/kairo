@@ -962,12 +962,24 @@ fn start_indexing(handle: AppHandle, s: Arc<Shared>, folder: PathBuf) -> Result<
                 );
             }
             // Deep lane in small steps, so instant search can run in between.
-            let total = s.lock()?.pending_vectors()?;
+            let todo = s.lock()?.pending_vector_ids()?;
+            let total = todo.len();
             let mut done = 0usize;
             let mut warning = None;
-            while done < total {
-                emit("embedding", done, total, None, Some(report.clone()));
-                match s.lock()?.embed_pending_with(EMBED_STEP, &mut |_| {}) {
+            emit("embedding", done, total, None, Some(report.clone()));
+            for batch in todo.chunks(EMBED_STEP) {
+                let batch_start = done;
+                match s.lock()?.embed_chunks_with_ids(batch, &mut |p| {
+                    if let Progress::Embedded { done: embedded, .. } = p {
+                        emit(
+                            "embedding",
+                            batch_start + embedded,
+                            total,
+                            None,
+                            Some(report.clone()),
+                        );
+                    }
+                }) {
                     Ok(r) if r.embedded == 0 => break,
                     Ok(r) => done += r.embedded,
                     Err(e) => {

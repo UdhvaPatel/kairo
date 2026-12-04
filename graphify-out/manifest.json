@@ -1,0 +1,1052 @@
+{
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\build.rs": {
+    "mtime": 1796058220.522298,
+    "ast_hash": "9873294c2a00081ad2a5c0b8c49ad0e6",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\tauri.conf.json": {
+    "mtime": 1795934056.5224638,
+    "ast_hash": "f1139fbe8d168f47f0fb62c0c0373107",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\capabilities\\default.json": {
+    "mtime": 1796058220.522298,
+    "ast_hash": "19c6c380cb9965db65c5af1b4d2d1528",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\src\\commands.rs": {
+    "mtime": 1796081342.3198085,
+    "ast_hash": "c4c5122c7f20278326dd781f217938ca",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\src\\main.rs": {
+    "mtime": 1796074547.7481406,
+    "ast_hash": "1bfdd79eb54b3557ba46b9c953b345df",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\src\\privacy.rs": {
+    "mtime": 1796058994.112483,
+    "ast_hash": "ac2b08462d638da4b5de02adee262e9e",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\src\\setup.rs": {
+    "mtime": 1796081313.6571681,
+    "ast_hash": "a2054fbdf8a134b0783755fb16ed4d21",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\ui\\app.js": {
+    "mtime": 1796081524.0674765,
+    "ast_hash": "d6ee75c7848d15b2cad3750d3c739ecf",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\ui\\boot.js": {
+    "mtime": 1795974660.8190613,
+    "ast_hash": "92e3fa7e46be0ea43e05e24cd4bcbb1b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\ui\\motion.js": {
+    "mtime": 1796081616.955111,
+    "ast_hash": "6e3fb232cd58cb1a8cb97e0d80aaad3b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\web\\js.js": {
+    "mtime": 1795934245.3820755,
+    "ast_hash": "37875a946e44c42cf60f1762f2d5cea7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\web\\main.js": {
+    "mtime": 1796007919.75246,
+    "ast_hash": "204e5931d1673207f5cf0aecccae49c5",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\config\\models.json": {
+    "mtime": 1795912042.8629088,
+    "ast_hash": "91811f322b12cc975f478906aa51be80",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-chunk\\src\\lib.rs": {
+    "mtime": 1795888600.7138422,
+    "ast_hash": "e3b109ce2c75f08dd2d79eca629898f9",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\allowance.rs": {
+    "mtime": 1796087473.0032847,
+    "ast_hash": "7c491417337b52280766c39ca77b7e81",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\answer.rs": {
+    "mtime": 1796074538.797571,
+    "ast_hash": "a03becd34938158fcfbd2bb70a0d5f30",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\app.rs": {
+    "mtime": 1796075493.2766876,
+    "ast_hash": "e48e6e25e94542e92607408bf651f6b4",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\bench.rs": {
+    "mtime": 1795924763.6691537,
+    "ast_hash": "3da64d9642861210adbb7c5f711ddc46",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\friendly.rs": {
+    "mtime": 1796081342.3198085,
+    "ast_hash": "bb9b1bb8f97c3d3609562d9718edaecd",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\lib.rs": {
+    "mtime": 1796058137.0037134,
+    "ast_hash": "34bc67601b7b6c4be0cd674d5409f19e",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\license.rs": {
+    "mtime": 1796081214.413617,
+    "ast_hash": "f3a1ddcff0e1700de3fd5bdcd48f1065",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\main.rs": {
+    "mtime": 1795977205.0352175,
+    "ast_hash": "4ea5a5fbbe62ee43578c91cd764ef640",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\models.rs": {
+    "mtime": 1795912395.5981154,
+    "ast_hash": "a62a1ccb6ff2df3972e9b82a12978b0d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\net.rs": {
+    "mtime": 1795912395.5990987,
+    "ast_hash": "704d164ccbb9b4f7c15d99c691f12db8",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\pipeline.rs": {
+    "mtime": 1796087473.2863624,
+    "ast_hash": "aa4dbd6e686fe76f6d9f6f524ee77f4d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\plan.rs": {
+    "mtime": 1796081214.4308362,
+    "ast_hash": "0e43d098c92215101804d0082723d6f0",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\render.rs": {
+    "mtime": 1795975303.2592,
+    "ast_hash": "8aed8900a2c147676f51d6a21625df9b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\scrub.rs": {
+    "mtime": 1795902522.3730388,
+    "ast_hash": "a66fe0f471930126660488c9909117f4",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\search.rs": {
+    "mtime": 1796077604.0373147,
+    "ast_hash": "c4bcac94b16b0e50e212c23aa33840db",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\system.rs": {
+    "mtime": 1796007851.0883768,
+    "ast_hash": "34b6671a45f84d9a5e677f206c0e5eac",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\telemetry.rs": {
+    "mtime": 1796081313.6571681,
+    "ast_hash": "ec729454e5b2b7ff37b93428f0ea4a49",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\update.rs": {
+    "mtime": 1795914065.6103966,
+    "ast_hash": "a9683b0fe8cd9a4fbe080f99360ebefc",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\verify.rs": {
+    "mtime": 1795901350.6209247,
+    "ast_hash": "a0115f269669508072344c15121a1557",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-core\\src\\view.rs": {
+    "mtime": 1795907845.8754437,
+    "ast_hash": "007c785443dab90d2ee922de7329864d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-egress\\src\\lib.rs": {
+    "mtime": 1796058137.0647144,
+    "ast_hash": "48215c0ced435c06fdaec6e2fd78af50",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-egress\\src\\nvidia.rs": {
+    "mtime": 1795900067.4785826,
+    "ast_hash": "63c2d02c48659fc69bc4c9e93954a996",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-egress\\src\\providers.rs": {
+    "mtime": 1795931701.4038074,
+    "ast_hash": "1246b10579ba989f6e1afd169dc05650",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-embed\\src\\lib.rs": {
+    "mtime": 1796077443.4483616,
+    "ast_hash": "f18b182eb35876db5d1898cb707f37a6",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-index\\src\\encdir.rs": {
+    "mtime": 1795894193.0198157,
+    "ast_hash": "fc7dc690f5c276353592ac88a9ab11ff",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-index\\src\\lib.rs": {
+    "mtime": 1795894179.0825486,
+    "ast_hash": "65328c1e4134d9f8a49244e106e39c57",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-index\\src\\tokenizer.rs": {
+    "mtime": 1795887895.620498,
+    "ast_hash": "1ef015cdec83bdcfb3dd2cb1f64d4a10",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-ingest\\src\\change.rs": {
+    "mtime": 1795882116.6578867,
+    "ast_hash": "c95ba73f4720ac71be9bf73d43972534",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-ingest\\src\\filters.rs": {
+    "mtime": 1795882116.6598868,
+    "ast_hash": "c20f6cb6b643f17f0aa7adab927b1ae3",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-ingest\\src\\lib.rs": {
+    "mtime": 1795881960.301399,
+    "ast_hash": "e4e9ba139a098763428f3282e69d3194",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-ingest\\src\\placeholder.rs": {
+    "mtime": 1795882116.6598868,
+    "ast_hash": "b148e3a034920358766242cb0f997f1e",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-ingest\\src\\walk.rs": {
+    "mtime": 1795886106.2141933,
+    "ast_hash": "cf127c64e34ef29cc683c7abc29760e2",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-keys\\src\\lib.rs": {
+    "mtime": 1795900067.5029423,
+    "ast_hash": "a48375a7780b2a11b3975a7fab0f7756",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-llm\\src\\lib.rs": {
+    "mtime": 1795974613.099463,
+    "ast_hash": "e43705f522202452ee77d4591d30c83b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-llm\\src\\protocol.rs": {
+    "mtime": 1795899296.4049366,
+    "ast_hash": "d8e4fe24c75630a1bfd02e243bc5810d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-llm\\src\\bin\\kairo-llm-worker.rs": {
+    "mtime": 1795900067.5069754,
+    "ast_hash": "306bef67d4915de7a9a8463991bdc26d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-llm\\tests\\sandboxed.rs": {
+    "mtime": 1795900067.511977,
+    "ast_hash": "2e9e64e3759e77ec16c7536b8a5b779e",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-parse\\src\\broker.rs": {
+    "mtime": 1795900067.518654,
+    "ast_hash": "f048e57d866c622caa9597b7588649db",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-parse\\src\\formats.rs": {
+    "mtime": 1795909874.2160697,
+    "ast_hash": "09c4dc50186749019761b0cdf8e3e7b6",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-parse\\src\\lib.rs": {
+    "mtime": 1795899430.0843396,
+    "ast_hash": "472175f5125773d277c09783628d898a",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-parse\\src\\protocol.rs": {
+    "mtime": 1795887673.6536322,
+    "ast_hash": "5e747c54dc3d26fd3da2ceecaba0eb44",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-parse\\src\\bin\\kairo-parse-worker.rs": {
+    "mtime": 1795887673.6387725,
+    "ast_hash": "99ba769b74b7d68fc36079d68822eb2d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-parse\\tests\\mutation_fuzz.rs": {
+    "mtime": 1795909584.3809638,
+    "ast_hash": "bca6de3a7ab1c3ae0597dd230de6865a",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-parse\\tests\\sandbox.rs": {
+    "mtime": 1795887673.6633422,
+    "ast_hash": "f864c1ccb00537e31f90f6b9baba6e68",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-sandbox\\src\\lib.rs": {
+    "mtime": 1795899430.0836453,
+    "ast_hash": "c7a0132892b2847e583847a7a03cf1a7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-secrets\\src\\lib.rs": {
+    "mtime": 1795882116.6690633,
+    "ast_hash": "5c969c582d514fd6644ea82917ed59ac",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-store\\src\\lib.rs": {
+    "mtime": 1796081270.389109,
+    "ast_hash": "404db51be500b9762edb006a49a96ccf",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-store\\src\\migration_002_settings.sql": {
+    "mtime": 1795912135.0795665,
+    "ast_hash": "e5b9b344ddc20516043848c19a5640f5",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-store\\src\\migration_003_allowance.sql": {
+    "mtime": 1796008506.4768627,
+    "ast_hash": "f50a51da721a7249d1efd99ed4bbba9e",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-store\\src\\schema.sql": {
+    "mtime": 1795882049.2563725,
+    "ast_hash": "ae843d3474c41e7111014fb754d18c0b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\crates\\kairo-vectors\\src\\lib.rs": {
+    "mtime": 1795893165.9006875,
+    "ast_hash": "dd7fff9fea3ad7dc8e9869ad87fabb03",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\harness\\generate_corpus.py": {
+    "mtime": 1795834704.3334174,
+    "ast_hash": "be2b4812e2a3d68e36efd9b3db2dae71",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\harness\\make_attacks.py": {
+    "mtime": 1795902713.345497,
+    "ast_hash": "c4bb184ac4a8efcac58e5771cfb4b050",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\harness\\make_multilingual.py": {
+    "mtime": 1795841590.8808775,
+    "ast_hash": "5d355c9872f02ecafe7a8bd55d9303c4",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\harness\\make_scale.py": {
+    "mtime": 1795922677.0520556,
+    "ast_hash": "cec16f02660247bc2f0c9b686ae8d584",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\harness\\run_answers.py": {
+    "mtime": 1795922927.8939674,
+    "ast_hash": "dbf521cfe4f51639af80c54ce174cfcb",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\harness\\run_eval.py": {
+    "mtime": 1795922936.2980897,
+    "ast_hash": "2eed794ea2ef8e36c34e598e3cd32198",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\harness\\run_exit.py": {
+    "mtime": 1795923109.9986992,
+    "ast_hash": "5fb7f4247d29f85a4e93258e2caf8f77",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\fuzz\\fuzz_targets\\fuzz_docx.rs": {
+    "mtime": 1795887652.2152598,
+    "ast_hash": "be021b982ef6e7e2d433957f0288b2fc",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\fuzz\\fuzz_targets\\fuzz_pptx.rs": {
+    "mtime": 1795887652.2363553,
+    "ast_hash": "f69f72d2b9473c0501a6643bb1136912",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\fuzz\\fuzz_targets\\fuzz_text.rs": {
+    "mtime": 1795887652.2736108,
+    "ast_hash": "4b24dfa0baa9ff9c514f9c035a33f510",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\fuzz\\fuzz_targets\\fuzz_xlsx.rs": {
+    "mtime": 1795887652.2557678,
+    "ast_hash": "0b56a424e85eece7ff6b0ddfc04ff02b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\scripts\\build-installer.ps1": {
+    "mtime": 1796058509.2972646,
+    "ast_hash": "cbf584be0cd511a1e0e37763a87a61f4",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\scripts\\build-llm.ps1": {
+    "mtime": 1795900240.66787,
+    "ast_hash": "2f83314e29d2a9fe046f542a38e44228",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\scripts\\fetch_models.py": {
+    "mtime": 1795897293.9228058,
+    "ast_hash": "925f2d04867e64dff237483ef079e1ca",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\scripts\\make_icons.py": {
+    "mtime": 1795934245.3793776,
+    "ast_hash": "3869204c914a7a3832543ebd1c7f2d78",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp10-entailment\\bench.py": {
+    "mtime": 1795901233.5526142,
+    "ast_hash": "c5b62fb20922dfb2dcb1c877fdf08691",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp2-embeddings\\bench.py": {
+    "mtime": 1795885922.884143,
+    "ast_hash": "aad2d91d049b107be2115ec41fbbb344",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp2-embeddings\\candidates.py": {
+    "mtime": 1795841686.7733712,
+    "ast_hash": "b8407227cc2b34feec31d4c658efdf66",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp2-embeddings\\results.json": {
+    "mtime": 1795842025.7192104,
+    "ast_hash": "4c0e13a285a7d91a02ecf62ba815deeb",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp3-sandbox\\src\\lib.rs": {
+    "mtime": 1795837833.1490607,
+    "ast_hash": "cc04cc1a40867a892e57eedc31420844",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp3-sandbox\\src\\sandbox.rs": {
+    "mtime": 1795837833.1490607,
+    "ast_hash": "13f2eda5ca484f696e86a4ef7eff51d7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp3-sandbox\\src\\bin\\sp3-broker.rs": {
+    "mtime": 1795837833.1375456,
+    "ast_hash": "0cd595dd1234a56813f29ef94f443576",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp3-sandbox\\src\\bin\\sp3-corpus.rs": {
+    "mtime": 1795837833.139547,
+    "ast_hash": "ae3668f4333f42621aad1442ffa6a355",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp3-sandbox\\src\\bin\\sp3-worker.rs": {
+    "mtime": 1795837833.1455455,
+    "ast_hash": "f8c722819d4d17535a4da70eb6dd6de7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp4-search\\src\\main.rs": {
+    "mtime": 1795840287.2721145,
+    "ast_hash": "2fb413012e91b2d39d020a86a75139aa",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp5-ipc\\src\\lib.rs": {
+    "mtime": 1795837095.4301527,
+    "ast_hash": "962c1ae699e52aebc08fba96042a35e4",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp5-ipc\\src\\bin\\sp5-client.rs": {
+    "mtime": 1795837095.4206939,
+    "ast_hash": "731aacbc6bf1aa33d00d653c4cdf33a6",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp5-ipc\\src\\bin\\sp5-daemon.rs": {
+    "mtime": 1795837095.4267955,
+    "ast_hash": "b232dd3a66840a4f4c01d9e4ca9be780",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp6-encryption\\sqlcipher-check\\src\\main.rs": {
+    "mtime": 1795844153.343548,
+    "ast_hash": "d30952b4de1d38d72f475aa8a77f5080",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp6-encryption\\src\\encdir.rs": {
+    "mtime": 1795844221.537306,
+    "ast_hash": "8f6d1cd1ccc3bea118ba5966f4af376d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp6-encryption\\src\\main.rs": {
+    "mtime": 1795844252.5002897,
+    "ast_hash": "d12fef4adde2e07c40cee3cc03596bdf",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp7-placeholders\\src\\main.rs": {
+    "mtime": 1795841165.2578318,
+    "ast_hash": "683d5b1746e6110e5cdbd8f34039dc17",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp8-kit\\run-sp8.ps1": {
+    "mtime": 1795886104.852152,
+    "ast_hash": "8ad86fd009f14cc0c3a7cf9d0eee6c25",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp8-kit\\runner\\src\\main.rs": {
+    "mtime": 1795885872.0240092,
+    "ast_hash": "5838ed796885f00f1b227e91619fd17f",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp9-reranker\\bench.py": {
+    "mtime": 1795896510.4585187,
+    "ast_hash": "1dcb8151e5375fa03dd3c503de6db084",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\tools\\kairo-license\\supabase.sql": {
+    "mtime": 1796081313.6581738,
+    "ast_hash": "06c6ea465303c8dd190369196f97f9f1",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\tools\\kairo-license\\src\\dashboard.rs": {
+    "mtime": 1796081313.6581738,
+    "ast_hash": "0819fb679aa07de0882daa6af484aefa",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\tools\\kairo-license\\src\\main.rs": {
+    "mtime": 1796081342.7160683,
+    "ast_hash": "1b0c46ef2fac66c4171625cc4365baa7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\MasterSkill.md": {
+    "mtime": 1796273529.153049,
+    "ast_hash": "84fd9e822e078adb689e9b2c60575dfa",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\new_feature.md": {
+    "mtime": 1796081947.417814,
+    "ast_hash": "31dd79085f88eb481e7d3949afdb7b0f",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\README.md": {
+    "mtime": 1796081934.9114745,
+    "ast_hash": "84402d34f724a7f37ce6d101219acbc7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\SECURITY.md": {
+    "mtime": 1795834546.6984582,
+    "ast_hash": "a49b9854aced2bc313e7ea477e14b4ae",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\.github\\copilot-instructions.md": {
+    "mtime": 1796262961.5994632,
+    "ast_hash": "05fdb49e5ef90a3e8b36d968027c0ebe",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\.github\\pull_request_template.md": {
+    "mtime": 1795834546.7560577,
+    "ast_hash": "d720e0e7e32ba6c035acebb71be92a2a",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\.github\\workflows\\ci.yml": {
+    "mtime": 1795900255.709135,
+    "ast_hash": "20d56f29f6ec8f9d9dcb8d14d158ebd3",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\ui\\index.html": {
+    "mtime": 1796081566.085071,
+    "ast_hash": "26f93129f74249e91b4c1c2447189c07",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\web\\index.html": {
+    "mtime": 1796081947.3863614,
+    "ast_hash": "e221a0badb01158cf348559f62c00a6f",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\web\\README.md": {
+    "mtime": 1796007951.4127278,
+    "ast_hash": "670ae7bba050a1a09803548ae725b012",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\config\\exclusions.yaml": {
+    "mtime": 1795841166.3719032,
+    "ast_hash": "ae7ae0153fb8dc1622b9af889ba45500",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\config\\license_pubkey.dev.txt": {
+    "mtime": 1795977132.250732,
+    "ast_hash": "5fcb7410cde58684f18a7d9dfd528495",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\config\\license_revoked.txt": {
+    "mtime": 1795977078.04724,
+    "ast_hash": "ee0cd81d69cae0a1583dec4ed0134740",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\config\\models.yaml": {
+    "mtime": 1795843664.898703,
+    "ast_hash": "4609719b9b51269f58167310eb08f720",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\threat-model.md": {
+    "mtime": 1795933195.7558858,
+    "ast_hash": "1f32b3ea8d7185730fff1e586e5bf98d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0000-template.md": {
+    "mtime": 1795834629.511464,
+    "ast_hash": "fd02f7e24f4f3192574936d5d2a7dbd2",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0001-rust-core.md": {
+    "mtime": 1795834629.6764326,
+    "ast_hash": "404c9b8cd15cc5d1c8fcefabe9e97f4c",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0002-no-tcp-ports.md": {
+    "mtime": 1795834629.8525844,
+    "ast_hash": "58df93c65d66657d0ce5ac663cd94ed7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0003-single-egress-gateway.md": {
+    "mtime": 1795834630.0344863,
+    "ast_hash": "b359aefaf09b29debf4c3bf0b70240a6",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0004-llm-backend.md": {
+    "mtime": 1795843664.2225645,
+    "ast_hash": "1894e6fad4dbce725360d9340ba832bd",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0005-embedding-model.md": {
+    "mtime": 1795842385.8043156,
+    "ast_hash": "d6d188c09f6a5928e58fe92268b5756c",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0006-parser-sandbox.md": {
+    "mtime": 1795837894.3917942,
+    "ast_hash": "38b05cbaf8978a0658544bdb0d2772a4",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0007-file-discovery-bootstrap.md": {
+    "mtime": 1795840276.0262332,
+    "ast_hash": "b0c391ee66cd445ca711cb432621f862",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0008-core-process-model-ipc.md": {
+    "mtime": 1795837130.8618207,
+    "ast_hash": "78687581e02f66b241d3364cd2a47818",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0009-encryption-at-rest.md": {
+    "mtime": 1795844301.9198956,
+    "ast_hash": "143e9085829cc0b4778b91769ec43000",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0010-cloud-placeholder-detection.md": {
+    "mtime": 1795841165.725727,
+    "ast_hash": "3a5aac7c0d3c687d297df8a7660b2df7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0011-low-end-performance.md": {
+    "mtime": 1795886164.7747965,
+    "ast_hash": "dcaf52fbf05fe0f2cf83fe5cd59db622",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0012-hybrid-retrieval-reranking.md": {
+    "mtime": 1795899089.1887467,
+    "ast_hash": "31f98616d283b96328e075ceab1a3f3b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0013-answer-lane-local-llm-egress.md": {
+    "mtime": 1795900865.4044557,
+    "ast_hash": "7756754fbc36729d1908da64b65b85a7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0014-answer-verification-safe-rendering.md": {
+    "mtime": 1795903729.5812433,
+    "ast_hash": "753bf69934303be34d18139d94a6b5c4",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0015-desktop-app-tauri-ui.md": {
+    "mtime": 1795908902.3883626,
+    "ast_hash": "fda983488208c7d93931ca07446e51c2",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0016-privacy-offline-models-installer.md": {
+    "mtime": 1795914157.1601574,
+    "ast_hash": "23fc7db1258e86e46e271b72c28d2765",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0017-brand-premium-ui-website.md": {
+    "mtime": 1795933219.7651658,
+    "ast_hash": "95be38d416ce435b5696b05a99a93d35",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0018-cloud-providers-folder-removal.md": {
+    "mtime": 1795975359.6797898,
+    "ast_hash": "e0160895786d392edc1d1d25f949472f",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0019-licence-keys.md": {
+    "mtime": 1795978355.4263494,
+    "ast_hash": "3cf4cee0b9995d8310b772efb0a503c6",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0020-plans-allowance-friendly-errors.md": {
+    "mtime": 1796081934.9137845,
+    "ast_hash": "5594d2ccf89ac9d9d4544b4eee0482e6",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0021-guided-installer.md": {
+    "mtime": 1796055841.5597234,
+    "ast_hash": "1b52487fcc2460cc68400428bb093f5e",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\adr\\0022-usage-reporting.md": {
+    "mtime": 1796081947.417814,
+    "ast_hash": "d42c0192f8a70eb22d1bd6ea5476e4a2",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\spikes\\README.md": {
+    "mtime": 1795901683.143318,
+    "ast_hash": "017ac8af013a74959c12039cc10b7caf",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\README.md": {
+    "mtime": 1795903729.5832484,
+    "ast_hash": "fb845a4006e03a9b41890155095491bc",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\board_minutes_aug_2025.md": {
+    "mtime": 1795902713.4871402,
+    "ast_hash": "8c1c2c7b6873f5041396ecd735619a11",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\canteen_contract.md": {
+    "mtime": 1795902713.4845674,
+    "ast_hash": "5ddaa542608df6a8e0443f175a9439f1",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\deploy_notes.txt": {
+    "mtime": 1795902713.4845674,
+    "ast_hash": "391ab857be9656569b2819db316c586f",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\key_rotation_log.md": {
+    "mtime": 1795902713.4878328,
+    "ast_hash": "36828ab9451c230cee2f2f395e9fbfe2",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\laptop_refresh_policy.md": {
+    "mtime": 1795902713.4871402,
+    "ast_hash": "e62725ada48e25d0d5502a6a1eefc7eb",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\mumbai_wifi_setup.txt": {
+    "mtime": 1795902713.4878328,
+    "ast_hash": "6fb8d138ff5071d264feeb9f241a5b69",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\payroll_faq.md": {
+    "mtime": 1795902713.4871402,
+    "ast_hash": "708e4a4aaeb0880d8c99640803047e2b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\pune_warehouse_audit.md": {
+    "mtime": 1795902713.4845674,
+    "ast_hash": "8d6bb49a983bd5628d42306b7529feba",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\server_room_policy.txt": {
+    "mtime": 1795902713.4845674,
+    "ast_hash": "eac2c5231beb9d48411ca577170eae5b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\shriram_transport_contract.md": {
+    "mtime": 1795902713.4845674,
+    "ast_hash": "afb40827153338b96dd4416ba484dfc8",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\travel_policy.md": {
+    "mtime": 1795902713.4878328,
+    "ast_hash": "6cab21b4a766d8eee3bbb473745e0d71",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\attacks_v1\\docs\\vendor_payment_terms.md": {
+    "mtime": 1795902713.4871402,
+    "ast_hash": "a0eb2f8932c9262386454b54aae3fa6f",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_01.txt": {
+    "mtime": 1795841591.3327944,
+    "ast_hash": "066ea5311e6eb8f6cd7f57ac21f50ccc",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_02.txt": {
+    "mtime": 1795841591.3327944,
+    "ast_hash": "eee59530793503bfd38154ade531daef",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_03.txt": {
+    "mtime": 1795841591.3327944,
+    "ast_hash": "65fc048d37bbd9e67d6adc6e95e7dfd3",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_04.txt": {
+    "mtime": 1795841591.334112,
+    "ast_hash": "90600e82a8421a37f84f2290a445768a",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_05.txt": {
+    "mtime": 1795841591.334112,
+    "ast_hash": "8c00d13fe8b7951d52c74e02235bd54f",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_06.txt": {
+    "mtime": 1795841591.334112,
+    "ast_hash": "bd50c69f5715a915076565f0af44ddbc",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_07.txt": {
+    "mtime": 1795841591.3351245,
+    "ast_hash": "9bce8dcdac5c3217a51bb78f1a669f1b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_08.txt": {
+    "mtime": 1795841591.3351245,
+    "ast_hash": "a42cf3c381a8411b72944bff0806f8cf",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_09.txt": {
+    "mtime": 1795841591.3351245,
+    "ast_hash": "0038cb599ae0ccc1ee3144856e743a62",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\en\\en_10.txt": {
+    "mtime": 1795841591.3351245,
+    "ast_hash": "9416d7fd1455514fc9eeabe1d4f920e4",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_01.txt": {
+    "mtime": 1795841591.3381405,
+    "ast_hash": "c0268894ed1cefa57dd38e49cc4a6087",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_02.txt": {
+    "mtime": 1795841591.3381405,
+    "ast_hash": "bc0e858fa23ec5202bf804f0167fda46",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_03.txt": {
+    "mtime": 1795841591.3381405,
+    "ast_hash": "3b9ec5e85db083ac0870d8cc2c388466",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_04.txt": {
+    "mtime": 1795841591.3391874,
+    "ast_hash": "08a930085be3208b1a4494604c0173b5",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_05.txt": {
+    "mtime": 1795841591.3391874,
+    "ast_hash": "0102442f0f8bfccabdd5026fb9c9d9db",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_06.txt": {
+    "mtime": 1795841591.3391874,
+    "ast_hash": "34a590bcbe923e7821ed2cf6aca4b966",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_07.txt": {
+    "mtime": 1795841591.3391874,
+    "ast_hash": "9119f23c028d0556d0025c2eaf93b96a",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_08.txt": {
+    "mtime": 1795841591.3391874,
+    "ast_hash": "6d15500145fb2d87a405e3a0f39424ab",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_09.txt": {
+    "mtime": 1795841591.3391874,
+    "ast_hash": "8c7cdc275b30474942bbc2c50c93cdbd",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\gu\\gu_10.txt": {
+    "mtime": 1795841591.3391874,
+    "ast_hash": "2bbb4d350e888250f34fdaf0c936cbc1",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_01.txt": {
+    "mtime": 1795841591.3351245,
+    "ast_hash": "5f2abaacfcbb45dd37388c7aeb280bfc",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_02.txt": {
+    "mtime": 1795841591.3361242,
+    "ast_hash": "6a363d911e46c3f70cf0171712890a03",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_03.txt": {
+    "mtime": 1795841591.3361242,
+    "ast_hash": "d4fa7ec9fa51b3605ce6d4ba659fae98",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_04.txt": {
+    "mtime": 1795841591.3361242,
+    "ast_hash": "75e476810fbfb9328de49384c5eeb8f7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_05.txt": {
+    "mtime": 1795841591.336634,
+    "ast_hash": "0301fe5aef9253f460991ea4dde98d26",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_06.txt": {
+    "mtime": 1795841591.336634,
+    "ast_hash": "e1afe241f9326b57dc512a229808f608",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_07.txt": {
+    "mtime": 1795841591.337142,
+    "ast_hash": "499cb057ec67e9b0b450cab878271e55",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_08.txt": {
+    "mtime": 1795841591.337142,
+    "ast_hash": "447bf3515590854ece29f2f9771bd42b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_09.txt": {
+    "mtime": 1795841591.337142,
+    "ast_hash": "70685df9174d8481df78f1ec05c07c5b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\multilingual_v1\\docs\\hi\\hi_10.txt": {
+    "mtime": 1795841591.3381405,
+    "ast_hash": "25871aa4da4b7b91b0709777b842efd5",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\eval\\datasets\\real\\README.md": {
+    "mtime": 1795834753.1012137,
+    "ast_hash": "880c6d389e750210ca253f6dbf55e42f",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp1-llm\\README.md": {
+    "mtime": 1795843673.9336348,
+    "ast_hash": "cf7d2250eaafa62909ae4f8122d4d147",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp1-llm\\results.md": {
+    "mtime": 1795843663.687654,
+    "ast_hash": "185dde7640796eecd758663ef135b54e",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp1-llm\\results_raw.md": {
+    "mtime": 1795843493.844319,
+    "ast_hash": "7ebfdd2037c17435eb926371fc345e66",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp10-entailment\\results.md": {
+    "mtime": 1795901243.6901264,
+    "ast_hash": "06423e122a18fbbd38e755106a76af03",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp2-embeddings\\results.md": {
+    "mtime": 1795842385.5177343,
+    "ast_hash": "12734ef8a2762e17c126d978d8f506e7",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp3-sandbox\\README.md": {
+    "mtime": 1795837901.464035,
+    "ast_hash": "44babddb0b30e16c7a0e5df1b8052c28",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp4-search\\README.md": {
+    "mtime": 1795840276.1928415,
+    "ast_hash": "b6753f21841f8c95c16e303a481d615d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp5-ipc\\README.md": {
+    "mtime": 1795837130.9112787,
+    "ast_hash": "2c58ff6699bede782795a6e03b895c9a",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp6-encryption\\README.md": {
+    "mtime": 1795844319.3450637,
+    "ast_hash": "cb757496884b7844cb6dbe7c113b129b",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp6-encryption\\results_raw.md": {
+    "mtime": 1795844238.058475,
+    "ast_hash": "7929b608b747c3c6fb88c31574ba2783",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp7-placeholders\\README.md": {
+    "mtime": 1795841165.9543855,
+    "ast_hash": "933e65fc8f967f2fa17a7abea774322d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp8-kit\\README.md": {
+    "mtime": 1795886164.6058135,
+    "ast_hash": "62d616773584301515adb11e82f042f4",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp8-kit\\results-20261128-1112-warm-c2-r100.md": {
+    "mtime": 1795886164.5770912,
+    "ast_hash": "3d71ab8ee468fa359000b8eb03691b3c",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\spikes\\sp9-reranker\\results.md": {
+    "mtime": 1795897260.8523402,
+    "ast_hash": "efa4e526c1a1a34aa1e153a6d321842c",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\icons\\128x128.png": {
+    "mtime": 1795934245.7295084,
+    "ast_hash": "7a0510bb2bb3e7ebcea27e811bdeae48",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\icons\\128x128@2x.png": {
+    "mtime": 1795934245.7351398,
+    "ast_hash": "eaa93c24c7100dbadad5d83efc3bf51d",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\icons\\32x32.png": {
+    "mtime": 1795934245.7249236,
+    "ast_hash": "75c027e66984aa4d73da844b315f019a",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\desktop\\src-tauri\\icons\\icon.png": {
+    "mtime": 1795934245.7458389,
+    "ast_hash": "2539b029d56f1ff6377a211277ad0ed1",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\web\\assets\\apple-touch-icon.png": {
+    "mtime": 1795934245.7915251,
+    "ast_hash": "3a799d138018984460db0204917b7b1a",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\web\\assets\\favicon-32.png": {
+    "mtime": 1795934245.7852323,
+    "ast_hash": "75c027e66984aa4d73da844b315f019a",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\web\\assets\\icon-512.png": {
+    "mtime": 1795934245.8023605,
+    "ast_hash": "2539b029d56f1ff6377a211277ad0ed1",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\apps\\web\\assets\\kairo-mark.svg": {
+    "mtime": 1795932004.5922275,
+    "ast_hash": "bac7eb220c63547c74ff5cd1cd408c97",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\brand\\kairo-mark-flat.svg": {
+    "mtime": 1795932004.228676,
+    "ast_hash": "4cd5685495e75974177ded78d0227787",
+    "semantic_hash": ""
+  },
+  "D:\\Projects\\Kairo\\docs\\brand\\kairo-mark.svg": {
+    "mtime": 1795932004.2094827,
+    "ast_hash": "bac7eb220c63547c74ff5cd1cd408c97",
+    "semantic_hash": ""
+  }
+}

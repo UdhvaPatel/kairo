@@ -1,6 +1,6 @@
 # ADR-0017: Brand, desktop app structure and website
 
-- **Status:** Accepted (revised 2026-11-29: second design, replacing the first "K with a spark" version)
+- **Status:** Accepted (revised 2026-11-29: second design, replacing the first "K with a spark" version); partly superseded by [ADR-0027](0027-redesign-motion-folio-orb.md) (brand mark, thinking visual, hover rules)
 - **Date:** 2026-11-28
 - **Related:** README §1 (name, taglines), §7 (design principles), §24 (landing page); ADR-0015 (desktop UI: plain HTML/CSS/JS, strict CSP); ADR-0018 (cloud providers, folder removal)
 

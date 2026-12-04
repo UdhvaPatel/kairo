@@ -5,3 +5,4 @@
 *.ico binary
 *.gguf binary
 *.onnx binary
+*.woff2 binary

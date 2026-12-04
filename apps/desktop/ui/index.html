@@ -12,16 +12,21 @@
   <!-- Shared graphics. CSP: no inline styles, so SVG uses presentation attributes only. -->
   <svg class="defs" aria-hidden="true" focusable="false">
     <defs>
-      <!-- The mark: a K whose stem is a bookmark. kmark = on its ink tile; kflat = no tile,
-           the chevron takes the current text colour. -->
+      <!-- The mark, Folio K (ADR-0027): the stem is a bookmark, the arms are one turned page.
+           kmark = on its ink tile; kflat = no tile: the upper page takes the text colour and the
+           underside has no fill of its own, so it inherits the host's (--fold in style.css).
+           scripts/check_mark.py checks every copy of these shapes. -->
       <symbol id="kmark" viewBox="0 0 64 64">
         <rect width="64" height="64" rx="14" fill="#111113"/>
-        <path d="M13 11H25V53L19 47.5L13 53Z" fill="#F2B33D"/>
-        <path d="M28 32L40 11H52L40.5 32L52 53H40Z" fill="#F7F4EC"/>
+        <rect x=".5" y=".5" width="63" height="63" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".12"/>
+        <path d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/>
+        <path d="M28 32L40 8H54L42 32Z" fill="#F7F4EC"/>
+        <path d="M28 32H42L54 56H40Z" fill="#BDB4A0"/>
       </symbol>
-      <symbol id="kflat" viewBox="10 8 46 48">
-        <path d="M13 11H25V53L19 47.5L13 53Z" fill="#F2B33D"/>
-        <path d="M28 32L40 11H52L40.5 32L52 53H40Z" fill="currentColor"/>
+      <symbol id="kflat" viewBox="12 8 42 48">
+        <path d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/>
+        <path d="M28 32L40 8H54L42 32Z" fill="currentColor"/>
+        <path d="M28 32H42L54 56H40Z"/>
       </symbol>
       <symbol id="iSearch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M19.5 19.5l-4.6-4.6"/></g></symbol>
       <symbol id="iAsk" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4 3.5v-3.5h0a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M8.5 9h7M8.5 12h4.5"/></g></symbol>
@@ -45,20 +50,18 @@
     </defs>
   </svg>
 
-  <!-- Launch intro (motion.js, ADR-0017/0023): a page of text writes in and a scan
-       line finds one passage; it is highlighted, a light sweeps across it, and it lifts out to
-       become the bookmark; the K's two arms snap in; the word settles and the tagline is
-       underlined; then the mark flies to the sidebar. Transform and opacity only. Click or
-       press any key to skip; off in Settings or with reduced motion. -->
+  <!-- Launch intro (motion.js, ADR-0027): a page of text writes in, the highlighter catches one
+       line, the line stands up as the bookmark, the two pages unfold from it and the word rises
+       over an amber sweep; then the mark flies to the sidebar. Later launches play only the logo
+       animation. Click or press any key to skip; off in Settings or with reduced motion. -->
   <div id="intro" class="intro" aria-hidden="true">
     <div class="intro-center">
       <div class="intro-logo" id="introLogo">
         <div class="intro-page">
           <i></i><i></i><i></i><i></i><i class="hit"><b class="hl"></b></i><i></i><i></i><i></i><i></i>
-          <span class="intro-scan"></span>
         </div>
         <span class="il-stem"></span>
-        <svg class="il-chev" viewBox="0 0 64 64"><path class="arm arm-up" d="M28 32L40 11H52L40.5 32Z"/><path class="arm arm-down" d="M28 32H40.5L52 53H40Z"/></svg>
+        <svg class="il-pages" viewBox="0 0 64 64"><path class="page page-up" d="M28 32L40 8H54L42 32Z"/><path class="page page-down" d="M28 32H42L54 56H40Z"/></svg>
       </div>
       <div class="intro-word" id="introWord"><span>K</span><span>a</span><span>i</span><span>r</span><span>o</span></div>
       <p class="intro-tag">The right answer, right when you need it.</p>
@@ -68,7 +71,8 @@
   <div class="app" id="app">
     <aside class="sidebar" aria-label="Kairo">
       <div class="brand">
-        <svg class="brand-mark" id="brandMark" aria-hidden="true"><use href="#kflat"/></svg>
+        <!-- Written out, not <use>d: hover moves the bookmark alone. -->
+        <svg class="brand-mark" id="brandMark" viewBox="12 8 42 48" aria-hidden="true"><path class="mark-stem" d="M12 8H24V56L18 48L12 56Z" fill="#F2B33D"/><path d="M28 32L40 8H54L42 32Z" fill="currentColor"/><path d="M28 32H42L54 56H40Z"/></svg>
         <span class="brand-word" id="brandWord">Kairo</span>
       </div>
 

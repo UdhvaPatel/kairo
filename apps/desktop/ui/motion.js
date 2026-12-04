@@ -46,9 +46,9 @@ export const reduced = () =>
 // ------------------------------------------------------------------ intro
 
 /**
- * Launch intro: a page of text appears, one line is highlighted, the highlight becomes the
- * bookmark, the K's arms point at it, the word "Kairo" rises, then the mark and the word fly
- * into the sidebar. `onDone` runs when the app is interactive.
+ * Launch intro: a page of text appears, one line is highlighted and stands up as the bookmark,
+ * two pages unfold from it, the word "Kairo" rises, then the mark and the word fly into the
+ * sidebar. Later launches play only the logo animation. `onDone` runs when the app is interactive.
  */
 export function intro(onDone) {
   const node = document.getElementById("intro");
@@ -65,7 +65,7 @@ export function intro(onDone) {
   }
 
   body.classList.add("intro-on");
-  // The full intro plays the first time; afterwards a short one (mark settles, word rises).
+  // The full intro plays the first time; afterwards only the logo animation.
   const quick = read(PREFS.seen, "") === "1";
   write(PREFS.seen, "1");
   node.querySelectorAll(".intro-word span").forEach((sp, i) => sp.style.setProperty("--i", String(i)));
@@ -110,7 +110,7 @@ export function intro(onDone) {
   function skip() {
     leave(true);
   }
-  timer = setTimeout(() => leave(false), quick ? 1150 : 3300);
+  timer = setTimeout(() => leave(false), quick ? 1150 : 2800);
   node.addEventListener("click", skip);
   window.addEventListener("keydown", onKey);
   // A hidden window (minimised at launch) jumps straight to the app.
@@ -124,14 +124,13 @@ function flyToSidebar(node) {
   const mark = document.getElementById("brandMark");
   const brandWord = document.getElementById("brandWord");
   if (!logo || !mark) return;
-  // The sidebar mark shows the 64-unit grid's region x 10..56, y 8..56 (viewBox "10 8 46 48").
-  // In the 112 px intro box that region starts at (17.5, 14) px and is 80.5 px wide.
+  // The sidebar mark shows the 64-unit grid's region x 12..54, y 8..56 (viewBox "12 8 42 48").
   const unit = logo.offsetWidth / 64;
   const l = logo.getBoundingClientRect();
   const m = mark.getBoundingClientRect();
-  const s = m.width / (46 * unit);
+  const s = m.width / (42 * unit);
   logo.style.setProperty("--s", String(s));
-  logo.style.setProperty("--tx", `${m.left - l.left - s * 10 * unit}px`);
+  logo.style.setProperty("--tx", `${m.left - l.left - s * 12 * unit}px`);
   logo.style.setProperty("--ty", `${m.top - l.top - s * 8 * unit}px`);
   if (word && brandWord) {
     const w = word.getBoundingClientRect();

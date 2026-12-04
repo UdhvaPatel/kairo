@@ -6,6 +6,7 @@
 use kairo_parse::protocol::{Reply, read_frame, write_frame};
 use kairo_parse::{Kind, ParsedDoc, Section, formats};
 use pdfium_render::prelude::*;
+use std::path::PathBuf;
 
 /// Debug builds only: tags that simulate a parser crash / hang, to test broker recovery.
 #[cfg(debug_assertions)]
@@ -64,6 +65,11 @@ fn main() {
         };
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     }
+    #[cfg(windows)]
+    let media = std::env::var_os("KAIRO_OCR_MODEL_DIR")
+        .map(PathBuf::from)
+        .ok_or_else(|| "Screen text recognition isn't installed.".to_string())
+        .and_then(|dir| kairo_parse::media::LocalOcr::new(&dir));
     let pdfium = load_pdfium();
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
@@ -88,6 +94,32 @@ fn main() {
                     Ok(p) => parse_pdf(p, body),
                     Err(e) => Err(e.clone()),
                 },
+                Some(Kind::Image) => {
+                    #[cfg(windows)]
+                    {
+                        match &media {
+                            Ok(parser) => parser.parse_image(body),
+                            Err(e) => Err(e.clone()),
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        Err("local image OCR is supported on Windows only".into())
+                    }
+                }
+                Some(Kind::Video) => {
+                    #[cfg(windows)]
+                    {
+                        match &media {
+                            Ok(parser) => parser.parse_video(body),
+                            Err(e) => Err(e.clone()),
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        Err("local video OCR is supported on Windows only".into())
+                    }
+                }
                 Some(kind) => formats::parse_non_pdf(kind, body),
                 None => Err("unknown document kind".into()),
             }));

@@ -433,6 +433,17 @@ impl App {
                 .collect(),
             ..Default::default()
         };
+        // OCR stays opt-in. Only pass its path into the parser sandbox after every managed
+        // asset has passed the same pinned-hash checks used for Kairo's other local models.
+        let ocr_model_dir = kairo_embed::find_model_dir("kairo-screen-text")
+            .ok()
+            .filter(|dir| {
+                ["det.onnx", "rec.onnx", "ppocrv6_dict.txt"]
+                    .iter()
+                    .all(|rel| {
+                        kairo_embed::verify_model_file("kairo-screen-text", dir, rel).is_ok()
+                    })
+            });
         let mut jobs: Vec<Job> = Vec::new();
         let mut since_commit = 0usize;
         // Language coverage is universal. The old reason strings below exist only to migrate
@@ -484,6 +495,9 @@ impl App {
             let name_only_reason = match (decision, kind) {
                 (Decision::NameOnly(r), _) => Some(r.describe().to_string()),
                 (Decision::Index, None) => Some("unsupported file type (name only)".to_string()),
+                (Decision::Index, Some(Kind::Image | Kind::Video)) if ocr_model_dir.is_none() => {
+                    Some("screenshots and videos need the local text recognition engine from Settings → Engines".to_string())
+                }
                 (Decision::Index, Some(_)) => None,
                 (Decision::Skip(_), _) => continue,
             };
@@ -633,21 +647,27 @@ impl App {
         } else {
             workers.clamp(1, 8).min(jobs.len())
         };
+        let worker_ocr_model_dir = jobs
+            .iter()
+            .any(|job| matches!(job.kind, Kind::Image | Kind::Video))
+            .then(|| ocr_model_dir.clone())
+            .flatten();
         let total = jobs.len();
         let queue: Arc<Mutex<VecDeque<Job>>> = Arc::new(Mutex::new(jobs.into()));
         let closed = Arc::new(AtomicBool::new(is_closed(&budget)));
         let (out_tx, out_rx) = mpsc::channel::<(Job, Outcome)>();
         let mut handles = Vec::new();
         for _ in 0..n_workers {
-            let (q, tx, exe, cl) = (
+            let (q, tx, exe, cl, ocr_model_dir) = (
                 queue.clone(),
                 out_tx.clone(),
                 worker.clone(),
                 closed.clone(),
+                worker_ocr_model_dir.clone(),
             );
             handles.push(std::thread::spawn(move || -> Result<u32, String> {
-                let mut broker =
-                    Broker::new(BrokerConfig::new(exe)).map_err(|e| format!("sandbox: {e}"))?;
+                let cfg = BrokerConfig::new(exe).with_ocr_model_dir(ocr_model_dir);
+                let mut broker = Broker::new(cfg).map_err(|e| format!("sandbox: {e}"))?;
                 loop {
                     let next = q
                         .lock()
@@ -986,7 +1006,13 @@ impl App {
 
     /// Chunks that still need a vector (deep lane backlog).
     pub fn pending_vectors(&self) -> Result<usize, String> {
-        Ok(self.chunks_needing_vectors()?.len())
+        Ok(self.pending_vector_ids()?.len())
+    }
+
+    /// Snapshot the deep-lane backlog so callers can process it in small batches without
+    /// rescanning every chunk after each batch.
+    pub fn pending_vector_ids(&self) -> Result<Vec<String>, String> {
+        self.chunks_needing_vectors()
     }
 
     /// [`App::embed_pending`] for at most `max` chunks, with a progress callback (after each
@@ -997,14 +1023,39 @@ impl App {
         on_progress: &mut dyn FnMut(Progress),
     ) -> Result<EmbedReport, String> {
         let t0 = Instant::now();
-        let mut todo = self.chunks_needing_vectors()?;
+        let mut todo = self.pending_vector_ids()?;
         todo.truncate(max);
+        if todo.is_empty() {
+            return Ok(EmbedReport::default());
+        }
+        let total = todo.len();
+        let mut reported = 0;
+        let mut report = self.embed_chunks_with_ids(&todo, &mut |p| {
+            if let Progress::Embedded { done, .. } = p {
+                if done == total || done - reported >= EMBED_COMMIT_EVERY {
+                    reported = done;
+                    on_progress(Progress::Embedded { done, total });
+                }
+            }
+        })?;
+        report.secs = t0.elapsed().as_secs_f64();
+        Ok(report)
+    }
+
+    /// Embed a previously captured backlog slice. The indexer uses this to keep the shared
+    /// app lock short without repeating a full backlog scan for every slice.
+    pub fn embed_chunks_with_ids(
+        &mut self,
+        todo: &[String],
+        on_progress: &mut dyn FnMut(Progress),
+    ) -> Result<EmbedReport, String> {
+        let t0 = Instant::now();
         let mut rep = EmbedReport::default();
         if todo.is_empty() {
             return Ok(rep);
         }
         let mut uncommitted: Vec<String> = Vec::new();
-        for round in todo.chunks(EMBED_ROUND) {
+        for (index, round) in todo.chunks(EMBED_ROUND).enumerate() {
             let details = self.store.chunk_details(round).map_err(|e| e.to_string())?;
             let texts: Vec<String> = details
                 .iter()
@@ -1033,6 +1084,8 @@ impl App {
                 self.vectors.commit().map_err(|e| e.to_string())?;
                 self.mark_embedded(&uncommitted)?;
                 uncommitted.clear();
+            }
+            if (index + 1) * EMBED_ROUND < todo.len() {
                 on_progress(Progress::Embedded {
                     done: rep.embedded,
                     total: todo.len(),
