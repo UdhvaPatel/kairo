@@ -42,7 +42,6 @@ a { color: inherit; text-decoration: none; }
 svg { width: 1em; height: 1em; flex: none; }
 h1, h2, h3, p { margin: 0; }
 .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; box-shadow: 0 0 0 5px var(--amber-soft); }
 .privacy :focus-visible, .final :focus-visible, .intro :focus-visible { outline-color: var(--amber); }
 mark { color: inherit; background: linear-gradient(var(--marker), var(--marker)) no-repeat 0 60% / 100% 75%; border-radius: 2px; padding: 0 1px; }
@@ -123,6 +122,7 @@ mark { color: inherit; background: linear-gradient(var(--marker), var(--marker))
 .btn { display: inline-flex; align-items: center; gap: 9px; height: 48px; padding: 0 22px; border-radius: 12px; font: 600 15px/1 var(--sans); border: 1px solid transparent; cursor: pointer; transition: transform var(--t-press) var(--ease), color var(--t-quick), filter var(--t-quick); }
 .btn svg { width: 16px; height: 16px; transition: transform var(--t-base) var(--ease); }
 .btn:hover svg { transform: translateX(3px); }
+.btn:hover svg.down { transform: translateY(2px); }
 .btn:active { transform: scale(.98); }
 /* The primary action: the highlighter sweeps in behind its label. */
 .btn-ink { position: relative; overflow: hidden; isolation: isolate; background: var(--ink); color: var(--on-ink); box-shadow: 0 10px 24px -14px rgba(21, 21, 23, .7); }
@@ -131,6 +131,8 @@ mark { color: inherit; background: linear-gradient(var(--marker), var(--marker))
 .btn-ink:hover::before, .btn-ink:focus-visible::before { transform: none; }
 .btn-amber { background: var(--amber); color: #151517; }
 .btn-amber:hover { filter: brightness(1.05); }
+.btn-line { color: var(--ink); border-color: var(--line-2); }
+.btn-line:hover { border-color: var(--ink); }
 .btn-sm { height: 38px; padding: 0 16px; font-size: 14px; border-radius: 10px; }
 
 /* ======================================================= hero: the headline with its words beside
@@ -494,6 +496,7 @@ html:not(.js) .caret { animation: none; } /* no script means no pause button, so
 .qa details[open] summary::after { transform: rotate(45deg); }
 .qa summary:hover { color: var(--amber-ink); }
 .qa p { padding: 0 2px 26px; color: var(--text-2); max-width: 680px; }
+.qa p a { text-decoration: underline; text-underline-offset: 3px; }
 .qa details[open] p { animation: up .45s var(--ease); }
 
 /* Final */
@@ -511,15 +514,11 @@ html:not(.js) .caret { animation: none; } /* no script means no pause button, so
 @keyframes settle { from { opacity: 0; transform: translateY(-7px); } }
 .final h2 { color: var(--on-ink); }
 .final p { margin: 16px auto 0; max-width: 480px; color: var(--on-ink-2); }
-.signup { display: flex; gap: 10px; justify-content: center; max-width: 480px; margin: 34px auto 0; }
-.signup input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 15px; color: var(--on-ink); background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .16); transition: border-color .25s, box-shadow .25s; }
-.signup input::placeholder { color: rgba(242, 239, 232, .4); }
-.signup input:focus { outline: none; border-color: var(--amber); box-shadow: 0 0 0 4px rgba(242, 179, 61, .15); }
-.form-msg { min-height: 1.5em; margin-top: 16px; font-size: 14px; }
-.soon { display: inline-flex; align-items: center; gap: 9px; margin-top: 28px; color: var(--amber); font-size: 13px; font-weight: 600; }
-.soon::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
-.form-msg.ok { color: #5cc28a; }
-.form-msg.err { color: #f0995a; }
+.final .cta { justify-content: center; margin-top: 32px; }
+.final .btn-line { color: var(--on-ink); border-color: rgba(255, 255, 255, .28); }
+.final .btn-line:hover { border-color: var(--amber); }
+.final .get-note { max-width: 560px; font-size: 13.5px; }
+.get-note b { color: var(--on-ink); font-weight: 600; overflow-wrap: anywhere; }
 
 /* Footer */
 .footer { max-width: var(--max); margin: 0 auto; padding: 0 24px 40px; }
@@ -576,7 +575,6 @@ html:not(.js) .caret { animation: none; } /* no script means no pause button, so
 @media (max-width: 560px) {
   .who, .plans, .numbers { grid-template-columns: 1fr; }
   .num { border-left: 0; padding-left: 0; }
-  .signup { flex-direction: column; }
   .nav { gap: 12px; padding: 0 16px; }
   .nav > .btn { padding: 0 12px; font-size: 13px; white-space: nowrap; }
   .d-steps { flex-wrap: wrap; }

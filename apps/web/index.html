@@ -14,9 +14,9 @@
   <link rel="icon" type="image/svg+xml" href="assets/kairo-mark.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <script src="js.js"></script>
-  <script defer src="main.js?v=4"></script>
+  <script defer src="main.js?v=5"></script>
 </head>
 <body>
   <svg class="defs" aria-hidden="true" focusable="false">
@@ -38,6 +38,7 @@
       <symbol id="iSearch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M19.5 19.5l-4.6-4.6"/></g></symbol>
       <symbol id="iArrow" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></g></symbol>
       <symbol id="iUp" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.5v-13"/><path d="M6.5 11L12 5.5 17.5 11"/></g></symbol>
+      <symbol id="iDown" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5v11"/><path d="M6.5 10L12 15.5 17.5 10M5 20h14"/></g></symbol>
       <symbol id="iAsk" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4 3.5v-3.5h0a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M8.5 9h7M8.5 12h4.5"/></g></symbol>
       <symbol id="iFolder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
       <symbol id="iShield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M12 3.5l6.5 2.6v5.2c0 4.2-2.8 7.6-6.5 9.2-3.7-1.6-6.5-5-6.5-9.2V6.1z"/></symbol>
@@ -78,7 +79,7 @@
       <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
     </nav>
-    <a class="btn btn-sm btn-ink" href="#beta" data-cta="Join the beta">Beta opens soon</a>
+    <a class="btn btn-sm btn-ink" href="#download">Download</a>
     <button class="menu" id="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="links"><span></span><span></span></button>
   </header>
 
@@ -94,9 +95,10 @@
       <div class="hero-side">
         <p class="hero-sub hero-in">Ask your own files. Kairo shows the passage behind each answer and checks it sentence by sentence. Your files stay on your computer unless you turn on Cloud AI.</p>
         <div class="cta hero-in">
-          <a class="btn btn-ink" href="#how">See how it works<svg aria-hidden="true"><use href="#iArrow"/></svg></a>
+          <a class="btn btn-ink" href="https://github.com/UdhvaPatel/Kairo-1/releases/latest/download/KairoSetup.exe"><svg class="down" aria-hidden="true"><use href="#iDown"/></svg>Download for Windows</a>
+          <a class="btn btn-line" href="mailto:udhvapatel21@gmail.com?subject=Kairo%20(Key%20Requested)">Get a key</a>
         </div>
-        <p class="hero-note hero-in"><a href="#beta" data-cta="Join the Windows beta">Windows beta opens soon</a> · Free during the beta · No account</p>
+        <p class="hero-note hero-in">Windows 10 or 11 · Free during the beta · No account · <a href="#download">Install help</a></p>
       </div>
 
       <!-- Live product demo: main.js types two searches, asks a question and opens
@@ -148,7 +150,7 @@
       <div class="num"><b>7 ms</b><span>per keystroke across 5,000 files</span></div>
       <div class="num"><b>0</b><span>failures on our prompt-injection attack set</span></div>
       <div class="num"><b>100%</b><span>recall@10 on our multilingual search set</span></div>
-      <div class="num"><b>14 MB</b><span>installer; models download separately, verified</span></div>
+      <div class="num"><b>19 MB</b><span>installer; models download separately, verified</span></div>
       <p class="foot">Measured on Kairo's evaluation sets on a 2022 laptop (Intel i7-12650H). Keystroke time is the 95th percentile.</p>
     </section>
 
@@ -162,7 +164,7 @@
           <li class="step" data-step="0">
             <span class="n">01</span>
             <h3>Add a folder</h3>
-            <p>Point Kairo at your contracts, invoices or research. File names are searchable within seconds. Kairo skips system folders, very large files and anything that looks like a secret, and tells you what it skipped.</p>
+            <p>Point Kairo at your contracts, invoices or research. You can search as soon as your files are read; understanding their meaning carries on in the background. Kairo skips system folders, very large files and anything that looks like a secret, and tells you what it skipped.</p>
           </li>
           <li class="step" data-step="1">
             <span class="n">02</span>
@@ -179,7 +181,7 @@
           <div class="vis" data-vis="0">
             <div class="v-folder"><svg><use href="#iFolder"/></svg><b>Client contracts</b><small>D:\Work\Clients</small></div>
             <div class="v-files"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            <p class="v-cap"><b>4,212</b> files found · names searchable now</p>
+            <p class="v-cap"><b>4,212</b> files found · ready to read</p>
           </div>
           <div class="vis" data-vis="1">
             <div class="v-sandbox"><span class="v-lock"><svg><use href="#iLock"/></svg></span><div class="v-doc"><i></i><i></i><i></i><i></i><i></i></div><span class="v-tag">sandbox · no network</span></div>
@@ -308,7 +310,7 @@
       </header>
       <div class="road">
         <div class="phase now">
-          <span class="tag">Now · private beta</span>
+          <span class="tag">Now · beta</span>
           <ul><li>Instant search and cited answers</li><li>PDF, Word, Excel, PowerPoint, text</li><li>Offline mode and privacy ledger</li><li>Local AI, or your own cloud key</li><li>Search in the languages your files use</li><li>Windows installer, signature-checked updates</li></ul>
         </div>
         <div class="phase">
@@ -333,12 +335,12 @@
         <details><summary>Which files does it understand?</summary><p>PDF, Word, Excel, PowerPoint, CSV, Markdown, text, email, HTML, CSS, JavaScript, TypeScript, Python, Rust, and other common text source files. An optional local engine can also search visible text in screenshots and sampled video frames. Scanned PDF OCR is still planned for v1.0.</p></details>
         <details><summary>What computer do I need?</summary><p>Windows 10 or 11. Any recent laptop gives instant search. Local answers take about half a minute on a laptop processor; with a graphics card of 4 GB or more and Kairo's GPU engine they take seconds. Or use Cloud AI with your own key.</p></details>
         <details><summary>Is there a Mac version?</summary><p>Windows comes first because most of the professionals we build for use it. macOS is planned for v1.0.</p></details>
-        <details><summary>What does the beta cost?</summary><p>Nothing. Each beta tester gets a free licence key with their invitation, and helps shape what ships. Beta keys are valid for the beta period and renewed while it runs. The key is checked on your computer; Kairo never needs an account or the internet to start.</p></details>
+        <details><summary>What does the beta cost?</summary><p>Nothing. Every feature is free for your first 7 days, with no key. For a free beta key, <a href="mailto:udhvapatel21@gmail.com?subject=Kairo%20(Key%20Requested)">ask for one by email</a> and we'll send it. Beta keys are valid for the beta period and renewed while it runs. The key is checked on your computer; Kairo never needs an account or the internet to start.</p></details>
       </div>
     </section>
 
     <!-- ========================================================= CTA -->
-    <section class="final" id="beta">
+    <section class="final" id="download">
       <div class="final-card">
         <!-- Drawn in full here so the bookmark and pages can open once (ADR-0027). -->
         <svg class="final-mark" viewBox="0 0 64 64" aria-hidden="true">
@@ -349,14 +351,13 @@
           <path class="fm-page fm-down" d="M28 32H42L54 56H40Z" fill="#BDB4A0"/>
         </svg>
         <h2>Your files, finally answerable.</h2>
-        <p id="betaText">The private beta for Windows opens soon. Sign-ups will open on this page.</p>
-        <p class="soon" id="betaSoon">Waitlist opening soon</p>
-        <form class="signup" id="signup" novalidate hidden>
-          <label class="sr" for="email">Email address</label>
-          <input id="email" type="email" required placeholder="you@company.com" autocomplete="email">
-          <button class="btn btn-amber" type="submit">Request access<svg aria-hidden="true"><use href="#iArrow"/></svg></button>
-        </form>
-        <p class="form-msg" id="formMsg" role="status" aria-live="polite"></p>
+        <p>Download Kairo for Windows and try every feature free for 7 days. For a free beta key, press Get a key, send the message, and we'll email the key back.</p>
+        <div class="cta">
+          <a class="btn btn-amber" href="https://github.com/UdhvaPatel/Kairo-1/releases/latest/download/KairoSetup.exe"><svg class="down" aria-hidden="true"><use href="#iDown"/></svg>Download for Windows</a>
+          <a class="btn btn-line" href="mailto:udhvapatel21@gmail.com?subject=Kairo%20(Key%20Requested)">Get a key</a>
+        </div>
+        <p class="get-note">No key yet? Leave the key box empty during setup; you can add the key in Kairo's settings later. This beta installer isn't code-signed, so Windows may say it protected your PC: choose More info, then Run anyway.</p>
+        <p class="get-note">No mail app? Write to <b>udhvapatel21@gmail.com</b> with the subject “Kairo (Key Requested)”.</p>
       </div>
     </section>
   </main>
@@ -369,9 +370,9 @@
     <div class="f-cols">
       <div><h3>Product</h3><a href="#how">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#roadmap">Roadmap</a></div>
       <div><h3>Trust</h3><a href="#privacy">Privacy</a><a href="#security">Security</a><a href="#privacy-notice">This site's privacy</a><a href="#faq">FAQ</a></div>
-      <div><h3>Get Kairo</h3><a href="#beta" data-cta="Join the beta">Private beta: opening soon</a></div>
+      <div><h3>Get Kairo</h3><a href="#download">Download for Windows</a><a href="mailto:udhvapatel21@gmail.com?subject=Kairo%20(Key%20Requested)">Get a key</a></div>
     </div>
-    <p class="f-privacy" id="privacy-notice"><b>Privacy on this site.</b> This page sets no cookies and loads nothing from third parties. Your browser remembers only whether you've seen the intro. Prices follow your computer's time zone and language, worked out on this page; nothing is sent anywhere. When the waitlist opens, your email will be used only to send your invite.</p>
+    <p class="f-privacy" id="privacy-notice"><b>Privacy on this site.</b> This page sets no cookies and loads nothing from third parties. Your browser remembers only whether you've seen the intro. Prices follow your computer's time zone and language, worked out on this page; nothing is sent anywhere. The installer downloads from GitHub, which sees that request. Get a key opens your own mail app; your address is used only to send you the key.</p>
     <div class="f-bottom"><span>© 2026 Kairo</span><span>No cookies · no trackers · nothing from third parties</span></div>
   </footer>
 </body>

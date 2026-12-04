@@ -8,11 +8,6 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // Where the beta form posts (JSON {email}). Empty = the waitlist isn't open yet, and the
-  // form says so honestly instead of pretending to sign anyone up. Add the host to the CSP's
-  // connect-src too.
-  const WAITLIST_ENDPOINT = "";
-
   function el(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -259,40 +254,6 @@
       if (e.key === "Escape" && links.classList.contains("open")) {
         set(false);
         btn.focus();
-      }
-    });
-  }
-
-  function signup() {
-    const form = $("#signup");
-    const msg = $("#formMsg");
-    if (!WAITLIST_ENDPOINT) return; // the section says the waitlist opens soon; no form
-    form.hidden = false;
-    $("#betaSoon").hidden = true;
-    for (const a of $$("[data-cta]")) a.textContent = a.dataset.cta;
-    $("#betaText").textContent = "Join the private beta for Windows. We'll email an invite when your spot opens.";
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const email = $("#email").value.trim();
-      msg.className = "form-msg";
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        msg.classList.add("err");
-        msg.textContent = "Please enter a valid email address.";
-        return;
-      }
-      try {
-        const r = await fetch(WAITLIST_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email }),
-        });
-        if (!r.ok) throw new Error(String(r.status));
-        msg.classList.add("ok");
-        msg.textContent = "You're on the list. We'll email you when your invite is ready.";
-        form.reset();
-      } catch {
-        msg.classList.add("err");
-        msg.textContent = "Something went wrong. Please try again.";
       }
     });
   }
@@ -595,7 +556,7 @@
   $$(".hero-title .w").forEach((w, i) => w.style.setProperty("--i", String(i)));
   $$(".hero-in").forEach((w, i) => w.style.setProperty("--i", String(i)));
   // Each part runs on its own: one failing never leaves the rest of the page hidden.
-  for (const init of [intro, scrollFx, inView, activeLinks, story, privacyDemo, menu, signup, pricing]) {
+  for (const init of [intro, scrollFx, inView, activeLinks, story, privacyDemo, menu, pricing]) {
     try {
       init();
     } catch (e) {

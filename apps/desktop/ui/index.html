@@ -116,12 +116,19 @@
           <p id="resultsInfo" class="results-info" aria-live="polite"></p>
         </header>
         <div class="view-scroll" id="searchScroll">
+          <section id="trialEnded" class="card trial-end" hidden aria-labelledby="trialEndedTitle">
+            <div>
+              <h2 id="trialEndedTitle">Your free trial has ended</h2>
+              <p>Starter stays free: you can keep searching your files. A licence key brings back the rest.</p>
+            </div>
+            <div class="btnrow"><button type="button" id="trialEndedKey" class="btn small">Add a key</button><button type="button" id="trialEndedClose" class="btn small">Close</button></div>
+          </section>
           <ol id="hits" class="hits" aria-label="Results"></ol>
           <div id="searchEmpty" class="empty">
             <svg class="empty-mark" aria-hidden="true"><use href="#kflat"/></svg>
             <h1 id="searchEmptyTitle">What are you looking for?</h1>
-            <p id="searchEmptyText" class="lead">Search indexed documents and source files by words or meaning. Results are grouped by file type, with matching words highlighted in the passage.</p>
-            <button type="button" id="emptyAdd" class="btn primary" hidden><svg aria-hidden="true"><use href="#iPlus"/></svg>Add a folder</button>
+            <p id="searchEmptyText" class="lead">Search your files by words or by meaning.</p>
+            <button type="button" id="emptyStep" class="btn primary" hidden></button>
             <dl class="keys" aria-label="Shortcuts">
               <div><dt><kbd>Ctrl</kbd><kbd>K</kbd></dt><dd>Search</dd></div>
               <div><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Move through results</dd></div>
@@ -215,7 +222,7 @@
 
           <section class="card offline-card" id="offlineCard">
             <div class="oc-text">
-              <h2>Offline mode</h2>
+              <h2>Offline mode<svg class="oc-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></h2>
               <p>When on, Kairo makes <strong>no network connections at all</strong>: no cloud answers, engine downloads, update checks or usage reports. Search and local answers keep working.</p>
             </div>
             <label class="switch big"><input id="offlineToggle" type="checkbox" role="switch" aria-label="Offline mode"><span class="switch-track"><i></i></span></label>

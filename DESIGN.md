@@ -50,8 +50,11 @@ Hairlines use `--line` and `--line-2`. Amber marks a match, the current reading 
 - Search content is centered and capped at 1060px; reading content is capped at 980px. The source viewer may sit beside results and must remain a reading surface.
 - Use the existing 4px spacing rhythm for new work. Retain established optical values where changing them would disturb the current layout.
 - Empty states stay direct and quiet: product mark, specific heading, concise explanation, one useful action, and relevant keyboard shortcuts.
-- The website hero is a two-line headline with one highlighted word, beside it the sub text, one button and one quiet beta line; the app preview runs full width below. Below 980px it stacks, centred. Keep the preview legible down to 320px.
-- Website order: hero, measured proof, how it works, privacy, security, features (five cards), who it's for, pricing, roadmap, FAQ, beta. No badge above the headline, no label over each section, no italic heading ends.
+- **First run:** the empty search screen says what is true now (no folder, reading, ready) and offers at most one next step towards a first cited answer. Never promise search while files are being read: the core is locked until reading ends.
+- **Trial end (ADR-0024):** one calm card above Search saying Starter stays free, with Add a key and Close. No countdown; once closed it stays closed.
+- **Privacy:** the ledger is a quiet mono table. A tick draws once when Offline mode turns on, then rests.
+- The website hero is a two-line headline with one highlighted word, beside it the sub text, two buttons (Download for Windows, then Get a key) and one quiet line; the app preview runs full width below. Below 980px it stacks, centred. Keep the preview legible down to 320px.
+- Website order: hero, measured proof, how it works, privacy, security, features (five cards), who it's for, pricing, roadmap, FAQ, download. No badge above the headline, no label over each section, no italic heading ends.
 
 ## Components
 
@@ -64,6 +67,7 @@ Hairlines use `--line` and `--line-2`. Amber marks a match, the current reading 
 - **Cards and dialogs:** use `--surface`, a quiet border, and the existing radius scale. Reserve larger elevation for overlays and the source viewer.
 - **Source viewer:** a paper page in both themes, beside the ink desk.
 - **Controls:** preserve visible keyboard focus, disabled states, loading progress, and semantic status colors. When duration varies by device or corpus, estimate remaining time from observed progress and label it as an estimate; do not imply a fixed completion time.
+- **Download and keys (ADR-0028):** the download is the filled button and Get a key the outlined one. Get a key is a mail link; show the address as text near it. The stats strip quotes the published installer's size.
 - **Website proof:** keep the measured-results strip, exact beta state, plan labels, feature/roadmap distinctions, and privacy disclosures accurate. The static site stays local-only and dependency-free.
 - **Website demo:** it plays once while in view and rests on the proof (the cited passage marked on a paper page), with a Pause / Play / Replay button. With reduced motion it shows the proof straight away.
 

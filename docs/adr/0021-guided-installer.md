@@ -1,6 +1,6 @@
 # ADR-0021: Guided installer: licence key, plan features, engine downloads
 
-- **Status:** Accepted, 2026-11-30
+- **Status:** Accepted, 2026-11-30; partly superseded by [ADR-0028](0028-website-download-key-request.md) (the key page is optional)
 - **Design:** `new_feature.md` §5 (phase C)
 - **Builds on:** ADR-0016 (installer, models), ADR-0019 (licence keys), ADR-0020 (plans)
 

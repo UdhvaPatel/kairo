@@ -63,7 +63,12 @@ const state = {
   languageMigrationQueued: false,
   sharing: null,
   embedEstimate: null,
+  progress: null, // the latest index-progress event while a folder is being read
+  nextStep: null, // what the button on the empty search screen does
 };
+
+const FIRST_ANSWER = "kairo-first-answer"; // set once a cited answer has arrived
+const TRIAL_NOTE = "kairo-trial-note"; // set once the trial-ended card is closed
 
 // ------------------------------------------------------------------ plans
 const PLANS = [
@@ -485,7 +490,7 @@ function renderStatus(s) {
   stagger(list.querySelectorAll(".folder.new"));
   state.knownFolders = new Set(s.folders.map((f) => f.id));
   const none = s.folders.length === 0;
-  $("libraryEmpty").hidden = !none;
+  $("libraryEmpty").hidden = !none || s.indexing; // the first folder is being read
   $("addFolder").disabled = s.indexing;
   const badge = $("libraryBadge");
   badge.hidden = issues === 0;
@@ -493,12 +498,7 @@ function renderStatus(s) {
   clear(badge);
   if (issues) badge.appendChild(el("span", "sr", `, ${plural(issues, "file")} could not be read`));
 
-  // Search empty state
-  $("searchEmptyTitle").textContent = none ? "Add a folder to begin" : "What are you looking for?";
-  $("searchEmptyText").textContent = none
-    ? "Kairo searches the folders you choose, on this computer. Your files are never moved or changed."
-    : `Search ${plural(s.documents, "document")} by words and by meaning.${canAsk() ? " Press Enter to ask it as a question instead." : ""}`;
-  $("emptyAdd").hidden = !none;
+  renderHome();
 
   // Sidebar health
   const health = $("health");
@@ -529,6 +529,60 @@ function renderStatus(s) {
   }
   $("cloudText").textContent = s.cloud_key ? `Cloud AI · ${s.cloud_provider}` : "Cloud AI";
   updateEngineNote();
+}
+
+// ------------------------------------------------------------------ first run
+
+/** The empty search screen: what is true now, and the one next step towards a first cited answer. */
+function renderHome() {
+  const s = state.status;
+  if (!s) return;
+  const p = state.progress;
+  let title = "What are you looking for?";
+  let text;
+  let step = null; // [label, action, icon]
+  if (p && p.phase !== "embedding") {
+    // The core is locked while files are read, so search waits too.
+    title = "Reading your files";
+    const count = p.phase === "parsing" && p.total ? `${p.done.toLocaleString()} of ${plural(p.total, "file")} read.` : "Looking for files.";
+    text = `${count} Search opens when reading finishes.`;
+    step = ["See progress", () => show("library")];
+  } else if (!p && !s.folders.length && !s.indexing) {
+    title = "Add a folder to begin";
+    text = "Kairo searches the folders you choose, on this computer. Your files are never moved or changed.";
+    step = ["Add a folder", addFolder, "iPlus"];
+  } else {
+    text = s.documents ? `Search ${plural(s.documents, "document")} by words and by meaning.` : "Search works now.";
+    const local = has("local_ai") && !s.local_ai;
+    const cloud = has("ask_cloud") && s.cloud_key && !s.offline;
+    if (local || cloud) {
+      // Cloud AI is never switched on for someone whose plan can also answer here.
+      text += local || !has("local_ai") ? " Press Enter to ask it as a question instead." : " To ask, turn on Cloud AI under the question.";
+      // No question is filled in: one that fits every folder answers badly. Ask shows examples.
+      if (!localStorage.getItem(FIRST_ANSWER)) step = ["Ask a first question", () => show("ask")];
+    } else if (canAsk() && s.offline && !has("local_ai")) {
+      text += " Cloud answers are off in Offline mode.";
+    } else if (canAsk()) {
+      text += " To ask questions, set up an answer engine.";
+      step = ["Set up answers", () => openSettings(has("local_ai") ? "local" : "cloud")];
+    }
+  }
+  $("searchEmptyTitle").textContent = title;
+  $("searchEmptyText").textContent = text;
+  const b = $("emptyStep");
+  state.nextStep = step && step[1];
+  b.hidden = !step;
+  // Rebuilt only when it changes: progress events must not steal focus from the button.
+  if (step && b.textContent !== step[0]) {
+    clear(b);
+    if (step[2]) b.appendChild(icon(step[2]));
+    b.appendChild(document.createTextNode(step[0]));
+  }
+}
+
+function closeTrialNote() {
+  localStorage.setItem(TRIAL_NOTE, "1");
+  $("trialEnded").hidden = true;
 }
 
 function updateEngineNote() {
@@ -841,7 +895,9 @@ async function removeFolder(folder, li) {
 
 function onIndexProgress(ev) {
   const p = ev.payload;
+  state.progress = p.phase === "done" || p.phase === "error" ? null : p;
   if (p.phase !== "embedding") state.embedEstimate = null;
+  $("libraryEmpty").hidden = true;
   state.progFolderId = p.folder_id || null;
   const card = $("progress");
   card.hidden = false;
@@ -858,7 +914,7 @@ function onIndexProgress(ev) {
   let frac = null;
   if (p.phase === "discovering") {
     $("progTitle").textContent = "Looking for files";
-    text.textContent = "Listing the folder. File names become searchable first.";
+    text.textContent = "Listing the folder.";
     num.textContent = "";
     clear($("progReport"));
     $("imLabel").textContent = "Finding files";
@@ -867,7 +923,7 @@ function onIndexProgress(ev) {
     frac = p.total ? p.done / p.total : 1;
     $("progTitle").textContent = "Reading files";
     num.textContent = p.total ? `${p.done.toLocaleString()} / ${p.total.toLocaleString()}` : "";
-    text.textContent = p.total ? "Each file is opened in a sandbox with no network." : "No new or changed files.";
+    text.textContent = p.total ? "Each file is opened in a sandbox with no network. Search opens when reading finishes." : "No new or changed files.";
     $("imLabel").textContent = "Reading files";
   } else if (p.phase === "embedding") {
     frac = p.total ? p.done / p.total : 1;
@@ -912,6 +968,9 @@ function onIndexProgress(ev) {
   setBar(wrap, bar, frac);
   setBar(miniBar, $("imBar"), frac);
   $("imNum").textContent = frac == null ? "" : `${Math.round(frac * 100)}%`;
+  // Reading is over, so the counts can be fetched; asked again until they arrive.
+  if (p.phase === "embedding" && !state.status?.documents) refreshStatus();
+  if (state.progress) renderHome(); // done and error redraw through refreshStatus
 }
 
 function disableFolderButtons() {
@@ -1207,6 +1266,11 @@ async function ask(question) {
       renderAnswer(card, ans, question);
       return card.querySelector("sup.cite");
     });
+    // ans.sources also lists what was only read, so the rendered citation is the test.
+    if (card.querySelector("sup.cite")) {
+      localStorage.setItem(FIRST_ANSWER, "1");
+      renderHome();
+    }
   } catch (e) {
     clear(card);
     if (state.stopping || errText(e) === "Stopped.") {
@@ -1511,7 +1575,8 @@ async function setOffline(on) {
     showFatal(errText(e));
   }
   await refreshStatus();
-  await refreshPrivacy();
+  const p = await refreshPrivacy();
+  $("offlineCard").classList.toggle("ticked", Boolean(on && p?.offline)); // the tick draws once, now
   if (state.view === "settings") refreshSettings();
 }
 
@@ -1982,6 +2047,7 @@ function applyLicense(lic) {
     $("actLead").textContent = "This build cannot check licence keys. Install an official build to start a trial or activate Kairo.";
   }
   applyPlan();
+  $("trialEnded").hidden = !(state.licensed && lic.trial_state === "ended" && !localStorage.getItem(TRIAL_NOTE));
   const usable = lic.state !== "unconfigured" && lic.state !== "error";
   $("actKey").disabled = !usable;
   $("actBtn").disabled = !usable;
@@ -2139,7 +2205,17 @@ function start() {
     }
     ask(q);
   });
-  $("emptyAdd").addEventListener("click", addFolder);
+  $("emptyStep").addEventListener("click", () => state.nextStep?.());
+  $("trialEndedKey").addEventListener("click", () => {
+    closeTrialNote();
+    openSettings("plan");
+  });
+  $("trialEndedClose").addEventListener("click", () => {
+    closeTrialNote();
+    $("q").focus();
+  });
+  // Removed once drawn, or it would draw again each time the screen is shown.
+  $("offlineCard").addEventListener("animationend", () => $("offlineCard").classList.remove("ticked"));
   $("addFolder").addEventListener("click", addFolder);
 
   $("askForm").addEventListener("submit", (e) => {

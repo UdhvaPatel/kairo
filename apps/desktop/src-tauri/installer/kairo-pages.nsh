@@ -1,8 +1,10 @@
 ; Kairo setup pages (new_feature.md §5, ADR-0021), included by installer/installer.nsi right
 ; after the reinstall page:
 ;
-;   1. Activate Kairo: paste the licence key; it is checked on this computer by Kairo's own
-;      executable (extracted to the installer's temp folder), using the app's signature check.
+;   1. Activate Kairo: paste a licence key, or leave the box empty to install without one
+;      (the app then offers the 7-day trial, ADR-0028). A pasted key is checked on this computer
+;      by Kairo's own executable (extracted to the installer's temp folder), using the app's
+;      signature check.
 ;   2. Choose features: every feature with a checkbox. Features outside the plan are disabled
 ;      and say "<Plan> plan required"; engines (downloads) can be unticked to save disk.
 ;   3. After the files are copied: Kairo activates itself with the key and downloads the
@@ -48,15 +50,6 @@ Function KairoHelper
   ${EndIf}
 FunctionEnd
 
-Function KairoSetNext
-  GetDlgItem $0 $HWNDPARENT 1
-  ${If} $KairoKeyOk == 1
-    EnableWindow $0 1
-  ${Else}
-    EnableWindow $0 0
-  ${EndIf}
-FunctionEnd
-
 ; Every helper run starts from a fresh INI, and a failed run reads as "no result".
 Function KairoReadExisting
   Delete "${KAIRO_INI}"
@@ -86,13 +79,13 @@ Function KairoKeyPage
   ${If} $KairoExisting == ""
     Call KairoReadExisting
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Activate Kairo" "Your licence key decides which features are installed."
+  !insertmacro MUI_HEADER_TEXT "Activate Kairo" "A licence key is optional. Without one, Kairo offers a free 7-day trial."
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 20u "Paste the licence key from your invitation. It is checked on this computer; when Kairo starts, it reports once that the key is in use (never anything from your files)."
+  ${NSD_CreateLabel} 0 0 100% 20u "Paste your licence key, if you have one. It is checked on this computer; when Kairo starts, it reports once that the key is in use (never anything from your files)."
   Pop $0
   ; A wrapping multi-line box (NSD_CreateMLText scrolls sideways instead).
   nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${ES_MULTILINE}|${ES_AUTOVSCROLL}|${WS_VSCROLL} ${__NSD_MLText_EXSTYLE} 0 24u 100% 56u "$KairoKey"
@@ -108,8 +101,9 @@ Function KairoKeyPage
   ${ElseIf} $KairoExisting == 1
     ReadINIStr $0 "${KAIRO_INI}" license summary
     ${NSD_SetText} $KairoKeyStatus "Already activated on this computer: $0. Paste a new key only to change your plan."
+  ${Else}
+    ${NSD_SetText} $KairoKeyStatus "No key? Leave the box empty and click Next."
   ${EndIf}
-  Call KairoSetNext
   ${NSD_SetFocus} $KairoKeyBox
   nsDialogs::Show
 FunctionEnd
@@ -119,10 +113,12 @@ Function KairoCheckClicked
   Call KairoVerify
 FunctionEnd
 
-; Check the key in the box; update the status line and the Next button.
+; Check the key in the box and update the status line. $KairoKeyOk: 1 = there is a licence to
+; set up (a checked key, or one already on this computer).
 Function KairoVerify
   ${NSD_GetText} $KairoKeyBox $KairoKey
   StrCpy $KairoHaveKeyFile 0
+  StrCpy $KairoCheckFailed 0
   ${If} $KairoKey == ""
     ${If} $KairoExisting == 1
       Call KairoReadExisting
@@ -130,13 +126,11 @@ Function KairoVerify
       ${NSD_SetText} $KairoKeyStatus "Already activated on this computer: $0."
     ${Else}
       StrCpy $KairoKeyOk 0
-      ${NSD_SetText} $KairoKeyStatus "Paste your licence key first."
+      ${NSD_SetText} $KairoKeyStatus "No key? Leave the box empty and click Next."
     ${EndIf}
-    Call KairoSetNext
     Return
   ${EndIf}
   ${NSD_SetText} $KairoKeyStatus "Checking..."
-  StrCpy $KairoCheckFailed 0
   FileOpen $0 "${KAIRO_KEYFILE}" w
   FileWrite $0 $KairoKey
   FileClose $0
@@ -151,7 +145,6 @@ Function KairoVerify
     StrCpy $KairoKeyOk 1
     StrCpy $KairoHaveKeyFile 1
     ${NSD_SetText} $KairoKeyStatus "Kairo couldn't check the key here. You can continue: it is checked when setup finishes, or you can enter it when Kairo opens."
-    Call KairoSetNext
     Return
   ${EndIf}
   ReadINIStr $0 "${KAIRO_INI}" license state
@@ -165,16 +158,17 @@ Function KairoVerify
     Delete "${KAIRO_KEYFILE}"
     ReadINIStr $1 "${KAIRO_INI}" license message
     ${If} $1 == ""
-      StrCpy $1 "This key couldn't be checked. Copy it again from your invitation."
+      StrCpy $1 "This key couldn't be checked. Copy it again from your email."
     ${EndIf}
-    ${NSD_SetText} $KairoKeyStatus "$1"
+    ${NSD_SetText} $KairoKeyStatus "$1 Or clear the box to continue without a key."
   ${EndIf}
-  Call KairoSetNext
 FunctionEnd
 
+; An empty box installs without a key; a key that was typed must check out.
 Function KairoKeyLeave
   Call KairoVerify
-  ${If} $KairoKeyOk != 1
+  ${If} $KairoKey != ""
+  ${AndIf} $KairoKeyOk != 1
     Abort
   ${EndIf}
 FunctionEnd
@@ -231,7 +225,9 @@ FunctionEnd
 
 Function KairoFeaturesPage
   Call SkipIfPassive
+  ; No checked licence (or no way to check it): there is no plan to show.
   ${If} $KairoCheckFailed == 1
+  ${OrIf} $KairoKeyOk != 1
     StrCpy $KairoEngines ""
     Abort
   ${EndIf}

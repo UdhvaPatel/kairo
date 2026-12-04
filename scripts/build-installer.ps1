@@ -15,9 +15,12 @@
 #   KAIRO_RELEASE_BASE_URL    where the installer will be uploaded; writes latest.json for the update URL
 #   KAIRO_LICENSE_PUBKEY      REQUIRED: production licence public key (ADR-0019)
 #
-# Setup asks for the licence key and shows the plan's features (installer/kairo-pages.nsh,
-# ADR-0021). -DevLicenseKey builds a TEST installer that trusts the development licence key
-# (config/license_pubkey.dev.txt); it is renamed *-DEV-KEY-setup.exe and must never be shipped.
+# Setup has a licence key page (optional: without a key Kairo offers the 7-day trial, ADR-0028)
+# and shows a key's plan features (installer/kairo-pages.nsh, ADR-0021). A release build also
+# writes KairoSetup.exe, the name the website's Download button fetches from the latest GitHub
+# release (apps/web/README.md). -DevLicenseKey builds a TEST installer that trusts the
+# development licence key (config/license_pubkey.dev.txt); it is renamed *-DEV-KEY-setup.exe
+# and must never be shipped.
 param([switch]$NoSqlcipher, [switch]$DevLicenseKey)
 $ErrorActionPreference = 'Stop'
 
@@ -151,6 +154,11 @@ try {
   $mb = [math]::Round($setup.Length / 1MB, 1)
   Write-Host ("    {0}  {1} MB  sha256 {2}" -f $setup.FullName, $mb, (Get-Sha $setup.FullName))
   if ($mb -gt 50) { Write-Warning "Installer is over the 50 MB budget (README perf budgets)." }
+  if (-not $DevLicenseKey) {
+    $web = Join-Path $setup.DirectoryName 'KairoSetup.exe'
+    Copy-Item -Force $setup.FullName $web
+    Write-Host "    website download: attach this file to the GitHub release: $web"
+  }
 
   $sig = "$($setup.FullName).sig"
   if ((Test-Path $sig) -and $env:KAIRO_RELEASE_BASE_URL) {

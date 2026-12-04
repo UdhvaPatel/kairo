@@ -12,9 +12,15 @@ Open `index.html` in a browser, or serve the folder:
 `?nointro` skips the intro animation (it otherwise plays once per browser session).
 
 ## Before going live
-- **Waitlist:** set `WAITLIST_ENDPOINT` in `main.js` to a URL that accepts `POST {"email": "..."}`,
-  and add its origin to `connect-src` in the CSP meta tag in `index.html`. Until then the form
-  stays hidden and the section says the waitlist opens soon.
+- **Download (ADR-0028):** the two "Download for Windows" buttons in `index.html` fetch
+  `KairoSetup.exe` from the latest release of the project's GitHub repository. Build it with
+  `scripts/build-installer.ps1` (it writes `target/release/bundle/nsis/KairoSetup.exe`), then
+  attach that file to a release that is not marked "pre-release". The repository must be public;
+  if it stays private, publish releases from a public repository and change the two links.
+- **Installer facts on the page:** keep the size in the stats strip equal to the published file,
+  and drop the "isn't code-signed" sentence once the installer is signed (`KAIRO_SIGN_THUMBPRINT`).
+- **Keys:** "Get a key" is a `mailto:` link (subject "Kairo (Key Requested)"). Issue keys with
+  `kairo-license` and reply by email. The address appears in the links and once as text.
 - **Numbers:** the stats strip quotes measured results (ADR-0016 and the Phase 1 exit run). Update
   them when new measurements replace them; don't round up.
 - **Prices:** `PRICES` in `main.js` holds the planned monthly price per currency (Plus, Pro; Starter is free, Teams and Enterprise are "talk to us"); `COUNTRY_CURRENCY` and `TZ_COUNTRY` decide which one a visitor sees (time zone first, then browser language, else USD; there is no switch; the price always follows the visitor's location). Detection never leaves the browser. Only USD and INR are decided prices (`DECIDED`); the others are labelled "approximate" on the page until you set them. Add a currency to `DECIDED` once its price is final.
